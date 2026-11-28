@@ -19,7 +19,16 @@ save() {
       path="$(ls -l "/proc/${p}/fd/" 2>/dev/null | grep -oE '/tmp/claude-[0-9]+/[^ ]+' | head -n1)"
       [ -n "$path" ] || continue
       sid="$(basename "$(dirname "$path")")"
-      printf '%s\t%s\t%s\t%s\t%s\n' "$sess" "$win" "$idx" "$cwd" "$sid" >> "$state_file"
+      project="$(basename "$(dirname "$(dirname "$path")")")"
+      transcript="$HOME/.claude/projects/$project/$sid.jsonl"
+      [ -f "$transcript" ] || continue
+      model="$(grep -oE '"model":"[^"]*"' "$transcript" | grep -v '<synthetic>' | tail -n1 | cut -d'"' -f4)"
+      effort="$(grep -oE '"effort":"[^"]*"' "$transcript" | tail -n1 | cut -d'"' -f4)"
+      backend=claude
+      if tr '\0' '\n' <"/proc/${p}/environ" 2>/dev/null | grep -q '^ANTHROPIC_BASE_URL=https://api\.deepseek\.com'; then
+        backend=deepseek
+      fi
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sess" "$win" "$idx" "$cwd" "$sid" "$backend" "$model" "$effort" >> "$state_file"
       break
     done
   done
@@ -27,9 +36,17 @@ save() {
 
 restore() {
   [ -f "$state_file" ] || return 0
-  while IFS=$'\t' read -r sess win idx cwd sid; do
+  while IFS=$'\t' read -r sess win idx cwd sid backend model effort; do
     [ -n "${sess}${sid}" ] || continue
-    tmux respawn-pane -k -t "${sess}:${win}.${idx}" -c "$cwd" "claude --resume '${sid}'" 2>/dev/null
+    if [ "$backend" = deepseek ]; then
+      launcher=claude-deepseek
+    else
+      launcher=claude
+    fi
+    cmd="$launcher --resume '$sid'"
+    [ "$backend" = claude ] && [ -n "$model" ] && cmd="$cmd --model '$model'"
+    [ -n "$effort" ] && cmd="$cmd --effort '$effort'"
+    tmux respawn-pane -k -t "${sess}:${win}.${idx}" -c "$cwd" "$cmd" 2>/dev/null
   done < "$state_file"
 }
 
