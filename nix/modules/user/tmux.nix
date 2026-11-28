@@ -47,7 +47,10 @@ in
       }
       {
         plugin = continuum;
-        extraConfig = builtins.readFile ../../../.config/tmux/continuum.conf;
+        extraConfig = builtins.concatStringsSep "\n" [
+          (builtins.readFile ../../../.config/tmux/statusline.conf)
+          (builtins.readFile ../../../.config/tmux/continuum.conf)
+        ];
       }
     ];
 

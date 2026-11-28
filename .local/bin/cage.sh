@@ -8,7 +8,9 @@ cage — run a heavy command inside the memory-capped heavy.slice cgroup.
 Usage: cage <command> [args...]
 
 Runs the command in heavy.slice (MemoryHigh=16G soft throttle,
-MemoryMax=20G hard kill).
+MemoryMax=20G hard kill,
+MemorySwapMax=4G). Caged jobs run at oom_score_adj 500, so they are the
+kernel's first victim instead of inheriting the compositor's -900.
 If it blows the cap it dies alone; the compositor, tmux, claude, and the
 rest of the session are never touched. Use for builds, training runs,
 data crunching, anything you know is hungry. All cage'd jobs share the
@@ -33,4 +35,4 @@ exec systemd-run \
   --scope \
   --collect \
   --quiet \
-  -- "$@"
+  -- choom -n 500 -- "$@"

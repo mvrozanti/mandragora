@@ -231,7 +231,7 @@ rationale, recipes, or the incident that produced the rule.
     `.config/systemd/user/interactive-scope.conf`): a runaway command
     dies alone in its pane instead of eating 45 G of swap, as `rtk rg`
     did on 2026-10-09. Anything expected to exceed that goes through
-    `cage` (heavy.slice, 16 G/20 G).
+    `cage` (heavy.slice, 16 G/20 G + 4 G swap).
 20. **A served UI follows the wallpaper** — `setbg` regenerates the
     matugen palette, and every UI on the hub must pick it up on the
     next page load. Never hard-code a hex value in a served

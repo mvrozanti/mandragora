@@ -3,7 +3,10 @@
 let
   cage = pkgs.writeShellApplication {
     name = "cage";
-    runtimeInputs = [ pkgs.systemd ];
+    runtimeInputs = [
+      pkgs.systemd
+      pkgs.util-linux
+    ];
     text = builtins.readFile ../../../.local/bin/cage.sh;
   };
 in
@@ -13,7 +16,9 @@ in
     sliceConfig = {
       MemoryHigh = "16G";
       MemoryMax = "20G";
+      MemorySwapMax = "4G";
       ManagedOOMMemoryPressure = "kill";
+      ManagedOOMSwap = "kill";
     };
   };
 
