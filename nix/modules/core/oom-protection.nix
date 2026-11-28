@@ -9,6 +9,13 @@ let
     ];
     text = builtins.readFile ../../../.local/bin/cage.sh;
   };
+
+  heavyVictim = pkgs.linkFarm "heavy-slice-victim" [
+    {
+      name = "lib/systemd/user/heavy.slice.d/victim.conf";
+      path = ../../snippets/heavy-slice-victim.conf;
+    }
+  ];
 in
 {
   systemd.user.slices.heavy = {
@@ -17,8 +24,6 @@ in
       MemoryHigh = "16G";
       MemoryMax = "20G";
       MemorySwapMax = "4G";
-      ManagedOOMMemoryPressure = "kill";
-      ManagedOOMSwap = "kill";
     };
   };
 
@@ -36,6 +41,8 @@ in
     overrideStrategy = "asDropin";
     text = builtins.readFile ../../../.config/systemd/user/interactive-scope.conf;
   };
+
+  systemd.packages = [ heavyVictim ];
 
   environment.systemPackages = [ cage ];
 }
