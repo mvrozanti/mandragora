@@ -770,6 +770,7 @@ class Bridge:
             "ANTHROPIC_DEFAULT_HAIKU_MODEL": "deepseek-v4-flash",
             "ANTHROPIC_SMALL_FAST_MODEL": "deepseek-v4-flash",
             "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "1000000",
+            "CLAUDE_CODE_AUTO_MODE_SERVER": "0",
         }
 
     def model_arg(self, provider: str, model: str) -> str:
