@@ -8,7 +8,6 @@ save() {
   mkdir -p "$state_dir"
   : > "$state_file"
   for pane_id in $(tmux list-panes -a -F '#{pane_id}'); do
-    [ "$(tmux display-message -t "$pane_id" -p '#{pane_current_command}')" = claude ] || continue
     tty="$(tmux display-message -t "$pane_id" -p '#{pane_tty}')"
     sess="$(tmux display-message -t "$pane_id" -p '#{session_name}')"
     win="$(tmux display-message -t "$pane_id" -p '#{window_index}')"
@@ -17,10 +16,15 @@ save() {
     for p in $(pgrep -x claude); do
       [ "$(readlink "/proc/${p}/fd/0" 2>/dev/null)" = "$tty" ] || continue
       path="$(ls -l "/proc/${p}/fd/" 2>/dev/null | grep -oE '/tmp/claude-[0-9]+/[^ ]+' | head -n1)"
-      [ -n "$path" ] || continue
-      sid="$(basename "$(dirname "$path")")"
-      project="$(basename "$(dirname "$(dirname "$path")")")"
-      transcript="$HOME/.claude/projects/$project/$sid.jsonl"
+      if [ -n "$path" ]; then
+        sid="$(basename "$(dirname "$path")")"
+        project="$(basename "$(dirname "$(dirname "$path")")")"
+        transcript="$HOME/.claude/projects/$project/$sid.jsonl"
+      else
+        sid="$(tr '\0' '\n' <"/proc/${p}/cmdline" 2>/dev/null | grep -A1 -x -- '--resume' | sed -n 2p)"
+        [ -n "$sid" ] || continue
+        transcript="$(ls "$HOME"/.claude/projects/*/"$sid".jsonl 2>/dev/null | head -n1)"
+      fi
       [ -f "$transcript" ] || continue
       model="$(grep -oE '"model":"[^"]*"' "$transcript" | grep -v '<synthetic>' | tail -n1 | cut -d'"' -f4)"
       effort="$(grep -oE '"effort":"[^"]*"' "$transcript" | tail -n1 | cut -d'"' -f4)"
