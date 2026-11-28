@@ -109,20 +109,12 @@
     source = ../../snippets/waybar-weather.sh;
     executable = true;
   };
-  home.file.".config/waybar/scripts/bluetooth.sh" = {
-    source = ../../snippets/waybar-bluetooth.sh;
-    executable = true;
-  };
   home.file.".config/waybar/scripts/brightness.sh" = {
     source = ../../snippets/waybar-brightness.sh;
     executable = true;
   };
   home.file.".config/waybar/scripts/notif-status.sh" = {
     source = ../../snippets/waybar-notif.sh;
-    executable = true;
-  };
-  home.file.".config/waybar/scripts/gamepad.sh" = {
-    source = ../../snippets/waybar-gamepad.sh;
     executable = true;
   };
   home.file.".config/waybar/scripts/disk-io.sh" = {

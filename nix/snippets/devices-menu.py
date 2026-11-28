@@ -3,14 +3,17 @@ import os
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from functools import cache
 from pathlib import Path
 
-PHONE = "\U000F011C"
-KINDLE = "\U000F05DA"
-VPS = "\U000F048B"
-HEADSET = "\U000F02CB"
-DRIVE = "\U000F02CA"
+GLYPHS = {
+    "phone": "\U000F011C",
+    "kindle": "\U000F05DA",
+    "headset": "\U000F02CB",
+    "gamepad": "\U000F02B4",
+    "drive": "\U000F02CA",
+    "vps": "\U000F048B",
+}
 BOLT = "\U000F140B"
 
 LOW_BATTERY = 20
@@ -21,6 +24,13 @@ TAILNET = json.loads(Path(os.environ["DEVICES_TAILNET"]).read_text())
 STATE = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "devices-menu"
 HEADSET_PIN = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "waybar" / "bluetooth-device"
 
+GAMEPAD_MODELS = {
+    "0000054C:000005C4": "DualShock 4",
+    "0000054C:000009CC": "DualShock 4",
+    "0000054C:00000CE6": "DualSense",
+    "0000054C:00000DF2": "DualSense Edge",
+}
+
 
 def run(cmd, timeout=5):
     try:
@@ -30,25 +40,42 @@ def run(cmd, timeout=5):
     return result.stdout if result.returncode == 0 else None
 
 
-def emit(text, tooltip="", cls=""):
-    print(json.dumps({"text": text, "tooltip": tooltip, "class": cls}, ensure_ascii=False))
+def launch(cmd):
+    subprocess.Popen(cmd, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def since(stamp):
-    try:
-        then = datetime.fromisoformat(stamp)
-    except (TypeError, ValueError):
-        return None
-    if then.year < 2000:
-        return None
-    seconds = (datetime.now(timezone.utc) - then).total_seconds()
+def notify(summary, body=""):
+    launch(["notify-send", "-t", "3000", summary, body])
+
+
+def action(ident, label, icon, launches=False):
+    return {"id": ident, "label": label, "icon": icon, "launch": launches}
+
+
+def device(ident, kind, icon, title, lines, battery=None, charging=False, warn=None, actions=()):
+    return {
+        "id": ident,
+        "kind": kind,
+        "icon": icon,
+        "title": title,
+        "lines": lines,
+        "battery": battery,
+        "charging": charging,
+        "low": battery is not None and battery <= LOW_BATTERY and not charging,
+        "warn": warn,
+        "actions": list(actions),
+    }
+
+
+def since(epoch):
+    seconds = time.time() - epoch
     if seconds < 90:
         return "just now"
     if seconds < 5400:
-        return f"{int(seconds // 60)}m ago"
+        return f"{int(seconds // 60)} min ago"
     if seconds < 129600:
-        return f"{int(seconds // 3600)}h ago"
-    return f"{int(seconds // 86400)}d ago"
+        return f"{int(seconds // 3600)} h ago"
+    return f"{int(seconds // 86400)} d ago"
 
 
 def size(count):
@@ -59,66 +86,53 @@ def size(count):
     return f"{count:.0f} PB"
 
 
-def tailnet_peer(name):
+@cache
+def tailnet_peers():
     out = run(["tailscale", "status", "--json"])
-    if not out:
-        return None
+    return list((json.loads(out).get("Peer") or {}).values()) if out else []
+
+
+def tailnet_peer(name):
     ip = TAILNET[name]["ip"]
-    for peer in (json.loads(out).get("Peer") or {}).values():
-        if ip in peer.get("TailscaleIPs", []):
-            return peer
-    return None
+    peer = next((p for p in tailnet_peers() if ip in p.get("TailscaleIPs", [])), None)
+    return peer if peer and peer.get("Online") else None
 
 
 def route(peer):
-    if not peer or not peer.get("Online"):
-        return None
-    return f"direct {peer['CurAddr']}" if peer.get("CurAddr") else f"relayed via {peer.get('Relay') or '?'}"
+    return f"Tailnet · direct {peer['CurAddr']}" if peer.get("CurAddr") else f"Tailnet · relayed via {peer.get('Relay') or '?'}"
 
 
-def battery_text(level, charging):
-    if level is None:
-        return ""
-    return f" {level}%" + (f" {BOLT}" if charging else "")
-
-
-def battery_class(level, charging):
-    if level is not None and level <= LOW_BATTERY and not charging:
-        return "low"
-    return ""
-
-
-def kdeconnect_battery():
-    ids = run(["kdeconnect-cli", "-a", "--id-only"])
-    for device in (ids or "").split():
-        path = f"/modules/kdeconnect/devices/{device}/battery"
-        props = []
+def kdeconnect_device():
+    for ident in (run(["kdeconnect-cli", "-a", "--id-only"]) or "").split():
+        path = f"/modules/kdeconnect/devices/{ident}/battery"
+        values = []
         for prop in ("charge", "isCharging"):
             out = run(["busctl", "--user", "--json=short", "get-property", "org.kde.kdeconnect", path, "org.kde.kdeconnect.device.battery", prop])
-            props.append(json.loads(out)["data"] if out else None)
-        if props[0] is not None and props[0] >= 0:
-            return props[0], bool(props[1])
-    return None, False
+            values.append(json.loads(out)["data"] if out else None)
+        level = values[0] if isinstance(values[0], int) and values[0] >= 0 else None
+        return ident, level, bool(values[1])
+    return None, None, False
 
 
-def phone():
-    line = route(tailnet_peer("phone"))
-    if line is None:
-        emit("")
-        return
-    level, charging = kdeconnect_battery()
-    tip = ["Phone", line]
-    tip.append(f"battery {level}%" + (" · charging" if charging else "") if level is not None else "battery unknown (KDE Connect not reachable)")
-    emit(PHONE + battery_text(level, charging), "\n".join(tip), battery_class(level, charging))
+def phones(refresh):
+    peer = tailnet_peer("phone")
+    if peer is None:
+        return []
+    ident, level, charging = kdeconnect_device()
+    lines = [route(peer), "KDE Connect · reachable" if ident else "KDE Connect · not reachable"]
+    actions = [action("kdeconnect", "KDE Connect", "open_in_new", True)]
+    if ident:
+        actions.insert(0, action("ring", "Ring", "ring_volume"))
+    return [device("phone", "phone", "mobile", "Phone", lines, level, charging, actions=actions)]
 
 
-def kindle_battery():
-    cache = STATE / "kindle-battery.json"
+def kindle_battery(refresh):
+    cache_file = STATE / "kindle-battery.json"
     try:
-        cached = json.loads(cache.read_text())
+        cached = json.loads(cache_file.read_text())
     except (OSError, ValueError):
         cached = None
-    if (cached is None or time.time() - cached["at"] > KINDLE_BATTERY_TTL):
+    if refresh and (cached is None or time.time() - cached["at"] > KINDLE_BATTERY_TTL):
         out = run(
             ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "-o", "StrictHostKeyChecking=accept-new",
              f"root@{TAILNET['kindle']['ip']}",
@@ -129,34 +143,31 @@ def kindle_battery():
         if len(values) == 2 and all(v.isdigit() for v in values):
             cached = {"at": time.time(), "level": int(values[0]), "charging": values[1] == "1"}
             STATE.mkdir(parents=True, exist_ok=True)
-            cache.write_text(json.dumps(cached))
+            cache_file.write_text(json.dumps(cached))
     return cached
 
 
-def kindle():
-    line = route(tailnet_peer("kindle"))
-    if line is None:
-        emit("")
-        return
-    battery = kindle_battery()
-    tip = ["Kindle", line]
+def kindles(refresh):
+    peer = tailnet_peer("kindle")
+    if peer is None:
+        return []
+    battery = kindle_battery(refresh)
+    lines = [route(peer)]
     if battery:
-        age = since(datetime.fromtimestamp(battery["at"], timezone.utc).isoformat())
-        tip.append(f"battery {battery['level']}%" + (" · charging" if battery["charging"] else "") + f" (read {age})")
-    tip.append("click: sync now · right-click: shell")
-    level = battery["level"] if battery else None
-    charging = bool(battery and battery["charging"])
-    emit(KINDLE + battery_text(level, charging), "\n".join(tip), battery_class(level, charging))
+        lines.append(f"Battery read {since(battery['at'])}")
+    return [device(
+        "kindle", "kindle", "auto_stories", "Kindle", lines,
+        battery["level"] if battery else None, bool(battery and battery["charging"]),
+        actions=[action("sync", "Sync now", "sync"), action("shell", "Shell", "terminal", True)],
+    )]
 
 
-def vps():
+def vpses(refresh):
     peer = tailnet_peer("vps")
-    line = route(peer)
-    if line is None:
-        emit("")
-        return
-    tip = ["VPS · mandragora-vps", line, f"rx {size(peer.get('RxBytes', 0))} · tx {size(peer.get('TxBytes', 0))}", "click: ssh"]
-    emit(VPS, "\n".join(tip))
+    if peer is None:
+        return []
+    lines = [route(peer), f"Received {size(peer.get('RxBytes', 0))} · sent {size(peer.get('TxBytes', 0))}"]
+    return [device("vps", "vps", "dns", "VPS", lines, actions=[action("ssh", "SSH", "terminal", True)])]
 
 
 def bluez_objects():
@@ -177,78 +188,212 @@ def headset_target(objects):
         pinned = HEADSET_PIN.read_text().strip().upper()
     except OSError:
         pinned = ""
-    paired = [ifaces for ifaces in objects.values() if prop(ifaces, "org.bluez.Device1", "Paired")]
-    for ifaces in paired:
+    paired = [(path, ifaces) for path, ifaces in objects.items() if prop(ifaces, "org.bluez.Device1", "Paired")]
+    for path, ifaces in paired:
         if pinned and prop(ifaces, "org.bluez.Device1", "Address") == pinned:
-            return ifaces
-    for ifaces in paired:
+            return path, ifaces
+    for path, ifaces in paired:
         if (prop(ifaces, "org.bluez.Device1", "Icon") or "").startswith("audio-"):
-            return ifaces
-    return None
+            return path, ifaces
+    return None, None
 
 
 def has_sink(address):
-    sinks = run(["pactl", "list", "short", "sinks"]) or ""
     node = "bluez_output." + address.replace(":", "_")
+    sinks = run(["pactl", "list", "short", "sinks"]) or ""
     return any(len(fields) > 1 and fields[1].startswith(node) for fields in (line.split() for line in sinks.splitlines()))
 
 
-def headset():
-    objects = bluez_objects()
-    ifaces = headset_target(objects)
+def headsets(refresh):
+    path, ifaces = headset_target(bluez_objects())
     if ifaces is None or not prop(ifaces, "org.bluez.Device1", "Connected"):
-        emit("")
-        return
+        return []
     name = prop(ifaces, "org.bluez.Device1", "Alias") or "Headset"
-    address = prop(ifaces, "org.bluez.Device1", "Address")
-    level = prop(ifaces, "org.bluez.Battery1", "Percentage")
-    if not has_sink(address):
-        emit(HEADSET + battery_text(level, False), f"{name}\nconnected, but no audio sink\nclick: disconnect", "nosink")
-        return
-    tip = [name, "connected · audio sink up"]
-    if level is not None:
-        tip.append(f"battery {level}%")
-    tip.append("click: disconnect · right-click: blueman")
-    emit(HEADSET + battery_text(level, False), "\n".join(tip), battery_class(level, False))
+    sink = has_sink(prop(ifaces, "org.bluez.Device1", "Address"))
+    lines = ["Bluetooth · " + ("audio output up" if sink else "connected, no audio output")]
+    return [device(
+        f"headset:{path}", "headset", "headphones", name, lines,
+        prop(ifaces, "org.bluez.Battery1", "Percentage"),
+        warn=None if sink else "No audio output",
+        actions=[
+            action("reconnect", "Reconnect", "refresh"),
+            action("disconnect", "Disconnect", "bluetooth_disabled"),
+            action("blueman", "Bluetooth", "open_in_new", True),
+        ],
+    )]
 
 
-def mounts(node):
+def uevent(path):
+    try:
+        return dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
+    except OSError:
+        return {}
+
+
+def gamepads(refresh):
+    found = []
+    supplies = sorted(Path("/sys/class/power_supply").glob("ps-controller-battery-*")) + sorted(Path("/sys/class/power_supply").glob("sony_controller_battery_*"))
+    for supply in supplies:
+        try:
+            level = int((supply / "capacity").read_text())
+            status = (supply / "status").read_text().strip()
+        except (OSError, ValueError):
+            continue
+        hid = uevent(supply / "device" / "uevent")
+        bus, _, model = hid.get("HID_ID", "").partition(":")
+        mac = hid.get("HID_UNIQ", "").upper()
+        bluetooth = bus == "0005"
+        lines = ["Bluetooth" if bluetooth else "USB" if bus == "0003" else "Unknown link", f"Battery {status.lower()}"]
+        actions = [action("disconnect", "Disconnect", "bluetooth_disabled")] if bluetooth and mac else []
+        found.append(device(
+            f"gamepad:{mac or supply.name}", "gamepad", "sports_esports",
+            GAMEPAD_MODELS.get(model, "PlayStation controller"), lines,
+            level, status == "Charging", actions=actions,
+        ))
+    return found
+
+
+def fstab_mounts():
+    try:
+        return {fields[1] for fields in (line.split() for line in Path("/etc/fstab").read_text().splitlines()) if len(fields) > 1 and not fields[0].startswith("#")}
+    except OSError:
+        return set()
+
+
+def mounted(node):
     for point in node.get("mountpoints") or []:
         if point:
             yield point, node
     for child in node.get("children") or []:
-        yield from mounts(child)
+        yield from mounted(child)
 
 
-def drives():
-    out = run(["lsblk", "-J", "-b", "-o", "NAME,TRAN,RM,SIZE,MOUNTPOINTS,FSAVAIL,FSSIZE,FSUSE%,MODEL"])
-    disks = [disk for disk in (json.loads(out)["blockdevices"] if out else []) if disk.get("tran") == "usb" and disk.get("size")]
-    if not disks:
-        emit("")
-        return
-    tip = ["External drives"]
-    full = False
-    for disk in disks:
-        model = (disk.get("model") or disk["name"]).strip() + (" (removable)" if disk.get("rm") else "")
-        rows = list(mounts(disk))
-        if not rows:
-            tip.append(f"{model} · not mounted")
-        for point, node in rows:
-            used = int((node.get("fsuse%") or "0%").rstrip("%"))
-            full = full or used >= FULL_DRIVE
-            tip.append(f"{model} · {point} · {size(node.get('fsavail') or 0)} free of {size(node.get('fssize') or 0)}")
-    tip.append("click: open /mnt")
-    emit(f"{DRIVE} {len(disks)}", "\n".join(tip), "low" if full else "")
+def drives(refresh):
+    out = run(["lsblk", "-J", "-b", "-o", "NAME,TRAN,RM,SIZE,MOUNTPOINTS,FSAVAIL,FSSIZE,FSUSE%,MODEL,LABEL"])
+    fstab = fstab_mounts()
+    found = []
+    for disk in json.loads(out)["blockdevices"] if out else []:
+        if disk.get("tran") != "usb" or not disk.get("size"):
+            continue
+        rows = list(mounted(disk))
+        lines = [f"{point} · {size(node.get('fsavail') or 0)} free of {size(node.get('fssize') or 0)}" for point, node in rows] or ["Not mounted"]
+        used = max((int((node.get("fsuse%") or "0%").rstrip("%")) for _, node in rows), default=0)
+        actions = [action(f"open:{point}", "Open", "folder_open", True) for point, _ in rows[:1]]
+        if not any(point in fstab for point, _ in rows):
+            actions.append(action("eject", "Eject", "eject"))
+        found.append(device(
+            f"drive:{disk['name']}", "drive", "usb" if disk.get("rm") else "hard_drive",
+            (disk.get("model") or disk["name"]).strip(), lines,
+            warn="Almost full" if used >= FULL_DRIVE else None, actions=actions,
+        ))
+    return found
 
 
-TILES = {"phone": phone, "kindle": kindle, "vps": vps, "headset": headset, "drives": drives}
+PROBES = {"phone": phones, "kindle": kindles, "headset": headsets, "gamepad": gamepads, "drive": drives, "vps": vpses}
+
+
+def tile(kind):
+    found = PROBES[kind](True)
+    if not found:
+        return {"text": "", "tooltip": "", "class": ""}
+    glyph = GLYPHS[kind]
+    if kind == "drive":
+        text = f"{glyph} {len(found)}"
+    else:
+        parts = []
+        for d in found:
+            part = glyph
+            if d["battery"] is not None:
+                part += f" {d['battery']}%" + (f" {BOLT}" if d["charging"] else "")
+            parts.append(part)
+        text = "  ".join(parts)
+    tooltip = "\n".join(f"{d['title']} · {d['lines'][0]}" for d in found)
+    cls = "warn" if any(d["warn"] for d in found) else "low" if any(d["low"] for d in found) else ""
+    return {"text": text, "tooltip": tooltip, "class": cls}
+
+
+def snapshot():
+    return {"devices": [d for probe in PROBES.values() for d in probe(False)]}
+
+
+def busctl_device(path, method):
+    return run(["busctl", "call", "org.bluez", path, "org.bluez.Device1", method], timeout=20) is not None
+
+
+def bluez_path(mac):
+    return "/org/bluez/hci0/dev_" + mac.replace(":", "_")
+
+
+def connected(path):
+    out = run(["busctl", "--json=short", "get-property", "org.bluez", path, "org.bluez.Device1", "Connected"])
+    return bool(out and json.loads(out)["data"])
+
+
+def act(ident, verb):
+    if ident == "phone":
+        if verb == "ring":
+            phone, _, _ = kdeconnect_device()
+            if phone:
+                run(["kdeconnect-cli", "-d", phone, "--ring"])
+        elif verb == "kdeconnect":
+            launch(["kdeconnect-app"])
+    elif ident == "kindle":
+        if verb == "sync":
+            run(["systemctl", "--user", "start", "--no-block", "kindle-sync.service"])
+            notify("Kindle", "Sync started")
+        elif verb == "shell":
+            launch(["kitty", "-e", "ssh", f"root@{TAILNET['kindle']['ip']}"])
+    elif ident == "vps" and verb == "ssh":
+        launch(["kitty", "-e", "ssh", "opc@mandragora-vps"])
+    elif ident.startswith("headset:"):
+        path = ident.split(":", 1)[1]
+        if verb == "disconnect":
+            busctl_device(path, "Disconnect")
+        elif verb == "reconnect":
+            busctl_device(path, "Disconnect")
+            for _ in range(20):
+                if not connected(path):
+                    break
+                time.sleep(0.25)
+            if not busctl_device(path, "Connect"):
+                notify("Headset", "Reconnect failed")
+        elif verb == "blueman":
+            launch(["blueman-manager"])
+    elif ident.startswith("gamepad:") and verb == "disconnect":
+        busctl_device(bluez_path(ident.split(":", 1)[1]), "Disconnect")
+    elif ident.startswith("drive:"):
+        name = ident.split(":", 1)[1]
+        if verb.startswith("open:"):
+            launch(["kitty", "-e", "yazi", verb.split(":", 1)[1]])
+        elif verb == "eject":
+            eject(name)
+    else:
+        print(f"unknown action {verb} for {ident}", file=sys.stderr)
+        sys.exit(2)
+
+
+def eject(name):
+    out = run(["lsblk", "-J", "-o", "NAME,MOUNTPOINTS", f"/dev/{name}"])
+    disk = json.loads(out)["blockdevices"][0] if out else {"name": name}
+    for _, node in mounted(disk):
+        if run(["udisksctl", "unmount", "-b", f"/dev/{node['name']}"], timeout=30) is None:
+            notify("Eject failed", f"/dev/{node['name']} is busy")
+            return
+    run(["udisksctl", "power-off", "-b", f"/dev/{name}"], timeout=30)
+    notify("Safe to remove", f"/dev/{name}")
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] != "waybar" or sys.argv[2] not in TILES:
-        print(f"usage: devices-menu waybar {{{'|'.join(TILES)}}}", file=sys.stderr)
+    args = sys.argv[1:]
+    if len(args) == 2 and args[0] == "waybar" and args[1] in PROBES:
+        print(json.dumps(tile(args[1]), ensure_ascii=False))
+    elif args == ["json"]:
+        print(json.dumps(snapshot(), ensure_ascii=False))
+    elif len(args) == 3 and args[0] == "act":
+        act(args[1], args[2])
+    else:
+        print(f"usage: devices-menu waybar {{{'|'.join(PROBES)}}} | json | act ID ACTION", file=sys.stderr)
         sys.exit(2)
-    TILES[sys.argv[2]]()
 
 
 if __name__ == "__main__":

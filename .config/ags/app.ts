@@ -18,11 +18,13 @@ import PowerPopup from "./popup/Power"
 import RssPopup from "./popup/Rss"
 import SecurityPopup from "./popup/Security"
 import WeatherPopup from "./popup/Weather"
+import DevicesPopup from "./popup/Devices"
 
 const popups = [
   GpuPopup,
   NetworkPopup,
   WeatherPopup,
+  DevicesPopup,
   MoneyPopup,
   MonitorPopup,
   SecurityPopup,

@@ -45,5 +45,4 @@
 .local/share/mandragora-audit/checks/13-sops-encrypted.sh
 .local/share/mandragora-audit/lib/common.sh
 nix/snippets/recent-files-scrub.sh
-nix/snippets/waybar-bluetooth.sh
 nix/snippets/waybar-brightness.sh

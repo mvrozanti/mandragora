@@ -1,8 +1,6 @@
-{ pkgs, ... }:
+_:
 
 let
-  tailnet = builtins.fromJSON (builtins.readFile ../../snippets/tailnet.json);
-
   drawer = leader: {
     click-to-reveal = true;
     toggle-button = 2;
@@ -65,7 +63,7 @@ in
             "custom/dev-phone"
             "custom/dev-kindle"
             "custom/dev-headset"
-            "custom/gamepad"
+            "custom/dev-gamepad"
             "custom/dev-drives"
             "custom/dev-vps"
           ];
@@ -215,7 +213,7 @@ in
           return-type = "json";
           interval = 30;
           tooltip = true;
-          on-click = "kdeconnect-app";
+          on-click = "shell-popup devices";
         };
 
         "custom/dev-kindle" = {
@@ -223,8 +221,7 @@ in
           return-type = "json";
           interval = 60;
           tooltip = true;
-          on-click = "systemctl --user start --no-block kindle-sync.service";
-          on-click-right = "kitty -e ssh root@${tailnet.kindle.ip}";
+          on-click = "shell-popup devices";
         };
 
         "custom/dev-headset" = {
@@ -232,16 +229,23 @@ in
           return-type = "json";
           interval = 5;
           tooltip = true;
-          on-click = "${pkgs.bash}/bin/bash ~/.config/waybar/scripts/bluetooth.sh toggle";
-          on-click-right = "blueman-manager";
+          on-click = "shell-popup devices";
+        };
+
+        "custom/dev-gamepad" = {
+          exec = "devices-menu waybar gamepad";
+          return-type = "json";
+          interval = 5;
+          tooltip = true;
+          on-click = "shell-popup devices";
         };
 
         "custom/dev-drives" = {
-          exec = "devices-menu waybar drives";
+          exec = "devices-menu waybar drive";
           return-type = "json";
           interval = 10;
           tooltip = true;
-          on-click = "kitty -e yazi /mnt";
+          on-click = "shell-popup devices";
         };
 
         "custom/dev-vps" = {
@@ -249,7 +253,7 @@ in
           return-type = "json";
           interval = 30;
           tooltip = true;
-          on-click = "kitty -e ssh opc@mandragora-vps";
+          on-click = "shell-popup devices";
         };
 
         disk = {
@@ -291,14 +295,6 @@ in
           interval = 10;
           tooltip = true;
           on-click = "shell-popup gpu -- gpu-menu pick";
-        };
-
-        "custom/gamepad" = {
-          exec = "~/.config/waybar/scripts/gamepad.sh";
-          return-type = "json";
-          interval = 5;
-          format = "{}";
-          tooltip = true;
         };
 
         "custom/epp" = {
