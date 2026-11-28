@@ -677,6 +677,20 @@ def parse_name_status(out):
     return res
 
 
+def renamed_in_range(pub, head):
+    log = git("log", "--reverse", "--format=", "--name-status", "-z", "-M", "--diff-filter=R", f"{pub}..{head}")
+    moves = {c.old: c.path for c in parse_name_status(log.replace("\0\n", "\0").strip("\n")) if c.status == "R"}
+    kept = set()
+    for old in moves:
+        path, seen = old, set()
+        while path in moves and path not in seen:
+            seen.add(path)
+            path = moves[path]
+        if git_run(["cat-file", "-e", f"{head}:{path}"], VAULT).returncode == 0:
+            kept.add(old)
+    return kept
+
+
 def worktree_content(c):
     p = os.path.join(VAULT, c.path)
     new = None
@@ -1325,6 +1339,8 @@ def publish(a):
     if a.approve and not human_at_terminal():
         raise Fail("--approve is for a human at a terminal")
     changes = parse_name_status(git("diff", "--name-status", "-z", "-M", pub, head))
+    moved = renamed_in_range(pub, head)
+    changes = [c for c in changes if not (c.status == "D" and c.path in moved)]
     problems = run_checks(changes, range_content(pub, head), "publish")
     holds = [{"file": p, "problem": prob, "excerpt": ""} for p, prob, _ in problems.items]
     try:
@@ -1335,7 +1351,7 @@ def publish(a):
             return 3
     if holds and not a.approve:
         prior = load_held()
-        unchanged = prior is not None and prior.get("head") == head and sorted(
+        unchanged = prior is not None and sorted(
             (h.get("file"), h.get("problem")) for h in prior.get("items", [])
         ) == sorted((h.get("file"), h.get("problem")) for h in holds)
         if not unchanged:
