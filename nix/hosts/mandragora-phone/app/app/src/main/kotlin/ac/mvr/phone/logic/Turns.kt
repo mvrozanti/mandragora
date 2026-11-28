@@ -8,7 +8,7 @@ const val ABORTED = "MessageAbortedError"
 fun said(entry: CodeEntry): String =
     entry.parts.filter { it.type == "text" && !it.synthetic && !it.ignored }.mapNotNull { it.text }.joinToString("\n")
 
-fun opensTurn(entry: CodeEntry): Boolean = entry.info.role == "user" && !entry.info.queued && said(entry).isNotBlank()
+fun opensTurn(entry: CodeEntry): Boolean = entry.info.role == "user" && said(entry).isNotBlank()
 
 class Stops(val resend: Map<String, String>, val chips: Map<String, String>)
 
@@ -90,9 +90,10 @@ fun squashCalls(entries: List<CodeEntry>): List<Shown> {
 
 data class Pin(val key: Any, val index: Int)
 
-fun replyPin(lead: Int, pendingKeys: List<String>, busy: Boolean, entries: List<CodeEntry>, shown: List<Shown>?): Pin? {
-    if (!busy) pendingKeys.lastOrNull()?.let { return Pin(it, lead) }
+fun replyPin(lead: Int, pending: List<Pair<String, Boolean>>, busy: Boolean, entries: List<CodeEntry>, shown: List<Shown>?): Pin? {
+    val sent = pending.indexOfLast { (_, queued) -> !queued }
+    if (sent >= 0) return Pin(pending[sent].first, lead + pending.lastIndex - sent)
     val rows = shown?.asReversed()?.map { (it as? ShownEntry)?.entry to it.key } ?: entries.asReversed().map { it to it.info.id }
     val at = rows.indexOfFirst { (entry, _) -> entry != null && opensTurn(entry) }
-    return if (at < 0) null else Pin(rows[at].second, lead + pendingKeys.size + (if (busy) 1 else 0) + at)
+    return if (at < 0) null else Pin(rows[at].second, lead + pending.size + (if (busy) 1 else 0) + at)
 }

@@ -181,7 +181,7 @@ class CodeStore(private val store: Store) {
         }
     }
 
-    data class Pending(val id: Long, val sessionId: String, val text: String, val at: Long, val seen: Set<String>)
+    data class Pending(val id: Long, val sessionId: String, val text: String, val at: Long, val seen: Set<String>, val queued: Boolean)
 
     val attachments = MutableStateFlow<List<Attachment>>(emptyList())
     val uploading = MutableStateFlow(false)
@@ -632,7 +632,9 @@ class CodeStore(private val store: Store) {
             store.prefs.lastCodeDir = session.directory
             sessionsFlow.value = listOf(session) + sessionsFlow.value.filter { it.id != session.id }
         }
-        val sent = Pending(System.nanoTime(), session.id, body, System.currentTimeMillis(), entriesFlow.value.filter { it.info.role == "user" }.map { it.info.id }.toSet())
+        val queued = statusFlow.value[session.id]?.type == "busy"
+        val seen = entriesFlow.value.filter { it.info.role == "user" }.map { it.info.id }.toSet()
+        val sent = Pending(System.nanoTime(), session.id, body, System.currentTimeMillis(), seen, queued)
         pending.value = pending.value + sent
         try {
             client.prompt(session.id, session.directory, body, chosen?.providerID?.takeIf { sameBackend }, chosen?.modelID?.takeIf { sameBackend })

@@ -16,7 +16,7 @@ class TurnsTest {
     private fun part(type: String, text: String? = null, tool: String? = null, ignored: Boolean = false, synthetic: Boolean = false) =
         CodePart(id = "p${counter++}", messageID = "m", type = type, text = text, tool = tool, ignored = ignored, synthetic = synthetic)
 
-    private fun user(id: String, text: String, queued: Boolean = false) = CodeEntry(CodeMessage(id = id, role = "user", queued = queued), listOf(part("text", text)))
+    private fun user(id: String, text: String) = CodeEntry(CodeMessage(id = id, role = "user"), listOf(part("text", text)))
 
     private fun assistant(id: String, vararg parts: CodePart, error: String? = null) =
         CodeEntry(CodeMessage(id = id, role = "assistant", error = error?.let { MessageError(name = it) }), parts.toList())
@@ -118,23 +118,19 @@ class TurnsTest {
     }
 
     @Test
-    fun aQueuedMessageDoesNotOpenATurn() {
-        val entries = listOf(user("u1", "build it"), assistant("a1", words("on it")), user("q1", "keep it small", queued = true), assistant("a2", words("done"), error = ABORTED))
-        val stops = stoppedTurns(entries, settled = true)
-        assertEquals("build it", stops.resend["u1"])
-        assertEquals("build it", stops.chips["a2"])
-        assertFalse(stops.resend.containsKey("q1"))
+    fun replyPinsTheMessageSentToAnIdleSession() {
+        assertEquals(Pin("s7", 2), replyPin(2, listOf("s6" to false, "s7" to false), busy = true, listOf(user("u1", "hi")), null))
     }
 
     @Test
-    fun replyPinsTheMessageWaitingToBeDeliveredToAnIdleSession() {
-        assertEquals(Pin("s7", 2), replyPin(2, listOf("s6", "s7"), busy = false, listOf(user("u1", "hi")), null))
+    fun aMessageQueuedBehindATurnLeavesThePinOnThatTurn() {
+        val entries = listOf(user("u1", "build it"), assistant("a1", words("on it")), assistant("a2", words("more")))
+        assertEquals(Pin("u1", 2 + 1 + 1 + 2), replyPin(2, listOf("s7" to true), busy = true, entries, null))
     }
 
     @Test
-    fun aMessageQueuedDuringATurnLeavesThePinOnThatTurn() {
-        val entries = listOf(user("u1", "build it"), assistant("a1", words("on it")), user("q1", "keep it small", queued = true), assistant("a2", words("more")))
-        assertEquals(Pin("u1", 2 + 1 + 1 + 3), replyPin(2, listOf("s7"), busy = true, entries, null))
+    fun aSentMessageKeepsThePinWhenAQueuedOneFollowsIt() {
+        assertEquals(Pin("s6", 3), replyPin(2, listOf("s6" to false, "s7" to true), busy = true, listOf(user("u1", "hi")), null))
     }
 
     @Test

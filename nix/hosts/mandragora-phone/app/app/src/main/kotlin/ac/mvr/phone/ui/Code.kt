@@ -744,13 +744,9 @@ private fun EntryView(
             add("edit" to { onEdit(text) })
             if (stops.resend.containsKey(entry.info.id)) add("resend" to { onResend(text) })
         }
-        if (entry.info.queued) {
-            QueuedLine(text, actions)
-        } else {
-            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                UserBubble(text, faded = false, actions = actions)
-                if (chip != null) StoppedLine(chip, onResend)
-            }
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            UserBubble(text, faded = false, actions = actions)
+            if (chip != null) StoppedLine(chip, onResend)
         }
         return
     }
@@ -840,8 +836,8 @@ private fun FileChip(name: String, modifier: Modifier = Modifier, end: Dp = 12.d
 }
 
 @Composable
-private fun PendingBubble(text: String, busy: Boolean) {
-    if (busy) {
+private fun PendingBubble(text: String, queued: Boolean) {
+    if (queued) {
         QueuedLine(text)
         return
     }
@@ -853,28 +849,25 @@ private fun PendingBubble(text: String, busy: Boolean) {
 }
 
 @Composable
-private fun QueuedLine(text: String, actions: List<Pair<String, () -> Unit>> = emptyList()) {
+private fun QueuedLine(text: String) {
     val scheme = MaterialTheme.colorScheme
     val (words, attached) = CodeStore.split(text)
     val gist = words.ifBlank { attached.joinToString(", ") { it.name } }.replace(Regex("\\s+"), " ").trim()
-    val line = @Composable {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 40.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Label("queued", color = scheme.tertiary)
-            Text(
-                gist,
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-        }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Label("queued", color = scheme.tertiary)
+        Text(
+            gist,
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
     }
-    if (actions.isEmpty()) line() else Held(actions, line)
 }
 
 @Composable
@@ -1158,7 +1151,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
         if (pinSession != null) pin = false
         pinSession = current?.id
     }
-    val anchor = replyPin(screens.size + questions.size + asks.size, pendingHere.map { "s" + it.id }, busy, entries, shown)
+    val anchor = replyPin(screens.size + questions.size + asks.size, pendingHere.map { "s" + it.id to it.queued }, busy, entries, shown)
     val anchorNow by rememberUpdatedState(anchor)
     LaunchedEffect(transcript, current?.id) {
         transcript.interactionSource.interactions.collectLatest { interaction ->
@@ -1203,7 +1196,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
             items(screens, key = { "x" + it.sessionID }) { ask -> ScreenCard(ask) { key, text -> code.press(ask, key, text) } }
             items(questions, key = { "q" + it.id }) { ask -> QuestionCard(ask, onAnswer = { code.answer(ask, it) }, onReject = { code.rejectQuestion(ask) }) }
             items(asks, key = { "p" + it.id }) { ask -> PermissionCard(ask) { code.allow(ask, it) } }
-            items(pendingHere.asReversed(), key = { "s" + it.id }) { PendingBubble(it.text, busy) }
+            items(pendingHere.asReversed(), key = { "s" + it.id }) { PendingBubble(it.text, it.queued) }
             if (busy) item(key = "busy") { WorkingLine(brandOf(model?.maker()) ?: scheme.primary) }
             val onResend: (String) -> Unit = { follow = true; pin = true; code.resend(it) }
             if (shown != null) {
