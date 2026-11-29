@@ -883,6 +883,8 @@ def app_state() -> dict:
 
 
 CGROUP_ROOT = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service")
+SESSION_ROOT = CGROUP_ROOT.parent
+SESSION_ID_PREFIX = "session:"
 PROTECTED_UNITS = ("phone-bridge", "pipewire", "wireplumber", "dbus", "xdg-", "hyprland", "polkit", "gcr-", "dconf", "session.slice", "init.scope")
 load_lock = threading.Lock()
 cpu_last: dict[str, tuple[int, float]] = {}
@@ -945,22 +947,49 @@ def unit_title(unit: str) -> str:
     return base
 
 
+def held_kib(proc: Path) -> int:
+    held = 0
+    for line in (proc / "status").read_text().splitlines():
+        if line.startswith(("RssAnon:", "RssShmem:", "VmSwap:")):
+            held += int(line.split()[1])
+    return held
+
+
 def heaviest_comm(cg: Path, limit: int = 48) -> tuple[str, int]:
     try:
         pids = [int(p) for p in (cg / "cgroup.procs").read_text().split()]
     except (OSError, ValueError):
         return "", 0
-    best, best_rss = "", -1
+    best, best_held = "", -1
     for pid in pids[:limit]:
         proc = Path("/proc") / str(pid)
         try:
-            rss = int((proc / "statm").read_text().split()[1])
+            held = held_kib(proc)
             comm = (proc / "comm").read_text().strip().rsplit("/", 1)[-1]
         except (OSError, ValueError, IndexError):
             continue
-        if rss > best_rss:
-            best, best_rss = comm, rss
+        if held > best_held:
+            best, best_held = comm, held
     return best, len(pids)
+
+
+def unit_label(cg: Path) -> tuple[str, int]:
+    comm, procs = heaviest_comm(cg)
+    if cg.name.startswith("app-") or not comm:
+        return unit_title(cg.name), procs
+    return comm, procs
+
+
+def memory_stat(cg: Path) -> dict[str, int]:
+    out = {"anon": 0, "file": 0, "shmem": 0}
+    try:
+        for line in (cg / "memory.stat").read_text().splitlines():
+            key, _, value = line.partition(" ")
+            if key in out:
+                out[key] = int(value)
+    except (OSError, ValueError):
+        pass
+    return out
 
 
 def walk_units(root: Path, depth: int = 0):
@@ -985,14 +1014,24 @@ def cpu_usage(cg: Path) -> int:
     return 0
 
 
+def sampled_cgroups():
+    for cg in walk_units(CGROUP_ROOT):
+        rel = str(cg.relative_to(CGROUP_ROOT))
+        if not protected_unit(rel):
+            yield rel, cg, True
+    try:
+        sessions = sorted(SESSION_ROOT.glob("session-*.scope"))
+    except OSError:
+        sessions = []
+    for cg in sessions:
+        yield SESSION_ID_PREFIX + cg.name, cg, False
+
+
 def sample_units() -> list:
     now = time.monotonic()
     rows = []
     seen = set()
-    for cg in walk_units(CGROUP_ROOT):
-        rel = str(cg.relative_to(CGROUP_ROOT))
-        if protected_unit(rel):
-            continue
+    for rel, cg, killable in sampled_cgroups():
         usage = cpu_usage(cg)
         previous = cpu_last.get(rel)
         cpu_last[rel] = (usage, now)
@@ -1000,7 +1039,10 @@ def sample_units() -> list:
         cpu = 0.0
         if previous and now > previous[1] and usage >= previous[0]:
             cpu = (usage - previous[0]) / ((now - previous[1]) * 1_000_000)
-        rows.append((rel, cg, read_int(cg / "memory.current"), read_int(cg / "memory.swap.current"), cpu))
+        stat = memory_stat(cg)
+        held = stat["anon"] + stat["shmem"]
+        cache = max(stat["file"] - stat["shmem"], 0)
+        rows.append((rel, cg, held, read_int(cg / "memory.swap.current"), cpu, cache, killable))
     for rel in list(cpu_last):
         if rel not in seen:
             del cpu_last[rel]
@@ -1015,9 +1057,10 @@ def load_state() -> dict:
         rows = sample_units()
     rows.sort(key=lambda r: r[2] + r[3], reverse=True)
     hogs = []
-    for rel, cg, mem, swap, cpu in rows[:8]:
-        comm, procs = heaviest_comm(cg)
-        hogs.append({"id": rel, "unit": cg.name, "kind": unit_kind(cg.name), "name": comm or unit_title(cg.name), "mem": mem, "swap": swap, "cpu": round(cpu, 2), "procs": procs})
+    for rel, cg, mem, swap, cpu, cache, killable in rows[:8]:
+        name, procs = unit_label(cg)
+        kind = unit_kind(cg.name) if killable else "desktop session"
+        hogs.append({"id": rel, "unit": cg.name, "kind": kind, "name": name, "mem": mem, "swap": swap, "cache": cache, "cpu": round(cpu, 2), "procs": procs, "killable": killable})
     return {
         "ts": time.time(),
         "pressure": {"memory": pressure("memory"), "cpu": pressure("cpu"), "io": pressure("io")},
@@ -1035,7 +1078,7 @@ def kill_unit(body: dict) -> dict:
         raise ValueError("unknown unit")
     if protected_unit(rel):
         raise ValueError("protected unit")
-    name, procs = heaviest_comm(cg)
+    name, procs = unit_label(cg)
     killfile = cg / "cgroup.kill"
     if killfile.exists():
         killfile.write_text("1")

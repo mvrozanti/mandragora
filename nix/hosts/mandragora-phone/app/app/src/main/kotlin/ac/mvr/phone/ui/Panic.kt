@@ -111,7 +111,7 @@ private fun HogRow(hog: Hog, armed: Boolean, enabled: Boolean, onTap: () -> Unit
             Text(hog.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Label(hog.detail(), color = if (armed) scheme.error else scheme.outline)
         }
-        KillChip(armed, enabled, onTap)
+        if (hog.killable) KillChip(armed, enabled, onTap)
     }
 }
 
@@ -150,7 +150,7 @@ fun PanicCard(store: Store, onOpen: (String) -> Unit) {
     val fresh by store.load.fresh.collectAsStateWithLifecycle()
     val lastKill by store.load.lastKill.collectAsStateWithLifecycle()
     val current = state
-    val top = current?.hogs?.firstOrNull()
+    val top = current?.hogs?.firstOrNull { it.killable }
     HomeCard {
         CardHeader("panic", current?.let { pressureSummary(it) + if (fresh) "" else " · last known" }) { onOpen("panic") }
         if (current == null) {
@@ -190,7 +190,7 @@ fun PanicScreen(store: Store, onCollapse: () -> Unit) {
                 Label("waiting for the desktop")
             }
         } else {
-            val top = current.hogs.firstOrNull()
+            val top = current.hogs.firstOrNull { it.killable }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 12.dp),

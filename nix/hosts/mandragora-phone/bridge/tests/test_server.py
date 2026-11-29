@@ -253,6 +253,64 @@ def test_unit_names_read_as_people_would():
     assert server.unit_kind("run-u5.scope") == "scope"
     assert server.unit_title("app-org.mozilla.firefox-123.scope") == "firefox"
     assert server.unit_title("mpd.service") == "mpd"
+    assert server.unit_title("app-whatsapp-web-4002317.scope") == "whatsapp-web"
+
+
+def fake_unit(path: Path, anon: int, file: int = 0, shmem: int = 0, swap: int = 0, procs: str = "") -> Path:
+    path.mkdir(parents=True)
+    (path / "memory.stat").write_text(f"anon {anon}\nfile {file}\nkernel 4096\nshmem {shmem}\n")
+    (path / "memory.swap.current").write_text(f"{swap}\n")
+    (path / "cgroup.procs").write_text(procs)
+    (path / "cpu.stat").write_text("usage_usec 0\n")
+    (path / "cgroup.kill").write_text("")
+    return path
+
+
+@pytest.fixture
+def cgroups(tmp_path, monkeypatch) -> Path:
+    user = tmp_path / "user-1000.slice"
+    manager = user / "user@1000.service"
+    fake_unit(manager / "app.slice" / "app-firefox-123.scope", anon=3 << 30, file=200 << 20, swap=500 << 20)
+    fake_unit(manager / "tmux-spawn-abc.scope", anon=0, file=1536 << 20, procs=f"{os.getpid()}\n")
+    fake_unit(manager / "app.slice" / "pipewire.service", anon=4 << 30)
+    fake_unit(manager / "app.slice" / "meme-web.service", anon=400 << 20, shmem=100 << 20, file=300 << 20, swap=100 << 20)
+    fake_unit(user / "session-2.scope", anon=1 << 30, file=2 << 30, swap=50 << 20)
+    monkeypatch.setattr(server, "CGROUP_ROOT", manager)
+    monkeypatch.setattr(server, "SESSION_ROOT", user)
+    monkeypatch.setattr(server, "cpu_last", {})
+    return manager
+
+
+def test_the_memory_view_ranks_what_cannot_be_dropped(cgroups):
+    hogs = server.load_state()["hogs"]
+    by_id = {h["id"]: h for h in hogs}
+    assert [h["id"] for h in hogs][:3] == ["app.slice/app-firefox-123.scope", "session:session-2.scope", "app.slice/meme-web.service"]
+    firefox = by_id["app.slice/app-firefox-123.scope"]
+    assert (firefox["name"], firefox["kind"], firefox["mem"], firefox["swap"], firefox["cache"], firefox["killable"], firefox["cpu"]) == ("firefox", "app", 3 << 30, 500 << 20, 200 << 20, True, 0)
+    meme = by_id["app.slice/meme-web.service"]
+    assert (meme["mem"], meme["cache"]) == (500 << 20, 200 << 20)
+    pane = by_id["tmux-spawn-abc.scope"]
+    assert (pane["mem"], pane["cache"], pane["kind"]) == (0, 1536 << 20, "tmux pane")
+    assert hogs[-1]["id"] == "tmux-spawn-abc.scope"
+    assert not any("pipewire" in h["id"] for h in hogs)
+
+
+def test_the_desktop_session_is_shown_but_never_killable(cgroups):
+    session = next(h for h in server.load_state()["hogs"] if h["unit"] == "session-2.scope")
+    assert (session["kind"], session["killable"], session["mem"]) == ("desktop session", False, 1 << 30)
+    with pytest.raises(ValueError):
+        server.kill_unit({"id": session["id"]})
+    with pytest.raises(ValueError):
+        server.kill_unit({"id": "../session-2.scope"})
+    assert (cgroups.parent / "session-2.scope" / "cgroup.kill").read_text() == ""
+
+
+def test_killing_an_app_scope_names_the_app(cgroups):
+    result = server.kill_unit({"id": "app.slice/app-firefox-123.scope"})
+    assert result == {"killed": "app.slice/app-firefox-123.scope", "name": "firefox", "procs": 0}
+    assert (cgroups / "app.slice" / "app-firefox-123.scope" / "cgroup.kill").read_text() == "1"
+    with pytest.raises(ValueError):
+        server.kill_unit({"id": "app.slice/pipewire.service"})
 
 
 def test_lyrics_and_quoting():

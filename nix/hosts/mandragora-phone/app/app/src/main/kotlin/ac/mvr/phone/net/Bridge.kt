@@ -279,7 +279,7 @@ data class Pressure(val memory: Psi = Psi(), val cpu: Psi = Psi(), val io: Psi =
 data class MemInfo(val total: Long = 0, val available: Long = 0, val swapTotal: Long = 0, val swapFree: Long = 0)
 
 @Serializable
-data class Hog(val id: String, val unit: String = id, val kind: String = "", val name: String = unit, val mem: Long = 0, val swap: Long = 0, val cpu: Double = 0.0, val procs: Int = 0)
+data class Hog(val id: String, val unit: String = id, val kind: String = "", val name: String = unit, val mem: Long = 0, val swap: Long = 0, val cpu: Double = 0.0, val procs: Int = 0, val killable: Boolean = true)
 
 @Serializable
 data class LoadState(val ts: Double = 0.0, val pressure: Pressure = Pressure(), val memory: MemInfo = MemInfo(), val hogs: List<Hog> = emptyList())
