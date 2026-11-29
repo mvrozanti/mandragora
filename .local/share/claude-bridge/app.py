@@ -1435,6 +1435,22 @@ async def messages(request: web.Request) -> web.Response:
     return web.json_response(entries)
 
 
+def prompt_model(asked: dict, fresh: dict | None, run: Run | None, stored: dict, known: dict | None) -> tuple[str, str]:
+    seen = known or {}
+    provider = asked.get("providerID") or (fresh or {}).get("provider") or (run.provider if run else None) or stored.get("provider") or seen.get("providerID") or "claude"
+    if provider not in PROVIDERS:
+        return provider, ""
+    chosen = (
+        asked.get("modelID")
+        or (fresh or {}).get("model")
+        or (run.model if run and run.provider == provider else None)
+        or (stored.get("model") if stored.get("provider") == provider else None)
+        or (seen.get("modelID") if seen.get("providerID") == provider else None)
+        or PROVIDERS[provider]["default"]
+    )
+    return provider, chosen
+
+
 def prompt_text(body: dict) -> str:
     parts = body.get("parts") if isinstance(body.get("parts"), list) else []
     return "\n".join(p.get("text", "") for p in parts if isinstance(p, dict) and p.get("type") == "text").strip()
@@ -1468,11 +1484,12 @@ async def prompt(request: web.Request) -> web.Response:
     run = bridge.runs.get(sid)
     stored = bridge.choice(sid)
     directory = request.query.get("directory") or (fresh or {}).get("directory") or (run.directory if run else None) or str(HOME)
-    model = body.get("model") if isinstance(body.get("model"), dict) else {}
-    provider = model.get("providerID") or (fresh or {}).get("provider") or (run.provider if run else None) or stored.get("provider") or "claude"
+    asked = body.get("model") if isinstance(body, dict) else None
+    model: dict = asked if isinstance(asked, dict) else {}
+    known = None if model.get("providerID") or fresh or run or stored.get("provider") in PROVIDERS else await bridge.settings_of(sid)
+    provider, chosen = prompt_model(model, fresh, run, stored, known)
     if provider not in PROVIDERS:
         return json_error(f"unknown provider {provider}", 400)
-    chosen = model.get("modelID") or (fresh or {}).get("model") or (run.model if run and run.provider == provider else None) or (stored.get("model") if stored.get("provider") == provider else None) or PROVIDERS[provider]["default"]
     if provider == "local" and chosen not in LOCAL_MODELS:
         return json_error(f"unknown local model {chosen}", 400)
     if (stored.get("provider"), stored.get("model")) != (provider, chosen):

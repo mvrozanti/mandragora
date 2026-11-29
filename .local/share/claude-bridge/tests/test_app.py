@@ -169,6 +169,22 @@ def test_models_map_to_providers_and_aliases():
     assert app.model_alias("local", "cc-gptoss:latest") == "cc-gptoss"
 
 
+def test_a_prompt_without_a_model_keeps_the_session_s_own():
+    run = app.Run(sid="s", directory="/d", provider="deepseek", model="deepseek-v4-flash")
+    assert app.prompt_model({}, None, run, {}, None) == ("deepseek", "deepseek-v4-flash")
+    assert app.prompt_model({}, None, None, {"provider": "claude", "model": "opus"}, None) == ("claude", "opus")
+    assert app.prompt_model({}, None, None, {}, {"providerID": "deepseek", "modelID": "deepseek-v4-pro"}) == ("deepseek", "deepseek-v4-pro")
+    assert app.prompt_model({}, {"provider": "claude", "model": "sonnet"}, None, {}, None) == ("claude", "sonnet")
+    assert app.prompt_model({}, None, None, {}, None) == ("claude", "default")
+
+
+def test_a_prompt_naming_a_model_takes_it():
+    run = app.Run(sid="s", directory="/d", provider="claude", model="opus")
+    assert app.prompt_model({"providerID": "claude", "modelID": "haiku"}, None, run, {}, None) == ("claude", "haiku")
+    assert app.prompt_model({"providerID": "deepseek"}, None, run, {}, None) == ("deepseek", "deepseek-v4-pro")
+    assert app.prompt_model({"providerID": "nope"}, None, run, {}, None) == ("nope", "")
+
+
 def test_message_content_reads_as_text_and_blocks():
     assert app.text_of("plain") == "plain"
     assert app.text_of([{"type": "text", "text": "a"}, {"type": "image"}, "junk", {"type": "text", "text": "b"}]) == "a\nb"
