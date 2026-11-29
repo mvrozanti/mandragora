@@ -14,18 +14,17 @@ over tailscale.
 
 ## Deploy
 
+The SPA is the Chess Lens repo's to ship: its `scripts/deploy-frontend.sh` builds it,
+syncs it into `/home/opc/chess/static/` and fails unless the served `index.html` carries
+the hash it just built.
+
+This stack's own files (compose and nginx config):
+
 ```sh
-# build the SPA on the desktop
-cd ~/Projects/chess-lens-ultimate/frontend && npm run build
-
-# push static + compose to the VPS slot
-rsync -a --delete dist/ opc@mandragora-vps:/home/opc/chess/static/
 rsync -a docker-compose.yml nginx.conf .env opc@mandragora-vps:/home/opc/chess/
-
-# bring it up
 ssh opc@mandragora-vps 'cd /home/opc/chess && docker compose up -d'
 ```
 
-The backend instance is homologation — auth is Clerk (dev instance), keys wired on
-the desktop via sops (`/run/secrets/clerk/secret`) and the frontend publishable
-key baked into the build.
+The backend, its user units and its secrets belong to the Chess Lens repo
+(`deploy/desktop/`). This stack only routes to it; mandragora's part is this directory,
+the hub tile and the tailnet port in `nix/modules/core/docker.nix`.

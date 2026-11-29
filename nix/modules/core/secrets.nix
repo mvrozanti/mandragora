@@ -80,10 +80,6 @@ in
         owner = "m";
         mode = "0400";
       };
-      "clerk/secret" = {
-        owner = "m";
-        mode = "0400";
-      };
       "deepseek/api_key" = {
         owner = "m";
         mode = "0400";
@@ -95,9 +91,7 @@ in
     };
 
     templates."hosts-oracle" = {
-      content = ''
-        ${config.sops.placeholder."oracle/ip"} oracle
-      '';
+      content = "${config.sops.placeholder."oracle/ip"} oracle\n";
       mode = "0444";
     };
   };

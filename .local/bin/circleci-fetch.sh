@@ -11,11 +11,11 @@
 #   circleci-fetch <path>           # GET https://circleci.com/api/v2/<path>
 #   circleci-fetch v1.1 <path>      # GET https://circleci.com/api/v1.1/<path>
 #
-# Common paths (chess-lens-ultimate examples):
-#   project/gh/mvrozanti/chess-lens-ultimate/job/<num>
-#   project/gh/mvrozanti/chess-lens-ultimate/job/<num>/tests
-#   v1.1 project/github/mvrozanti/chess-lens-ultimate/<build_num>
-#   v1.1 project/github/mvrozanti/chess-lens-ultimate/<build_num>/output/<step>/0
+# Common paths:
+#   project/gh/<owner>/<repo>/job/<num>
+#   project/gh/<owner>/<repo>/job/<num>/tests
+#   v1.1 project/github/<owner>/<repo>/<build_num>
+#   v1.1 project/github/<owner>/<repo>/<build_num>/output/<step>/0
 
 set -euo pipefail
 

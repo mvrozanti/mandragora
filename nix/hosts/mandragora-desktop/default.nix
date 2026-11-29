@@ -86,8 +86,6 @@ in
     ../../modules/services/mpd-vis.nix
     ../../modules/services/music-index-backup.nix
     ../../modules/services/chess-engine.nix
-    ../../modules/services/chess-lens.nix
-    ../../modules/services/chess-lens-backup.nix
     ../../modules/services/ticker.nix
     ../../modules/services/weather.nix
     ../../modules/services/kindle-agenda.nix
