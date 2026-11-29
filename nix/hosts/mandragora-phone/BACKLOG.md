@@ -160,8 +160,6 @@ Stated by the operator on 2026-11-15, in their order:
 ## Ideas
 
 - Share target for images → meme pipeline through the Phone Downloads folder.
-- KDE Connect's run-command plugin as a fallback remote when the app is not
-  installed.
 
 ## Constraints worth re-reading before starting any of these
 

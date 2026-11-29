@@ -134,7 +134,6 @@ def test_media_state_hides_mirrors_and_stopped_players(playerctl, tmp_path):
     art.write_bytes(PNG)
     playerctl(
         ("mpd", "Playing", "song", "artist", "", "", "", ""),
-        ("kdeconnect.mpris_phone", "Playing", "echo", "", "", "", "", ""),
         ("playerctld", "Playing", "proxy", "", "", "", "", ""),
         ("vlc.instance_9", "Stopped", "old", "", "", "", "", ""),
         ("mpv", "Paused", "clip", "", "file:///x.mkv", "5000000", "60000000", ""),
@@ -170,7 +169,7 @@ def test_media_art_reads_the_players_image(playerctl, tmp_path):
     art.write_bytes(PNG)
     (tmp_path / "output").write_text(f"file://{art}\n")
     assert server.media_art("firefox.instance_1_2") == (PNG, "image/png")
-    assert server.media_art("kdeconnect.mpris_x") is None
+    assert server.media_art("playerctld") is None
     assert server.media_art("bad name") is None
 
 

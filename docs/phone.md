@@ -1,8 +1,7 @@
 # mandragora-phone
 
-An Android phone running as a Mandragora host: on the tailnet, a KDE Connect
-pair, and the home of a native app that is the phone's
-window into the desktop. It is not NixOS and never will be; the repo declares
+An Android phone running as a Mandragora host: on the tailnet, and the home
+of a native app that is the phone's window into the desktop. It is not NixOS and never will be; the repo declares
 what the phone is and ships what the desktop must serve for it, and the phone
 side is a small set of apps installed once.
 
@@ -40,7 +39,7 @@ Three surfaces, three owners:
 
 | where | what | in the repo |
 |---|---|---|
-| **device** | Tailscale, KDE Connect, the app | `nix/hosts/mandragora-phone/` (README, identity, app) |
+| **device** | Tailscale, the app | `nix/hosts/mandragora-phone/` (README, identity, app) |
 | **desktop** | `phone-bridge`, mpd on the tailnet, `phone-push`, the media drain (`phone-media archive` into the inbox, `phone-archiver` out of it) | `nix/modules/services/phone-bridge.nix`, `nix/modules/core/security.nix`, `nix/modules/desktop/phone-archiver.nix`, `.local/bin/` |
 | **VPS** | nothing yet; the F-Droid repo is on the backlog | — |
 

@@ -61,7 +61,6 @@ let
     cliphist-store = "${pkgs.wl-clipboard}/bin/wl-paste --watch ${pkgs.cliphist}/bin/cliphist store";
     clipboard-gif-recover = "${pkgs.wl-clipboard}/bin/wl-paste --type text/html --watch ${clipboardGifRecover}/bin/clipboard-gif-recover";
     polkit-gnome-agent = "${pkgs.polkit_gnome}/libexec/polkit-gnome-authentication-agent-1";
-    kdeconnect-indicator = "${pkgs.kdePackages.kdeconnect-kde}/bin/kdeconnect-indicator";
   };
 in
 {
@@ -187,7 +186,7 @@ in
           Type = "oneshot";
           ExecStartPre = "${pkgs.coreutils}/bin/sleep 2";
           ExecStart = [
-            "${pkgs.systemd}/bin/systemctl --user try-restart kdeconnectd.service xdg-desktop-portal.service xdg-desktop-portal-hyprland.service monitor-audio-follow.service hyprland-ipc-watch.service usb-watch.service"
+            "${pkgs.systemd}/bin/systemctl --user try-restart xdg-desktop-portal.service xdg-desktop-portal-hyprland.service monitor-audio-follow.service hyprland-ipc-watch.service usb-watch.service"
             "${pkgs.systemd}/bin/systemctl --user restart ${
               lib.concatStringsSep " " (map (n: "${n}.service") (builtins.attrNames sessionAutostarts))
             }"
