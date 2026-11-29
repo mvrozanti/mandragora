@@ -16,8 +16,33 @@ let
       path = ../../snippets/heavy-slice-victim.conf;
     }
   ];
+
+  desktopSpine = [
+    "mandragora-shell"
+    "phone-bridge"
+    "pipewire"
+    "pipewire-pulse"
+    "vicinae"
+    "waybar"
+    "wireplumber"
+    "xdg-desktop-portal"
+    "xdg-desktop-portal-gtk"
+    "xdg-desktop-portal-hyprland"
+  ];
+
+  desktopSpineAvoid = pkgs.linkFarm "desktop-spine-oomd-avoid" (
+    map (name: {
+      name = "lib/systemd/user/${name}.service.d/oomd-avoid.conf";
+      path = ../../snippets/oomd-avoid.conf;
+    }) desktopSpine
+  );
 in
 {
+  systemd.services."user@".serviceConfig = {
+    ManagedOOMMemoryPressure = "kill";
+    ManagedOOMMemoryPressureLimit = "50%";
+  };
+
   systemd.user.slices.heavy = {
     description = "Capped slice for heavy interactive jobs (builds, training) launched via cage; dies before the desktop spine";
     sliceConfig = {
@@ -42,7 +67,10 @@ in
     text = builtins.readFile ../../../.config/systemd/user/interactive-scope.conf;
   };
 
-  systemd.packages = [ heavyVictim ];
+  systemd.packages = [
+    heavyVictim
+    desktopSpineAvoid
+  ];
 
   environment.systemPackages = [ cage ];
 }
