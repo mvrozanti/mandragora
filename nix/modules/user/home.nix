@@ -495,6 +495,7 @@ in
         "extensions.update.enabled" = true;
         "extensions.update.autoUpdateDefault" = true;
         "services.sync.prefs.sync.extensions.update.enabled" = false;
+        "browser.tabs.unloadOnLowMemory" = true;
       };
       userChrome = builtins.readFile ../../snippets/firefox-userchrome-default.css;
     };
