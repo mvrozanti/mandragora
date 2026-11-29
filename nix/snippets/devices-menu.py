@@ -48,6 +48,55 @@ def notify(summary, body=""):
     launch(["notify-send", "-t", "3000", summary, body])
 
 
+def tmux(*args):
+    env = {key: value for key, value in os.environ.items() if key != "TMUX"}
+    env.setdefault("TMUX_TMPDIR", os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+    try:
+        result = subprocess.run(["tmux", *args], capture_output=True, text=True, timeout=5, env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def parent(pid):
+    try:
+        status = Path(f"/proc/{pid}/status").read_text()
+    except OSError:
+        return 0
+    return next((int(line.split()[1]) for line in status.splitlines() if line.startswith("PPid:")), 0)
+
+
+def focus_window_of(pid):
+    out = run(["hyprctl", "clients", "-j"])
+    windows = {client["pid"]: client["address"] for client in json.loads(out)} if out else {}
+    while pid > 1:
+        if pid in windows:
+            run(["hyprctl", "dispatch", "focuswindow", f"address:{windows[pid]}"])
+            return True
+        pid = parent(pid)
+    return False
+
+
+def terminal(name, cwd, cmd):
+    clients = [line.split() for line in (tmux("list-clients", "-F", "#{client_activity} #{client_pid} #{client_session}") or "").splitlines()]
+    clients = [client for client in clients if len(client) == 3]
+    if clients:
+        _, pid, session = max(clients, key=lambda client: int(client[0]))
+    else:
+        pid, session = None, next(iter((tmux("list-sessions", "-F", "#{session_name}") or "").split()), None)
+    if session is None:
+        if tmux("new-session", "-d", "-s", name, "-c", cwd, *cmd) is None:
+            notify(f"Could not open {name}", "tmux is not reachable")
+            return
+        notify(f"Opened {name} in a new tmux session", f"no tmux session was running; attach with: tmux attach -t {name}")
+        return
+    if tmux("new-window", "-t", f"{session}:", "-n", name, "-c", cwd, *cmd) is None:
+        notify(f"Could not open {name}", f"tmux refused a new window in session {session}")
+        return
+    if pid is None or not focus_window_of(int(pid)):
+        notify(f"Opened {name} in tmux", f"window {name} in session {session}")
+
+
 def action(ident, label, icon, launches=False):
     return {"id": ident, "label": label, "icon": icon, "launch": launches}
 
@@ -342,9 +391,9 @@ def act(ident, verb):
             run(["systemctl", "--user", "start", "--no-block", "kindle-sync.service"])
             notify("Kindle", "Sync started")
         elif verb == "shell":
-            launch(["kitty", "-e", "ssh", f"root@{TAILNET['kindle']['ip']}"])
+            terminal("kindle", str(Path.home()), ["ssh", f"root@{TAILNET['kindle']['ip']}"])
     elif ident == "vps" and verb == "ssh":
-        launch(["kitty", "-e", "ssh", "opc@mandragora-vps"])
+        terminal("vps", str(Path.home()), ["ssh", "opc@mandragora-vps"])
     elif ident.startswith("headset:"):
         path = ident.split(":", 1)[1]
         if verb == "disconnect":
@@ -364,7 +413,8 @@ def act(ident, verb):
     elif ident.startswith("drive:"):
         name = ident.split(":", 1)[1]
         if verb.startswith("open:"):
-            launch(["kitty", "-e", "yazi", verb.split(":", 1)[1]])
+            point = verb.split(":", 1)[1]
+            terminal("yazi", point, ["yazi", point])
         elif verb == "eject":
             eject(name)
     else:
