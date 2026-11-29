@@ -24,9 +24,9 @@ FAILED=()
 launch_kitty() {
     local sess="$1"
     if command -v hyprctl >/dev/null 2>&1; then
-        hyprctl dispatch exec -- "kitty tmux attach -t $sess" >/dev/null 2>&1
+        hyprctl dispatch exec -- "app-scope -- kitty tmux attach -t $sess" >/dev/null 2>&1
     else
-        kitty tmux attach -t "$sess" &
+        app-scope -- kitty tmux attach -t "$sess" &
         disown
     fi
 }

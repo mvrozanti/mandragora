@@ -1,0 +1,42 @@
+# Hyprland exec heads that may run in the session scope: one-shot commands,
+# session daemons, and launchers that scope the app themselves.
+# Entries are a bare command name, a path, or path:line.
+.local/bin/smart-launch.sh
+~/.config/waybar/scripts/brightness.sh
+biggest-pane
+blur-adjust
+capture
+cycle-audio-output
+db-picker
+dbus-update-activation-environment
+desktop-toggle
+fcitx5
+gap-adjust
+hid-wrapper
+hyprctl
+hyprlock
+ide-picker
+killall
+light
+light-picker
+mpc
+notify-send
+obsidian-launch
+obsidian-workspace-watcher
+opacity-adjust
+pop
+scratchpad
+scratchpad-summon
+screencap
+screenkey-toggle
+setbg
+shell-notif
+shell-popup
+sleep
+soundboard
+tool-picker
+vicinae
+wallpaper-picker
+wf-recorder
+window-to-corner
+wpctl

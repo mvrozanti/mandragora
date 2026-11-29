@@ -69,5 +69,5 @@ if [ -n "$terminal_window" ]; then
         exit 1
     fi
 else
-    hyprctl dispatch exec "kitty tmux attach-session -t '${session}'" >/dev/null
+    hyprctl dispatch exec "app-scope -- kitty tmux attach-session -t '${session}'" >/dev/null
 fi

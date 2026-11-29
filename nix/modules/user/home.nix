@@ -268,6 +268,13 @@ in
     qt5.qtwayland
     qt6.qtwayland
 
+    (pkgs.writeShellScriptBin "app-scope" (builtins.readFile ../../../.local/bin/app-scope.sh))
+    (pkgs.lib.hiPrio (
+      pkgs.writeShellScriptBin "firefox" "exec app-scope --name firefox -- ${config.programs.firefox.finalPackage}/bin/firefox \"$@\""
+    ))
+    (pkgs.lib.hiPrio (
+      pkgs.writeShellScriptBin "steam" "exec app-scope --name steam -- /run/current-system/sw/bin/steam \"$@\""
+    ))
     (pkgs.writeShellScriptBin "smart-launch" (builtins.readFile ../../../.local/bin/smart-launch.sh))
     (pkgs.writeShellScriptBin "open-follow" (builtins.readFile ../../../.local/bin/open-follow.sh))
     (pkgs.writeShellScriptBin "obsidian-launch" (

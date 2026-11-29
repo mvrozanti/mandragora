@@ -152,7 +152,7 @@ in
         "custom/mpd" = {
           exec = "~/.config/waybar/scripts/mpd-status.sh";
           return-type = "json";
-          on-click = "kitty --class ncmpcpp -o close_on_child_death=yes -e ncmpcpp";
+          on-click = "app-scope --name ncmpcpp -- kitty --class ncmpcpp -o close_on_child_death=yes -e ncmpcpp";
         };
 
         "custom/mpd-prev" = {
@@ -194,7 +194,7 @@ in
           on-click = "pamixer -t";
           on-scroll-up = "pamixer -i 2";
           on-scroll-down = "pamixer -d 2";
-          on-click-right = "pavucontrol";
+          on-click-right = "app-scope -- pavucontrol";
         };
 
         "custom/brightness" = {
@@ -319,7 +319,7 @@ in
           return-type = "json";
           interval = 5;
           on-click = "shell-popup network -- network-menu pick";
-          on-click-right = "kitty --class impala -o close_on_child_death=yes -e impala";
+          on-click-right = "app-scope --name impala -- kitty --class impala -o close_on_child_death=yes -e impala";
         };
 
         clock = {
@@ -388,7 +388,7 @@ in
           interval = 5;
           format = "{}";
           tooltip = true;
-          on-click = "nwg-displays";
+          on-click = "app-scope -- nwg-displays";
           on-click-right = "monitor-menu toggle";
           on-click-middle = "shell-popup monitor -- monitor-menu pick";
         };

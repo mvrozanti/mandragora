@@ -17,14 +17,18 @@ if [ -n "$READ" ]; then
     CLASS=$(echo "$READ" | cut -f3)
     TITLE=$(echo "$READ" | cut -f4)
     echo "Found: Address $ADDR, WS $WS, Class $CLASS, Title $TITLE" >> "$LOG"
-    # Window already exists: go to where it lives (focus its monitor+ws+window),
-    # do NOT drag its workspace onto the current monitor.
     hyprctl dispatch workspace "$WS"
     hyprctl dispatch focuswindow "address:$ADDR"
     hyprctl dispatch bringactivetotop
 else
     echo "Not found. Executing: $CMD" >> "$LOG"
-    hyprctl dispatch exec "$CMD"
+    SCOPE="app-scope --"
+    [[ $IDENTIFIER == *.* ]] || SCOPE="app-scope --name $(printf '%q' "$IDENTIFIER") --"
+    if [[ $CMD =~ ^(\[[^]]*\])[[:space:]]*(.*)$ ]]; then
+        hyprctl dispatch exec "${BASH_REMATCH[1]} $SCOPE ${BASH_REMATCH[2]}"
+    else
+        hyprctl dispatch exec "$SCOPE $CMD"
+    fi
     for _ in $(seq 1 20); do
         sleep 0.2
         WS=$(hyprctl clients -j | jq -r --arg id "$ID_LOWER" '.[] | select((.class | ascii_downcase) == $id or (.initialClass | ascii_downcase) == $id) | .workspace.id' | head -1)

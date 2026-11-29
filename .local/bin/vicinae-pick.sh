@@ -15,4 +15,4 @@ done
 [[ -n "$menu" ]] || exit 0
 choice=$(printf '%s' "$menu" | vicinae dmenu --icons -p "$prompt") || exit 0
 [[ -n "${run[$choice]:-}" ]] || exit 0
-exec sh -c "${run[$choice]}"
+exec app-scope --name "$choice" -- sh -c "${run[$choice]}"

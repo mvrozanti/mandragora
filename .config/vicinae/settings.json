@@ -23,6 +23,11 @@
     "enabled": false
   },
   "providers": {
+    "applications": {
+      "preferences": {
+        "launchPrefix": "app-scope --"
+      }
+    },
     "files": {
       "preferences": {
         "autoIndexing": false

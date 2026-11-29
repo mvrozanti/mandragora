@@ -10,7 +10,7 @@ matching() {
 }
 
 before=$(matching | cut -f1 | sort)
-hyprctl dispatch exec "$(printf '%q ' "$@")" >/dev/null
+hyprctl dispatch exec "app-scope -- $(printf '%q ' "$@")" >/dev/null
 
 for i in $(seq 1 100); do
     sleep 0.2

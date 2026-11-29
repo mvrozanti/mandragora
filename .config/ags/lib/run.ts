@@ -6,7 +6,7 @@ export async function json<T>(cmd: string[]): Promise<T> {
 }
 
 export function spawn(cmd: string[], delayMs = 0) {
-  const line = cmd.map((a) => GLib.shell_quote(a)).join(" ")
+  const line = ["app-scope", "--", ...cmd].map((a) => GLib.shell_quote(a)).join(" ")
   const script = delayMs > 0 ? `sleep ${delayMs / 1000}; exec ${line}` : `exec ${line}`
   GLib.spawn_command_line_async(`setsid -f sh -c ${GLib.shell_quote(script)}`)
 }
