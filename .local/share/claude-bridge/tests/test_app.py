@@ -533,3 +533,61 @@ def test_a_permission_dialog_keeps_its_old_keys():
     parsed = parsed_screen(PERMISSION)
     assert app.screen_keys(parsed, "3", "use trash instead") == [("key", "3"), ("text", "use trash instead"), ("key", "Enter")]
     assert app.screen_keys(parsed, "1", None) == [("key", "1")]
+
+
+RULE = "\x1b[38;2;136;136;136m" + "─" * 60
+STATUS = "\x1b[39m  \x1b[36m[Opus 5.5]\x1b[38;2;153;153;153m │ \x1b[33m\x1b]8;id=1;file:///tmp/x\x1b\\x\x1b]8;;\x1b\\"
+EMPTY_BOX = [RULE, '\x1b[39m❯\xa0\x1b[2mTry "write a test for <filepath>"\x1b[0m', RULE, STATUS]
+DRAFT_BOX = [
+    RULE,
+    "\x1b[38;2;153;153;153m❯\xa0\x1b[39mQueremos uma interface melhor. \x1b[38;2;177;185;249m/elicit-ui\x1b[39m umas 7 opções  ",
+    "  por features.  ",
+    RULE,
+    STATUS,
+]
+
+
+def test_a_dim_placeholder_is_not_a_draft():
+    assert app.draft_of(EMPTY_BOX) == ""
+    assert app.draft_of(["no", "prompt", "here"]) == ""
+
+
+def test_typed_text_across_wrapped_lines_is_a_draft():
+    assert app.draft_of(DRAFT_BOX) == "Queremos uma interface melhor. /elicit-ui umas 7 opções por features."
+
+
+def test_a_truecolor_two_is_not_dim():
+    assert app.lit_text("\x1b[38;2;2;2;2mkept\x1b[2mgone\x1b[22m back") == "kept back"
+
+
+def fake_desk(monkeypatch, screens):
+    sent = []
+    monkeypatch.setattr(app.time, "sleep", lambda seconds: None)
+
+    def tmux(*args, stdin=None):
+        sent.append(args[0] if args[0] != "send-keys" else args[-1])
+        if args[0] == "capture-pane":
+            return "\n".join(screens[0] if len(screens) == 1 else screens.pop(0))
+        return ""
+
+    monkeypatch.setattr(app, "tmux", tmux)
+    return sent
+
+
+def test_a_desktop_draft_is_stashed_before_the_phone_text_is_sent(monkeypatch):
+    sent = fake_desk(monkeypatch, [DRAFT_BOX, DRAFT_BOX, EMPTY_BOX])
+    app.type_into("%1", "sim")
+    assert [step for step in sent if step != "capture-pane"] == ["C-s", "load-buffer", "paste-buffer", "Enter"]
+
+
+def test_an_empty_prompt_is_typed_into_without_stashing(monkeypatch):
+    sent = fake_desk(monkeypatch, [EMPTY_BOX])
+    app.type_into("%1", "sim")
+    assert "C-s" not in sent and sent[-1] == "Enter"
+
+
+def test_a_draft_that_will_not_move_refuses_the_phone_text(monkeypatch):
+    sent = fake_desk(monkeypatch, [DRAFT_BOX])
+    with pytest.raises(RuntimeError, match="draft"):
+        app.type_into("%1", "sim")
+    assert "paste-buffer" not in sent

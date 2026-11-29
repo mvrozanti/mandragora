@@ -89,6 +89,8 @@ INPUT_KEYS = ("command", "description", "file_path", "pattern", "path", "url", "
 SETTING_SOURCES: list[SettingSource] = ["user", "project", "local"]
 SCREEN_OPTION = re.compile(r"^(\s*)(?:❯\s*)?(\d)\.\s+(.*?)\s*$")
 SCREEN_RULE = re.compile(r"^\s*[─━]{12,}(?: [^─━\s][^─━]* [─━]+)?\s*$")
+SCREEN_SGR = re.compile(r"\x1b\[([0-9;]*)m")
+SCREEN_LINK = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 SCREEN_DASH = re.compile(r"^\s*[╌┄▔]{12,}\s*$")
 SCREEN_FOOTER = re.compile(r"Esc to cancel|Enter to select|to navigate|ctrl\+g to edit|Tab to amend")
 SCREEN_TEXT = re.compile(r"type something|tell claude", re.I)
@@ -1921,7 +1923,61 @@ def end_process(pid: int, started: str | None) -> None:
     os.kill(pid, signal.SIGKILL)
 
 
+def dim_after(codes: str, dim: bool) -> bool:
+    params = codes.split(";") if codes else ["0"]
+    at = 0
+    while at < len(params):
+        code = params[at]
+        if code in ("38", "48", "58"):
+            at += 3 if params[at + 1:at + 2] == ["5"] else 5
+            continue
+        if code in ("", "0", "22"):
+            dim = False
+        elif code == "2":
+            dim = True
+        at += 1
+    return dim
+
+
+def lit_text(line: str) -> str:
+    line = SCREEN_LINK.sub("", line)
+    kept, dim, at = [], False, 0
+    for match in SCREEN_SGR.finditer(line):
+        if not dim:
+            kept.append(line[at:match.start()])
+        dim = dim_after(match.group(1), dim)
+        at = match.end()
+    if not dim:
+        kept.append(line[at:])
+    return "".join(kept)
+
+
+def draft_of(screen: list[str]) -> str:
+    plain = [SCREEN_SGR.sub("", SCREEN_LINK.sub("", line)) for line in screen]
+    rules = [at for at, line in enumerate(plain) if SCREEN_RULE.match(line)]
+    if len(rules) < 2:
+        return ""
+    box = " ".join(lit_text(line).strip().removeprefix("❯").strip() for line in screen[rules[-2] + 1:rules[-1]])
+    return " ".join(box.split())
+
+
+def desk_draft(pane: str) -> str:
+    return draft_of(tmux("capture-pane", "-p", "-e", "-J", "-t", pane).splitlines())
+
+
+def set_draft_aside(pane: str) -> None:
+    if not desk_draft(pane):
+        return
+    tmux("send-keys", "-t", pane, "C-s")
+    for _ in range(10):
+        time.sleep(0.2)
+        if not desk_draft(pane):
+            return
+    raise RuntimeError("the desktop prompt holds a draft that ctrl+s could not set aside; send from there")
+
+
 def type_into(pane: str, text: str) -> None:
+    set_draft_aside(pane)
     tmux("load-buffer", "-b", "phone-bridge", "-", stdin=text)
     tmux("paste-buffer", "-p", "-d", "-b", "phone-bridge", "-t", pane)
     time.sleep(0.2)
