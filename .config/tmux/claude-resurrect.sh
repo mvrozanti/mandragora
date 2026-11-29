@@ -47,7 +47,7 @@ restore() {
     else
       launcher=claude
     fi
-    cmd="$launcher --resume '$sid'"
+    cmd="exec $launcher --resume '$sid'"
     [ "$backend" = claude ] && [ -n "$model" ] && cmd="$cmd --model '$model'"
     [ -n "$effort" ] && cmd="$cmd --effort '$effort'"
     tmux respawn-pane -k -t "${sess}:${win}.${idx}" -c "$cwd" "$cmd" 2>/dev/null
