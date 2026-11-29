@@ -14,13 +14,16 @@ import ac.mvr.phone.net.CodeStatus
 import ac.mvr.phone.net.CodeTime
 import ac.mvr.phone.net.ScreenAsk
 import ac.mvr.phone.net.SessionSettings
+import ac.mvr.phone.logic.Draft
+import ac.mvr.phone.logic.Drafts
+import ac.mvr.phone.logic.NEW_DRAFT
 import ac.mvr.phone.logic.Pending
+import ac.mvr.phone.logic.SHARED_DRAFT
 import ac.mvr.phone.logic.mergedStatus
 import ac.mvr.phone.logic.privateFolder
 import ac.mvr.phone.logic.squeezed
 import ac.mvr.phone.logic.stillPending
 import ac.mvr.phone.logic.withBackground
-import ac.mvr.phone.logic.withRestored
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -40,7 +43,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import ac.mvr.phone.logic.sharedLabel
-import ac.mvr.phone.logic.withShared
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -181,12 +183,25 @@ class CodeStore(private val store: Store) {
     }
 
     val draft = MutableStateFlow("")
-    val replaced = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val replaced = MutableSharedFlow<Pair<String, Boolean>>(extraBufferCapacity = 4)
 
-    private fun replaceDraft(text: String) {
+    private fun replaceDraft(text: String, focus: Boolean = true) {
         draft.value = text
-        replaced.tryEmit(text)
+        replaced.tryEmit(text to focus)
     }
+
+    private val drafts = Drafts<Attachment>()
+
+    private fun box(): Draft<Attachment> = Draft(draft.value, attachments.value)
+
+    private fun fill(next: Draft<Attachment>?, focus: Boolean = true) {
+        if (next == null) return
+        if (next.text != draft.value) replaceDraft(next.text, focus)
+        attachments.value = next.files
+        uploading.value = drafts.uploading()
+    }
+
+    private fun showDraft(key: String) = fill(drafts.show(key, box()), focus = false)
 
     private var loadJob: Job? = null
     private var syncJob: Job? = null
@@ -222,15 +237,14 @@ class CodeStore(private val store: Store) {
 
     val attachments = MutableStateFlow<List<Attachment>>(emptyList())
     val uploading = MutableStateFlow(false)
-    private var uploads = 0
     val pending = MutableStateFlow<List<Pending>>(emptyList())
     val shared = MutableStateFlow<String?>(null)
 
     fun receive(uris: List<android.net.Uri>, text: String?) {
         val resolver = store.appContext.contentResolver
         shared.value = sharedLabel(uris.map { resolver.getType(it) ?: "application/octet-stream" }, text)
-        if (!text.isNullOrBlank()) replaceDraft(withShared(draft.value, text))
-        attach(uris)
+        drafts.receive(text)
+        attachInto(SHARED_DRAFT, uris)
     }
 
     private suspend fun uploader(): CodeClient {
@@ -239,34 +253,32 @@ class CodeStore(private val store: Store) {
         return client("claude") ?: throw IOException("desktop unreachable")
     }
 
-    fun attach(uris: List<android.net.Uri>) = run {
+    fun attach(uris: List<android.net.Uri>) = attachInto(drafts.shown, uris)
+
+    private fun attachInto(into: String, uris: List<android.net.Uri>) = run {
         if (uris.isEmpty()) return@run
-        uploads += 1
-        uploading.value = true
+        drafts.count(into, 1)
+        uploading.value = drafts.uploading()
         try {
-            uris.mapNotNull { attempt { attachOne(it) }.exceptionOrNull() }.firstOrNull()?.let { throw it }
+            uris.mapNotNull { uri -> attempt { fill(drafts.add(into, attachOne(uri), box())) }.exceptionOrNull() }.firstOrNull()?.let { throw it }
         } finally {
-            uploads -= 1
-            uploading.value = uploads > 0
+            drafts.count(into, -1)
+            uploading.value = drafts.uploading()
         }
     }
 
-    private suspend fun attachOne(uri: android.net.Uri) {
+    private suspend fun attachOne(uri: android.net.Uri): Attachment {
         val resolver = store.appContext.contentResolver
         val type = resolver.getType(uri) ?: "application/octet-stream"
         val name = nameOf(uri, type)
         val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readCapped(uri, name) }
         val client = uploader()
         val shrunk = if (type.startsWith("image/")) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ac.mvr.phone.play.Artwork.shrink(raw, 2048) } else null
-        if (shrunk == null) {
-            val path = client.upload(raw, type, name)
-            attachments.value = attachments.value + Attachment(path, null, picture = false)
-            return
-        }
+        if (shrunk == null) return Attachment(client.upload(raw, type, name), null, picture = false)
         val path = client.upload(shrunk)
         val thumb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ac.mvr.phone.play.Artwork.decode(shrunk, 160) }
         if (thumb != null) sentThumbs[path] = thumb
-        attachments.value = attachments.value + Attachment(path, thumb)
+        return Attachment(path, thumb)
     }
 
     private fun nameOf(uri: android.net.Uri, type: String): String {
@@ -525,6 +537,7 @@ class CodeStore(private val store: Store) {
     }
 
     fun open(session: CodeSession) {
+        showDraft(session.id)
         currentFlow.value = session
         newIn.value = null
         shared.value = null
@@ -603,6 +616,7 @@ class CodeStore(private val store: Store) {
 
     fun startNew(directory: String? = null) {
         val dir = directory ?: store.prefs.lastCodeDir ?: projectsFlow.value.firstOrNull()?.worktree ?: "/home/m"
+        showDraft(NEW_DRAFT)
         currentFlow.value = null
         shared.value = null
         loadJob?.cancel()
@@ -642,23 +656,27 @@ class CodeStore(private val store: Store) {
         val files = attachments.value
         if (typed.isEmpty() && files.isEmpty()) return@run
         val body = (listOf(typed.ifEmpty { if (files.all { it.picture }) PICTURE_ONLY else FILE_ONLY }) + files.map { it.line }).joinToString("\n")
+        val into = drafts.shown
         replaceDraft("")
         attachments.value = attachments.value.filter { it !in files }
         try {
             post(body)
         } catch (err: Exception) {
-            putBack(typed, files)
+            fill(drafts.putBack(into, typed, files, box()))
             throw err
         }
     }
 
     fun resend(body: String) = run { post(body) }
 
+    private class Outgoing(val body: String, val target: CodeSession?, val chosen: CodeModel?, val folder: String, val settings: SessionSettings)
+
     private suspend fun post(body: String) {
         val target = currentFlow.value
+        val out = Outgoing(body, target, modelFlow.value, newIn.value ?: store.prefs.lastCodeDir ?: "/home/m", settingsFlow.value)
         val early = target?.let { waiting(it, body) }
         try {
-            outbox.withLock { deliver(body, target, early) }
+            outbox.withLock { deliver(out, early) }
         } catch (err: Exception) {
             early?.let { sent -> pending.value = pending.value.filter { it.id != sent.id } }
             throw err
@@ -675,26 +693,24 @@ class CodeStore(private val store: Store) {
 
     fun edit(body: String) {
         val (words, attached) = split(body)
-        putBack(words, attached)
+        fill(drafts.putBack(drafts.shown, words, attached, box()))
     }
 
-    private fun putBack(words: String, files: List<Attachment>) {
-        replaceDraft(withRestored(draft.value, words))
-        attachments.value = files + attachments.value.filter { it !in files }
-    }
-
-    private suspend fun deliver(body: String, target: CodeSession?, early: Pending?) {
-        var session = target
-        val chosen = modelFlow.value
+    private suspend fun deliver(out: Outgoing, early: Pending?) {
+        val body = out.body
+        var session = out.target
+        val chosen = out.chosen
         val backend = session?.backend?.ifEmpty { null } ?: chosen?.backend ?: choices().firstOrNull()?.backend ?: "claude"
         val client = client(backend) ?: throw IOException("desktop unreachable")
         val sameBackend = chosen?.backend == backend
         if (session == null) {
-            val dir = newIn.value ?: store.prefs.lastCodeDir ?: "/home/m"
-            session = client.create(dir, chosen?.providerID?.takeIf { sameBackend }, chosen?.modelID?.takeIf { sameBackend }, settingsFlow.value.takeIf { backend == "claude" })
-            currentFlow.value = session
-            newIn.value = null
-            loadedFor = session.id
+            session = client.create(out.folder, chosen?.providerID?.takeIf { sameBackend }, chosen?.modelID?.takeIf { sameBackend }, out.settings.takeIf { backend == "claude" })
+            if (currentFlow.value == null && drafts.shown == NEW_DRAFT) {
+                currentFlow.value = session
+                newIn.value = null
+                loadedFor = session.id
+                drafts.rename(NEW_DRAFT, session.id)
+            }
             if (!hidden(session.directory)) {
                 store.prefs.lastCodeSession = session.id
                 store.prefs.lastCodeDir = session.directory
@@ -965,10 +981,8 @@ class CodeStore(private val store: Store) {
         val lost = pending.value.filter { it.sessionId == sessionID }
         if (lost.isEmpty()) return false
         pending.value = pending.value - lost.toSet()
-        if (currentFlow.value?.id == sessionID) {
-            val (words, attached) = split(lost.joinToString("\n\n") { it.text })
-            putBack(words, attached)
-        }
+        val (words, attached) = split(lost.joinToString("\n\n") { it.text })
+        fill(drafts.putBack(sessionID, words, attached, box()))
         return true
     }
 

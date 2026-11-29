@@ -1095,9 +1095,9 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     var field by remember { mutableStateOf(code.draft.value.let { TextFieldValue(it, TextRange(it.length)) }) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        code.replaced.collect { text ->
+        code.replaced.collect { (text, wanted) ->
             field = TextFieldValue(text, TextRange(text.length))
-            if (text.isNotEmpty()) runCatching { focus.requestFocus() }
+            if (wanted && text.isNotEmpty()) runCatching { focus.requestFocus() }
         }
     }
     val sessions by code.sessions.collectAsStateWithLifecycle()
