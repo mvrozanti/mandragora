@@ -239,14 +239,14 @@ class CodeClient(val id: String, private val baseUrl: () -> String, private val 
                 settings.effort?.let { put("effort", it) }
             }
         }
-        return json.decodeFromString<CodeSession>(Http.post(url("/session", directory), body, headers())).also { it.backend = id }
+        return json.decodeFromString<CodeSession>(Http.post(url("/session", directory), body, headers(), long = true)).also { it.backend = id }
     }
 
     suspend fun settings(id: String, directory: String): SessionSettings =
         json.decodeFromString(Http.get(url("/session/$id/settings", directory), headers()))
 
     suspend fun setSettings(id: String, directory: String, body: JsonObject): SessionSettings =
-        json.decodeFromString(Http.post(url("/session/$id/settings", directory), body, headers()))
+        json.decodeFromString(Http.post(url("/session/$id/settings", directory), body, headers(), long = true))
 
     suspend fun messages(id: String, directory: String, limit: Int): List<CodeEntry> =
         json.decodeFromString(Http.get(url("/session/$id/message?limit=$limit", directory), headers()))
@@ -256,11 +256,11 @@ class CodeClient(val id: String, private val baseUrl: () -> String, private val 
             if (providerID != null && modelID != null) put("model", buildJsonObject { put("providerID", providerID); put("modelID", modelID) })
             put("parts", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) })
         }
-        Http.post(url("/session/$id/prompt_async", directory), body, headers())
+        Http.post(url("/session/$id/prompt_async", directory), body, headers(), long = true)
     }
 
     suspend fun abort(id: String, directory: String) {
-        Http.post(url("/session/$id/abort", directory), buildJsonObject { }, headers())
+        Http.post(url("/session/$id/abort", directory), buildJsonObject { }, headers(), long = true)
     }
 
     suspend fun rename(id: String, directory: String, title: String) {
@@ -268,7 +268,7 @@ class CodeClient(val id: String, private val baseUrl: () -> String, private val 
     }
 
     suspend fun close(id: String, directory: String) {
-        Http.post(url("/session/$id/close", directory), buildJsonObject { }, headers())
+        Http.post(url("/session/$id/close", directory), buildJsonObject { }, headers(), long = true)
     }
 
     suspend fun permissions(directory: String): List<PermissionAsk> =
@@ -297,7 +297,7 @@ class CodeClient(val id: String, private val baseUrl: () -> String, private val 
             put("key", key)
             if (text != null) put("text", text)
         }
-        return json.decodeFromString<Pressed>(Http.post(url("/session/$sessionID/screen", directory), body, headers())).screen
+        return json.decodeFromString<Pressed>(Http.post(url("/session/$sessionID/screen", directory), body, headers(), long = true)).screen
     }
 
     suspend fun reject(requestID: String, directory: String) {

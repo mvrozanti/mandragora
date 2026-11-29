@@ -994,7 +994,7 @@ private fun Composer(
             value = field,
             onValueChange = onChange,
             modifier = Modifier.weight(1f).focusRequester(focus),
-            enabled = enabled && !recording && !hearing,
+            enabled = !recording && !hearing,
             placeholder = {
                 Text(
                     when {
@@ -1090,7 +1090,8 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     val questions by code.questions.collectAsStateWithLifecycle()
     val screens by code.screens.collectAsStateWithLifecycle()
     val model by code.model.collectAsStateWithLifecycle()
-    val live by code.live.collectAsStateWithLifecycle()
+    val more by code.more.collectAsStateWithLifecycle()
+    val earlierLoading by code.earlierLoading.collectAsStateWithLifecycle()
     var field by remember { mutableStateOf(code.draft.value.let { TextFieldValue(it, TextRange(it.length)) }) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -1115,16 +1116,9 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     }
     LaunchedEffect(Unit) {
         var away = false
-        store.foreground.collectLatest { shown ->
-            if (!shown) {
-                away = true
-                return@collectLatest
-            }
-            if (away) runCatching { code.refresh() }
-            while (true) {
-                delay(10_000)
-                runCatching { code.refresh() }
-            }
+        store.foreground.collect { shown ->
+            if (!shown) away = true
+            else if (away) runCatching { code.refresh() }
         }
     }
     val busy = current?.let { statuses[it.id]?.type == "busy" } ?: false
@@ -1209,6 +1203,14 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
             } else {
                 items(entries.asReversed(), key = { it.info.id }) { entry ->
                     EntryView(entry, scheme, stops, onEdit = { code.edit(it) }, onResend = onResend)
+                }
+            }
+            if (more && entries.isNotEmpty()) {
+                item(key = "earlier") {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        val label = if (earlierLoading) "loading earlier messages…" else "earlier messages"
+                        Chip(label, scheme.surfaceContainerHigh, scheme.onSurface, enabled = !earlierLoading) { code.earlier() }
+                    }
                 }
             }
             if (entries.isEmpty()) {

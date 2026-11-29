@@ -14,8 +14,13 @@ import ac.mvr.phone.net.CodeStatus
 import ac.mvr.phone.net.CodeTime
 import ac.mvr.phone.net.ScreenAsk
 import ac.mvr.phone.net.SessionSettings
+import ac.mvr.phone.logic.Pending
+import ac.mvr.phone.logic.mergedStatus
 import ac.mvr.phone.logic.privateFolder
+import ac.mvr.phone.logic.squeezed
+import ac.mvr.phone.logic.stillPending
 import ac.mvr.phone.logic.withBackground
+import ac.mvr.phone.logic.withRestored
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -63,6 +68,7 @@ fun parseModel(value: String?): CodeModel? {
 }
 
 const val CLOSE_GRACE_MS = 5_000L
+const val TRANSCRIPT_PAGE = 80
 
 private val errorText = Regex("\"error\":\\s*\"([^\"]+)\"")
 
@@ -83,6 +89,13 @@ class CodeStore(private val store: Store) {
 
     private val statusFlow = MutableStateFlow<Map<String, CodeStatus>>(emptyMap())
     val statuses: StateFlow<Map<String, CodeStatus>> = statusFlow
+    private val statusTold = HashMap<String, Long>()
+    private var statusTurn = 0L
+
+    private fun tell(sessionID: String, status: CodeStatus?) {
+        statusTold[sessionID] = ++statusTurn
+        statusFlow.value = if (status == null || status.type == "idle") statusFlow.value - sessionID else statusFlow.value + (sessionID to status)
+    }
 
     private val projectsFlow = MutableStateFlow<List<CodeProject>>(emptyList())
     val projects: StateFlow<List<CodeProject>> = projectsFlow
@@ -112,6 +125,28 @@ class CodeStore(private val store: Store) {
 
     private val settingsFlow = MutableStateFlow(SessionSettings())
     val settings: StateFlow<SessionSettings> = settingsFlow
+    private var settingsFor: String? = null
+
+    private fun adoptSettings(session: CodeSession, found: SessionSettings) {
+        if (currentFlow.value?.id != session.id) return
+        settingsFlow.value = found
+        if (found.providerID != null && found.modelID != null) settingsFor = session.id
+        followModel(session, entriesFlow.value)
+    }
+
+    private val pageFlow = MutableStateFlow(TRANSCRIPT_PAGE)
+    private val moreFlow = MutableStateFlow(false)
+    val more: StateFlow<Boolean> = moreFlow
+    val earlierLoading = MutableStateFlow(false)
+    private var loadedFor: String? = null
+
+    private fun shown(session: CodeSession, list: List<CodeEntry>, limit: Int) {
+        entriesFlow.value = list
+        moreFlow.value = list.size >= limit
+        loadedFor = session.id
+        followModel(session, list)
+        reconcile()
+    }
 
     private val liveFlow = MutableStateFlow(false)
     val live: StateFlow<Boolean> = liveFlow
@@ -130,7 +165,11 @@ class CodeStore(private val store: Store) {
         val key = backend + "\n" + folder
         commandsKey = key
         commandsFlow.value = commandsKnown[key].orEmpty()
-        val client = client(backend) ?: return
+        val client = client(backend)
+        if (client == null) {
+            lookingUpCommands.value = false
+            return
+        }
         lookingUpCommands.value = true
         try {
             val listed = attempt { client.commands(folder) }.getOrNull() ?: return
@@ -181,10 +220,9 @@ class CodeStore(private val store: Store) {
         }
     }
 
-    data class Pending(val id: Long, val sessionId: String, val text: String, val at: Long, val seen: Set<String>, val queued: Boolean)
-
     val attachments = MutableStateFlow<List<Attachment>>(emptyList())
     val uploading = MutableStateFlow(false)
+    private var uploads = 0
     val pending = MutableStateFlow<List<Pending>>(emptyList())
     val shared = MutableStateFlow<String?>(null)
 
@@ -203,11 +241,13 @@ class CodeStore(private val store: Store) {
 
     fun attach(uris: List<android.net.Uri>) = run {
         if (uris.isEmpty()) return@run
+        uploads += 1
         uploading.value = true
         try {
-            uris.forEach { attachOne(it) }
+            uris.mapNotNull { attempt { attachOne(it) }.exceptionOrNull() }.firstOrNull()?.let { throw it }
         } finally {
-            uploading.value = false
+            uploads -= 1
+            uploading.value = uploads > 0
         }
     }
 
@@ -258,20 +298,14 @@ class CodeStore(private val store: Store) {
         attachments.value = attachments.value.filter { it.path != path }
     }
 
-    private fun norm(text: String): String = text.replace(Regex("\\s+"), " ").trim()
-
     private fun reconcile() {
         val sid = currentFlow.value?.id ?: return
-        val now = System.currentTimeMillis()
         val users = entriesFlow.value.filter { it.info.role == "user" }.map { entry ->
-            entry.info.id to norm(entry.parts.filter { it.type == "text" }.mapNotNull { it.text }.joinToString(" "))
+            entry.info.id to squeezed(entry.parts.filter { it.type == "text" }.mapNotNull { it.text }.joinToString(" "))
         }
-        pending.value = pending.value.filter { p ->
-            if (now - p.at > 15 * 60_000) return@filter false
-            if (p.sessionId != sid) return@filter true
-            val key = norm(p.text).take(40)
-            users.none { (id, text) -> id !in p.seen && text.contains(key) }
-        }
+        val busy = statusFlow.value.filterValues { it.type == "busy" }.keys
+        val left = stillPending(pending.value, sid, users, System.currentTimeMillis(), busy)
+        if (left.size != pending.value.size) pending.value = left
     }
 
     private fun ordered(list: List<CodeSession>): List<CodeSession> =
@@ -313,10 +347,7 @@ class CodeStore(private val store: Store) {
                 val updated = p["updated"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
                 if (updated == null || sessionsFlow.value.none { it.id == sessionID }) refreshListSoon() else touch(sessionID, updated)
             }
-            "session.status" -> {
-                val status = p["status"]?.let { runCatching { json.decodeFromJsonElement<CodeStatus>(it) }.getOrNull() } ?: CodeStatus()
-                statusFlow.value = if (status.type == "idle") statusFlow.value - sessionID else statusFlow.value + (sessionID to status)
-            }
+            "session.status" -> tell(sessionID, p["status"]?.let { runCatching { json.decodeFromJsonElement<CodeStatus>(it) }.getOrNull() } ?: CodeStatus())
             "session.background" -> background(sessionID, p)
         }
     }
@@ -369,6 +400,7 @@ class CodeStore(private val store: Store) {
             freshFlow.value = false
             throw IOException("desktop unreachable")
         }
+        val since = statusTurn
         try {
             val perBackend = coroutineScope {
                 ids.mapNotNull { id -> client(id) }.map { client ->
@@ -383,7 +415,8 @@ class CodeStore(private val store: Store) {
             projectsFlow.value = (answered.flatMap { it.projects } + projectsFlow.value.filter { it.backend in failed }).distinctBy { it.worktree }.sortedByDescending { it.time.updated }
             val visible = (answered.flatMap { it.sessions } + keptSessions).filter { it.parentID == null && !hidden(it.directory) }
             sessionsFlow.value = ordered(visible.distinctBy { it.backend + it.id })
-            statusFlow.value = keptStatus + answered.flatMap { it.statuses.entries }.associate { it.key to it.value }
+            val polled = keptStatus + answered.flatMap { it.statuses.entries }.associate { it.key to it.value }
+            statusFlow.value = mergedStatus(polled, statusFlow.value, statusTold, since)
             currentFlow.value?.let { cur -> sessionsFlow.value.firstOrNull { it.id == cur.id && it.backend == cur.backend }?.let { currentFlow.value = it } }
             freshFlow.value = true
         } catch (err: Exception) {
@@ -408,7 +441,8 @@ class CodeStore(private val store: Store) {
             }.awaitAll().filterNotNull().toMap()
         }
         if (loaded.isNotEmpty()) providersFlow.value = loaded
-        if (modelFlow.value == null || choices().none { it == modelFlow.value }) modelFlow.value = choices().firstOrNull()
+        val tuned = currentFlow.value?.backend == "claude"
+        if (!tuned && (modelFlow.value == null || choices().none { it == modelFlow.value })) modelFlow.value = choices().firstOrNull()
         currentFlow.value?.let { followModel(it, entriesFlow.value) }
     }
 
@@ -432,8 +466,9 @@ class CodeStore(private val store: Store) {
 
     private fun followModel(session: CodeSession, entries: List<CodeEntry>) {
         if (session.backend == "claude") {
+            if (settingsFor != session.id) return
             val chosen = settingsFlow.value
-            val match = choices().firstOrNull { it.backend == "claude" && it.providerID == chosen.providerID && it.modelID == chosen.modelID } ?: return
+            val match = CodeModel("claude", chosen.providerID ?: return, chosen.modelID ?: return)
             if (modelFlow.value != match) modelFlow.value = match
             return
         }
@@ -461,14 +496,11 @@ class CodeStore(private val store: Store) {
                     client.setSettings(session.id, session.directory, body)
                 } catch (err: Exception) {
                     attempt { client.settings(session.id, session.directory) }.getOrNull()?.let { found ->
-                        if (queuedChanges == 0 && currentFlow.value?.id == session.id) {
-                            settingsFlow.value = found
-                            followModel(session, entriesFlow.value)
-                        }
+                        if (queuedChanges == 0) adoptSettings(session, found)
                     }
                     throw err
                 }
-                if (queuedChanges == 0 && currentFlow.value?.id == session.id) settingsFlow.value = saved
+                if (queuedChanges == 0) adoptSettings(session, saved)
                 if (body.containsKey("providerID")) refreshListSoon()
             }
         }
@@ -500,27 +532,54 @@ class CodeStore(private val store: Store) {
             store.prefs.lastCodeSession = session.id
             store.prefs.lastCodeDir = session.directory
         }
-        if (modelFlow.value?.backend != session.backend) choices().firstOrNull { it.backend == session.backend }?.let { modelFlow.value = it }
+        if (session.backend == "claude") modelFlow.value = null
+        else if (modelFlow.value?.backend != session.backend) choices().firstOrNull { it.backend == session.backend }?.let { modelFlow.value = it }
+        clearView()
+        loadJob?.cancel()
+        loadJob = run { load(session) }
+    }
+
+    private fun clearView() {
         entriesFlow.value = emptyList()
         asksFlow.value = emptyList()
         questionsFlow.value = emptyList()
         screensFlow.value = emptyList()
         settingsFlow.value = SessionSettings()
-        loadJob?.cancel()
-        loadJob = run { load(session) }
+        settingsFor = null
+        loadedFor = null
+        pageFlow.value = TRANSCRIPT_PAGE
+        moreFlow.value = false
+    }
+
+    private fun fetchSettings(session: CodeSession, client: CodeClient) {
+        if (session.backend != "claude") return
+        store.scope.launch { attempt { client.settings(session.id, session.directory) }.getOrNull()?.let { adoptSettings(session, it) } }
     }
 
     private suspend fun load(session: CodeSession) {
         val client = client(session.backend) ?: throw IOException("desktop unreachable")
-        val list = client.messages(session.id, session.directory, 80)
+        fetchSettings(session, client)
+        val limit = pageFlow.value
+        val list = client.messages(session.id, session.directory, limit)
         if (currentFlow.value?.id != session.id) return
-        entriesFlow.value = list
-        if (session.backend == "claude") runCatching { client.settings(session.id, session.directory) }.getOrNull()?.let { found ->
-            if (currentFlow.value?.id == session.id) settingsFlow.value = found
-        }
-        followModel(session, list)
-        reconcile()
+        shown(session, list, limit)
         prompts(session, client)
+    }
+
+    fun earlier() = run {
+        val session = currentFlow.value ?: return@run
+        if (earlierLoading.value || !moreFlow.value) return@run
+        val client = client(session.backend) ?: throw IOException("desktop unreachable")
+        earlierLoading.value = true
+        try {
+            val limit = pageFlow.value + TRANSCRIPT_PAGE * 2
+            val list = client.messages(session.id, session.directory, limit)
+            if (currentFlow.value?.id != session.id) return@run
+            pageFlow.value = limit
+            shown(session, list, limit)
+        } finally {
+            earlierLoading.value = false
+        }
     }
 
     private suspend fun prompts(session: CodeSession, client: CodeClient) {
@@ -546,12 +605,10 @@ class CodeStore(private val store: Store) {
         val dir = directory ?: store.prefs.lastCodeDir ?: projectsFlow.value.firstOrNull()?.worktree ?: "/home/m"
         currentFlow.value = null
         shared.value = null
-        entriesFlow.value = emptyList()
-        asksFlow.value = emptyList()
-        questionsFlow.value = emptyList()
-        screensFlow.value = emptyList()
-        settingsFlow.value = SessionSettings()
-        parseModel(store.prefs.codeModel)?.let { saved -> choices().firstOrNull { it == saved }?.let { modelFlow.value = it } }
+        loadJob?.cancel()
+        clearView()
+        parseModel(store.prefs.codeModel)?.let { saved -> if (choices().isEmpty() || saved in choices()) modelFlow.value = saved }
+        if (modelFlow.value == null) modelFlow.value = choices().firstOrNull()
         newIn.value = dir
         if (!hidden(dir)) store.prefs.lastCodeDir = dir
     }
@@ -578,35 +635,42 @@ class CodeStore(private val store: Store) {
         try { block() } catch (err: kotlinx.coroutines.CancellationException) { throw err } catch (err: Exception) { store.report(humanize(err)) }
     }
 
+    private val outbox = Mutex()
+
     fun send(text: String) = run {
         val typed = text.trim()
         val files = attachments.value
-        if ((typed.isEmpty() && files.isEmpty()) || sending.value) return@run
+        if (typed.isEmpty() && files.isEmpty()) return@run
         val body = (listOf(typed.ifEmpty { if (files.all { it.picture }) PICTURE_ONLY else FILE_ONLY }) + files.map { it.line }).joinToString("\n")
-        sending.value = true
         replaceDraft("")
         attachments.value = attachments.value.filter { it !in files }
         try {
-            deliver(body)
+            post(body)
         } catch (err: Exception) {
-            if (draft.value.isEmpty() && attachments.value.isEmpty() && !uploading.value) {
-                replaceDraft(text)
-                attachments.value = files
-            }
+            putBack(typed, files)
             throw err
-        } finally {
-            sending.value = false
         }
     }
 
-    fun resend(body: String) = run {
-        if (sending.value) return@run
-        sending.value = true
+    fun resend(body: String) = run { post(body) }
+
+    private suspend fun post(body: String) {
+        val target = currentFlow.value
+        val early = target?.let { waiting(it, body) }
         try {
-            deliver(body)
-        } finally {
-            sending.value = false
+            outbox.withLock { deliver(body, target, early) }
+        } catch (err: Exception) {
+            early?.let { sent -> pending.value = pending.value.filter { it.id != sent.id } }
+            throw err
         }
+    }
+
+    private suspend fun waiting(session: CodeSession, body: String): Pending {
+        if (loadedFor != session.id) loadJob?.join()
+        val here = currentFlow.value?.id == session.id
+        val queued = statusFlow.value[session.id]?.type == "busy"
+        val seen = if (here) entriesFlow.value.filter { it.info.role == "user" }.map { it.info.id }.toSet() else emptySet()
+        return Pending(System.nanoTime(), session.id, body, System.currentTimeMillis(), seen, queued).also { pending.value = pending.value + it }
     }
 
     fun edit(body: String) {
@@ -615,10 +679,13 @@ class CodeStore(private val store: Store) {
         replaceDraft(words)
     }
 
-    val sending = MutableStateFlow(false)
+    private fun putBack(words: String, files: List<Attachment>) {
+        replaceDraft(withRestored(draft.value, words))
+        attachments.value = files + attachments.value.filter { it !in files }
+    }
 
-    private suspend fun deliver(body: String) {
-        var session = currentFlow.value
+    private suspend fun deliver(body: String, target: CodeSession?, early: Pending?) {
+        var session = target
         val chosen = modelFlow.value
         val backend = session?.backend?.ifEmpty { null } ?: chosen?.backend ?: choices().firstOrNull()?.backend ?: "claude"
         val client = client(backend) ?: throw IOException("desktop unreachable")
@@ -628,22 +695,24 @@ class CodeStore(private val store: Store) {
             session = client.create(dir, chosen?.providerID?.takeIf { sameBackend }, chosen?.modelID?.takeIf { sameBackend }, settingsFlow.value.takeIf { backend == "claude" })
             currentFlow.value = session
             newIn.value = null
-            store.prefs.lastCodeSession = session.id
-            store.prefs.lastCodeDir = session.directory
-            sessionsFlow.value = listOf(session) + sessionsFlow.value.filter { it.id != session.id }
+            loadedFor = session.id
+            if (!hidden(session.directory)) {
+                store.prefs.lastCodeSession = session.id
+                store.prefs.lastCodeDir = session.directory
+                sessionsFlow.value = listOf(session) + sessionsFlow.value.filter { it.id != session.id }
+            }
         }
-        val queued = statusFlow.value[session.id]?.type == "busy"
-        val seen = entriesFlow.value.filter { it.info.role == "user" }.map { it.info.id }.toSet()
-        val sent = Pending(System.nanoTime(), session.id, body, System.currentTimeMillis(), seen, queued)
-        pending.value = pending.value + sent
+        val sent = early ?: waiting(session, body)
+        val pinned = backend != "claude" && sameBackend
         try {
-            client.prompt(session.id, session.directory, body, chosen?.providerID?.takeIf { sameBackend }, chosen?.modelID?.takeIf { sameBackend })
+            changes.withLock { }
+            client.prompt(session.id, session.directory, body, chosen?.providerID?.takeIf { pinned }, chosen?.modelID?.takeIf { pinned })
         } catch (err: Exception) {
             pending.value = pending.value.filter { it.id != sent.id }
             throw err
         }
         reconcile()
-        statusFlow.value = statusFlow.value + (session.id to CodeStatus("busy"))
+        tell(session.id, CodeStatus("busy"))
         touch(session.id, System.currentTimeMillis())
         if (session.live != null) syncCurrent()
     }
@@ -715,7 +784,7 @@ class CodeStore(private val store: Store) {
     }
 
     private fun forgetLive(id: String) {
-        statusFlow.value = statusFlow.value - id
+        tell(id, null)
         sessionsFlow.value = sessionsFlow.value.map { s -> if (s.id == id) s.copy(live = null).also { it.backend = s.backend } else s }
         currentFlow.value?.takeIf { it.id == id }?.let { s -> currentFlow.value = s.copy(live = null).also { it.backend = s.backend } }
     }
@@ -796,12 +865,15 @@ class CodeStore(private val store: Store) {
                 delay(250)
                 val session = currentFlow.value ?: break
                 val client = client(session.backend) ?: break
-                val list = runCatching { client.messages(session.id, session.directory, 80) }.getOrNull() ?: continue
-                if (currentFlow.value?.id == session.id) {
-                    entriesFlow.value = list
-                    followModel(session, list)
-                    reconcile()
+                if (settingsFor != session.id) fetchSettings(session, client)
+                val limit = pageFlow.value
+                val list = attempt { client.messages(session.id, session.directory, limit) }.getOrNull() ?: continue
+                if (currentFlow.value?.id != session.id) continue
+                if (limit < pageFlow.value) {
+                    syncAgain = true
+                    continue
                 }
+                shown(session, list, limit)
             } while (syncAgain)
         }
     }
@@ -839,11 +911,11 @@ class CodeStore(private val store: Store) {
             "session.status" -> if (sessionID != null) {
                 val status = p["status"]?.let { runCatching { json.decodeFromJsonElement<CodeStatus>(it) }.getOrNull() } ?: CodeStatus()
                 if (mine && status.type == "idle") syncCurrent()
-                statusFlow.value = if (status.type == "idle") statusFlow.value - sessionID else statusFlow.value + (sessionID to status)
+                tell(sessionID, status)
             }
             "session.idle" -> if (sessionID != null) {
                 if (mine) syncCurrent()
-                statusFlow.value = statusFlow.value - sessionID
+                tell(sessionID, null)
             }
             "session.background" -> if (sessionID != null) background(sessionID, p)
             "session.created", "session.updated" -> p["info"]?.let { info ->
@@ -856,7 +928,7 @@ class CodeStore(private val store: Store) {
                     time = CodeTime(known.time.created.takeIf { it > 0 } ?: told.time.created, maxOf(known.time.updated, told.time.updated)),
                 ) ?: told
                 session.backend = known?.backend?.ifEmpty { null } ?: currentFlow.value?.backend?.ifEmpty { null } ?: modelFlow.value?.backend ?: ""
-                if (session.parentID == null) sessionsFlow.value = ordered(listOf(session) + sessionsFlow.value.filter { it.id != session.id })
+                if (session.parentID == null && !hidden(session.directory)) sessionsFlow.value = ordered(listOf(session) + sessionsFlow.value.filter { it.id != session.id })
                 if (currentFlow.value?.id == session.id) currentFlow.value = session
             }
             "session.deleted" -> if (sessionID != null) {
@@ -877,8 +949,7 @@ class CodeStore(private val store: Store) {
             "session.settings" -> if (mine) p["settings"]?.let { raw ->
                 val got = runCatching { json.decodeFromJsonElement<SessionSettings>(raw) }.getOrNull() ?: return
                 val now = settingsFlow.value
-                settingsFlow.value = SessionSettings(got.providerID ?: now.providerID, got.modelID ?: now.modelID, got.mode, got.effort)
-                currentFlow.value?.let { followModel(it, entriesFlow.value) }
+                currentFlow.value?.let { adoptSettings(it, SessionSettings(got.providerID ?: now.providerID, got.modelID ?: now.modelID, got.mode, got.effort)) }
             }
             "screen.cleared" -> p["requestID"]?.jsonPrimitive?.contentOrNull?.let { id -> screensFlow.value = screensFlow.value.filter { it.id != id } }
             "session.error" -> if (sessionID != null) {
@@ -895,8 +966,9 @@ class CodeStore(private val store: Store) {
         val lost = pending.value.filter { it.sessionId == sessionID }
         if (lost.isEmpty()) return false
         pending.value = pending.value - lost.toSet()
-        if (currentFlow.value?.id == sessionID && draft.value.isEmpty() && attachments.value.isEmpty()) {
-            edit(lost.joinToString("\n\n") { it.text })
+        if (currentFlow.value?.id == sessionID) {
+            val (words, attached) = split(lost.joinToString("\n\n") { it.text })
+            putBack(words, attached)
         }
         return true
     }
