@@ -38,6 +38,7 @@ services:
       LOG_LEVEL: info
       UPLOAD_DIR: /tmp/ofin-uploads
       READ_ONLY: "true"
+      PRIVATE: "true"
       AUTHELIA_URL: http://authelia:9091
       AUTHELIA_VERIFY_PATH: /api/authz/forward-auth
       FORWARDED_HOST: ofin.${MVR_AC:-mvr.ac}
