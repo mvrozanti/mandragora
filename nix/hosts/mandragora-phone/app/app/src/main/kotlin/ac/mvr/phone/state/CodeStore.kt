@@ -675,8 +675,7 @@ class CodeStore(private val store: Store) {
 
     fun edit(body: String) {
         val (words, attached) = split(body)
-        attachments.value = attached
-        replaceDraft(words)
+        putBack(words, attached)
     }
 
     private fun putBack(words: String, files: List<Attachment>) {
