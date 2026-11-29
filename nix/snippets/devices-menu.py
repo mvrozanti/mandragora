@@ -151,28 +151,11 @@ def route(peer):
     return f"Tailnet · direct {peer['CurAddr']}" if peer.get("CurAddr") else f"Tailnet · relayed via {peer.get('Relay') or '?'}"
 
 
-def kdeconnect_device():
-    for ident in (run(["kdeconnect-cli", "-a", "--id-only"]) or "").split():
-        path = f"/modules/kdeconnect/devices/{ident}/battery"
-        values = []
-        for prop in ("charge", "isCharging"):
-            out = run(["busctl", "--user", "--json=short", "get-property", "org.kde.kdeconnect", path, "org.kde.kdeconnect.device.battery", prop])
-            values.append(json.loads(out)["data"] if out else None)
-        level = values[0] if isinstance(values[0], int) and values[0] >= 0 else None
-        return ident, level, bool(values[1])
-    return None, None, False
-
-
 def phones(refresh):
     peer = tailnet_peer("phone")
     if peer is None:
         return []
-    ident, level, charging = kdeconnect_device()
-    lines = [route(peer), "KDE Connect · reachable" if ident else "KDE Connect · not reachable"]
-    actions = [action("kdeconnect", "KDE Connect", "open_in_new", True)]
-    if ident:
-        actions.insert(0, action("ring", "Ring", "ring_volume"))
-    return [device("phone", "phone", "mobile", "Phone", lines, level, charging, actions=actions)]
+    return [device("phone", "phone", "mobile", "Phone", [route(peer)])]
 
 
 def kindle_battery(refresh):
@@ -379,14 +362,7 @@ def connected(path):
 
 
 def act(ident, verb):
-    if ident == "phone":
-        if verb == "ring":
-            phone, _, _ = kdeconnect_device()
-            if phone:
-                run(["kdeconnect-cli", "-d", phone, "--ring"])
-        elif verb == "kdeconnect":
-            launch(["kdeconnect-app"])
-    elif ident == "kindle":
+    if ident == "kindle":
         if verb == "sync":
             run(["systemctl", "--user", "start", "--no-block", "kindle-sync.service"])
             notify("Kindle", "Sync started")
