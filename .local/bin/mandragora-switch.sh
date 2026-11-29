@@ -30,6 +30,7 @@ and publishes the vault.
   -f, --force          skip the stability window that aborts while another editor is active
       --all            main tree, interactive only: sweep every dirty path into the commit
       --no-wait        abort at once if another switch holds the lock, instead of waiting
+      --during-game    switch even while a Steam game runs (a restarted audio or portal unit kills it)
       --vault=VERDICT  the Vault: trailer of an agent commit: a note path, or none (<why>)
   -y, --no-edit        skip the commit-message editor
   !                    build and switch without committing
@@ -37,6 +38,7 @@ USAGE
 }
 
 FORCE=0
+DURING_GAME=0
 SWEEP_ALL=0
 VAULT_VERDICT=""
 LOCK_WAIT=${MANDRAGORA_SWITCH_LOCK_WAIT_SECONDS:-1800}
@@ -47,6 +49,7 @@ for arg in "$@"; do
     -f|--force) FORCE=1 ;;
     --all) SWEEP_ALL=1 ;;
     --no-wait) LOCK_WAIT=0 ;;
+    --during-game) DURING_GAME=1 ;;
     --vault=*) VAULT_VERDICT="${arg#--vault=}" ;;
     -y|--no-edit|!) PASSTHRU_ARGS+=("$arg") ;;
     -*) echo "==> ABORTED: unknown flag $arg (mandragora-switch --help lists them)." >&2; exit 2 ;;
@@ -55,6 +58,23 @@ for arg in "$@"; do
 done
 set -- "${PASSTHRU_ARGS[@]}"
 [ -n "$MANDRAGORA_SWITCH_FORCE" ] && FORCE=1
+[ -n "${MANDRAGORA_SWITCH_DURING_GAME:-}" ] && DURING_GAME=1
+
+running_game() {
+  local pid app
+  for pid in $(pgrep -x reaper 2>/dev/null); do
+    app=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -oE 'AppId=[0-9]+' | head -1)
+    [ -n "$app" ] && { echo "$app"; return 0; }
+  done
+  return 1
+}
+
+if [ "$DURING_GAME" -eq 0 ] && GAME=$(running_game); then
+  echo "==> ABORTED: a Steam game is running ($GAME). A switch restarts every user unit whose" >&2
+  echo "    definition changed, and a restarted PipeWire or portal kills the game under it." >&2
+  echo "    Switch after the game exits, or pass --during-game to do it anyway." >&2
+  exit 1
+fi
 WAIT_DEADLINE=$(( $(date +%s) + LOCK_WAIT ))
 
 LOCKDIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
