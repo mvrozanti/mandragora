@@ -127,13 +127,25 @@ local function goToDesktop(n, after)
   end)
 end
 
+local function hasWindows(app)
+  if #app:allWindows() > 0 then
+    return true
+  end
+  for _, win in ipairs(hs.window.filter.default:getWindows()) do
+    if win:application() == app then
+      return true
+    end
+  end
+  return false
+end
+
 local function openDockApp(i)
   local entry = dockApps()[i]
   if not entry then
     return
   end
   local running = entry.bundle and hs.application.get(entry.bundle)
-  if running then
+  if running and hasWindows(running) then
     hs.application.launchOrFocus(entry.path)
     return
   end
