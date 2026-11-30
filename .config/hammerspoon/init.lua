@@ -105,19 +105,6 @@ local function goToDesktop(n)
   end
 end
 
-desktopPlacement = hs.application.watcher.new(function(_, event, app)
-  if event ~= hs.application.watcher.launching or not app then
-    return
-  end
-  local n = desktopFor(app)
-  if n then
-    goToDesktop(n)
-  end
-end)
-desktopPlacement:start()
-
-ensureDesktops(#dockApps() + 1)
-
 for i = 1, 9 do
   hs.hotkey.bind({ "cmd" }, tostring(i), function()
     local entry = dockApps()[i]
@@ -126,3 +113,21 @@ for i = 1, 9 do
     end
   end)
 end
+
+configWatcher = hs.pathwatcher.new(os.getenv("HOME") .. "/.hammerspoon/", hs.reload)
+configWatcher:start()
+
+desktopPlacement = hs.application.watcher.new(function(_, event, app)
+  if event ~= hs.application.watcher.launching or not app then
+    return
+  end
+  local ok, n = pcall(desktopFor, app)
+  print(string.format("desktop placement: %s -> %s", app:bundleID() or "?", ok and tostring(n) or ("error: " .. tostring(n))))
+  if ok and n then
+    goToDesktop(n)
+  end
+end)
+desktopPlacement:start()
+
+local ok, err = pcall(ensureDesktops, #dockApps() + 1)
+print(string.format("desktop placement ready: %d desktops, %d dock apps%s", #desktops(), #dockApps(), ok and "" or (", error: " .. tostring(err))))
