@@ -184,7 +184,7 @@ k() {
 AUTH="$HOME/.config/share/authelia-cookie"
 P()   {
   local url
-  url=$(curl -s -b "authelia_session=$(<"$AUTH")" -F 'content=@-' https://share.mvr.ac/api/paste | jq -r .url)
+  url=$(curl -s -b "authelia_session=$(<"$AUTH")" -F 'content=<-' https://share.mvr.ac/api/paste | jq -r .url)
   [[ -z "$url" || "$url" == "null" ]] && { print -u2 'P: paste failed (authelia cookie missing/invalid?)'; return 1 }
   print -- "$url"
 }
