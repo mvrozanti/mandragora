@@ -41,7 +41,6 @@ run_nvim() { echo; nvim; zle reset-prompt }
 run_nvim_fast() { echo; nvim; zle reset-prompt }
 run_khal() { echo; khal interactive < $TTY; zle reset-prompt }
 cd_downloads() { echo; cd ~/Downloads; zle reset-prompt }
-cd_fzf() { echo; cd "$(ls | fzf)"; zle reset-prompt }
 run_clock() { echo; peaclock; zle reset-prompt }
 run_gemini() { echo; gemini </dev/tty; zle reset-prompt }
 run_claude_find() { echo; BUFFER="claude-find"; zle accept-line }
@@ -70,7 +69,6 @@ zle -N run_nvim
 zle -N run_nvim_fast
 zle -N run_khal
 zle -N cd_downloads
-zle -N cd_fzf
 zle -N run_clock
 zle -N run_gemini
 zle -N run_claude_find
@@ -82,7 +80,6 @@ bindkey '^[v' run_nvim
 bindkey '^[V' run_nvim_fast
 bindkey '^[K' run_khal
 bindkey '^[D' cd_downloads
-bindkey '^f' cd_fzf
 bindkey '^[C' run_clock
 bindkey '^[g' run_gemini
 bindkey '^[c' run_claude_find
