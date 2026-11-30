@@ -8,6 +8,11 @@ INTERVAL="${BT_AUTOCONNECT_INTERVAL:-10}"
 MAX_BACKOFF="${BT_AUTOCONNECT_MAX_BACKOFF:-300}"
 SINK_GRACE="${BT_SINK_GRACE:-20}"
 LINK_GRACE="${BT_AUTOCONNECT_LINK_GRACE:-120}"
+HOLD_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/waybar/bluetooth-hold"
+
+held() {
+  [ -e "$HOLD_FILE" ]
+}
 
 adapter_powered() {
   [ "$(busctl get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Powered 2>/dev/null)" = "b true" ]
@@ -38,7 +43,11 @@ next_attempt=0
 backoff="$INTERVAL"
 
 while true; do
-  if adapter_powered; then
+  if held; then
+    if connected; then
+      busctl call org.bluez "$DEV" org.bluez.Device1 Disconnect >/dev/null 2>&1 || true
+    fi
+  elif adapter_powered; then
     if ! connected; then
       no_sink_since=0
       now=$(date +%s)

@@ -517,6 +517,11 @@ tooltip {
     color: @color3;
 }
 
+#custom-dev-headset.held {
+    opacity: 0.5;
+    border-bottom: 2px dashed alpha(@foreground, 0.35);
+}
+
 #custom-dev-phone:hover,
 #custom-dev-kindle:hover,
 #custom-dev-headset:hover,

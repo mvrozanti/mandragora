@@ -230,6 +230,7 @@ in
           interval = 5;
           tooltip = true;
           on-click = "shell-popup devices";
+          on-click-right = "devices-menu act headset:held hold";
         };
 
         "custom/dev-gamepad" = {

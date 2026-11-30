@@ -23,6 +23,7 @@ KINDLE_BATTERY_TTL = 300
 TAILNET = json.loads(Path(os.environ["DEVICES_TAILNET"]).read_text())
 STATE = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "devices-menu"
 HEADSET_PIN = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "waybar" / "bluetooth-device"
+HEADSET_HOLD = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "waybar" / "bluetooth-hold"
 
 GAMEPAD_MODELS = {
     "0000054C:000005C4": "DualShock 4",
@@ -101,7 +102,7 @@ def action(ident, label, icon, launches=False):
     return {"id": ident, "label": label, "icon": icon, "launch": launches}
 
 
-def device(ident, kind, icon, title, lines, battery=None, charging=False, warn=None, actions=()):
+def device(ident, kind, icon, title, lines, battery=None, charging=False, warn=None, actions=(), held=False):
     return {
         "id": ident,
         "kind": kind,
@@ -112,6 +113,7 @@ def device(ident, kind, icon, title, lines, battery=None, charging=False, warn=N
         "charging": charging,
         "low": battery is not None and battery <= LOW_BATTERY and not charging,
         "warn": warn,
+        "held": held,
         "actions": list(actions),
     }
 
@@ -236,23 +238,42 @@ def has_sink(address):
     return any(len(fields) > 1 and fields[1].startswith(node) for fields in (line.split() for line in sinks.splitlines()))
 
 
+def hold_active():
+    return HEADSET_HOLD.exists()
+
+
 def headsets(refresh):
     path, ifaces = headset_target(bluez_objects())
-    if ifaces is None or not prop(ifaces, "org.bluez.Device1", "Connected"):
-        return []
-    name = prop(ifaces, "org.bluez.Device1", "Alias") or "Headset"
-    sink = has_sink(prop(ifaces, "org.bluez.Device1", "Address"))
-    lines = ["Bluetooth · " + ("audio output up" if sink else "connected, no audio output")]
-    return [device(
-        f"headset:{path}", "headset", "headphones", name, lines,
-        prop(ifaces, "org.bluez.Battery1", "Percentage"),
-        warn=None if sink else "No audio output",
-        actions=[
-            action("reconnect", "Reconnect", "refresh"),
-            action("disconnect", "Disconnect", "bluetooth_disabled"),
-            action("blueman", "Bluetooth", "open_in_new", True),
-        ],
-    )]
+    held = hold_active()
+    if ifaces is not None and prop(ifaces, "org.bluez.Device1", "Connected"):
+        name = prop(ifaces, "org.bluez.Device1", "Alias") or "Headset"
+        sink = has_sink(prop(ifaces, "org.bluez.Device1", "Address"))
+        lines = ["Bluetooth · " + ("audio output up" if sink else "connected, no audio output")]
+        warn = "Held off" if held else (None if sink else "No audio output")
+        if held:
+            lines.append("held off, disconnecting")
+        return [device(
+            f"headset:{path}", "headset", "headphones", name, lines,
+            prop(ifaces, "org.bluez.Battery1", "Percentage"),
+            warn=warn, held=held,
+            actions=[
+                action("hold", "Release (auto-connect)" if held else "Hold off (for macOS)", "link" if held else "link_off"),
+                action("reconnect", "Reconnect", "refresh"),
+                action("disconnect", "Disconnect", "bluetooth_disabled"),
+                action("blueman", "Bluetooth", "open_in_new", True),
+            ],
+        )]
+    if held:
+        return [device(
+            "headset:held", "headset", "headphones_off", "Headset held off",
+            ["Held for macOS · auto-connect disabled"],
+            warn="Held off", held=True,
+            actions=[
+                action("hold", "Release (auto-connect)", "link"),
+                action("blueman", "Bluetooth", "open_in_new", True),
+            ],
+        )]
+    return []
 
 
 def uevent(path):
@@ -340,7 +361,7 @@ def tile(kind):
             parts.append(part)
         text = "  ".join(parts)
     tooltip = "\n".join(f"{d['title']} · {d['lines'][0]}" for d in found)
-    cls = "warn" if any(d["warn"] for d in found) else "low" if any(d["low"] for d in found) else ""
+    cls = "held" if any(d["held"] for d in found) else "warn" if any(d["warn"] for d in found) else "low" if any(d["low"] for d in found) else ""
     return {"text": text, "tooltip": tooltip, "class": cls}
 
 
@@ -372,7 +393,18 @@ def act(ident, verb):
         terminal("vps", str(Path.home()), ["ssh", "opc@mandragora-vps"])
     elif ident.startswith("headset:"):
         path = ident.split(":", 1)[1]
-        if verb == "disconnect":
+        if verb == "hold":
+            if hold_active():
+                HEADSET_HOLD.unlink(missing_ok=True)
+                notify("Headset", "Hold released — auto-connect allowed again")
+            else:
+                HEADSET_HOLD.parent.mkdir(parents=True, exist_ok=True)
+                HEADSET_HOLD.write_text("held")
+                target, _ = headset_target(bluez_objects())
+                if target:
+                    busctl_device(target, "Disconnect")
+                notify("Headset", "Held off — staying disconnected for macOS")
+        elif verb == "disconnect":
             busctl_device(path, "Disconnect")
         elif verb == "reconnect":
             busctl_device(path, "Disconnect")
