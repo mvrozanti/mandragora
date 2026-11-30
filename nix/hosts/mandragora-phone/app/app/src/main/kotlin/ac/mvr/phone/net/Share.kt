@@ -14,12 +14,14 @@ import java.io.OutputStream
 data class ShareItem(
     val id: String,
     val ts: String? = null,
-    val name: String = "file",
+    val name: String = "",
     val size: Long = 0,
     val mime: String = "application/octet-stream",
     val sender: String = "",
     val message: String = "",
-)
+) {
+    val shown: String get() = name.ifBlank { "file" }
+}
 
 @Serializable
 data class ShareList(val items: List<ShareItem> = emptyList())

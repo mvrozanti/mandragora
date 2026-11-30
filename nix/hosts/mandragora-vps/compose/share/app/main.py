@@ -186,9 +186,19 @@ async def drops_api() -> JSONResponse:
     return JSONResponse({"items": list_meta(DROPS_DIR)})
 
 
+def titled(meta: dict) -> dict:
+    if meta.get("name"):
+        return meta
+    try:
+        text = (PASTES_DIR / meta["id"] / "file").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return meta
+    return {**meta, "name": paste_title(text)}
+
+
 @app.get("/pastes/api")
 async def pastes_api() -> JSONResponse:
-    return JSONResponse({"items": list_meta(PASTES_DIR)})
+    return JSONResponse({"items": [titled(meta) for meta in list_meta(PASTES_DIR)]})
 
 
 def remove_slot(base: Path, key: str, shape: re.Pattern[str]) -> JSONResponse:

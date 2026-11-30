@@ -54,8 +54,8 @@ class ShareStore(private val store: Store) {
     suspend fun refresh() {
         runCatching {
             val got = client.received()
-            val made = client.files().map { SharedLink(LinkKind.FILE, it.id, it.name, it.size, it.ts) }
-            val texts = client.texts().map { SharedLink(LinkKind.TEXT, it.id, it.name, it.size, it.ts) }
+            val made = client.files().map { SharedLink(LinkKind.FILE, it.id, it.shown, it.size, it.ts) }
+            val texts = client.texts().map { SharedLink(LinkKind.TEXT, it.id, it.name.ifBlank { "text" }, it.size, it.ts) }
             receivedFlow.value = got
             linksFlow.value = newestFirst(made + texts)
         }.onFailure { freshFlow.value = false }.getOrThrow()
@@ -126,12 +126,12 @@ class ShareStore(private val store: Store) {
         workingFlow.value = workingFlow.value + (item.id to 0)
         try {
             val uri = withContext(Dispatchers.IO) {
-                files.intoDownloads(item.name, item.mime) { out ->
+                files.intoDownloads(item.shown, item.mime) { out ->
                     client.save(item.id, out) { done, total -> workingFlow.value = workingFlow.value + (item.id to percent(done, total)) }
                 }
             }
             savedFlow.value = savedFlow.value + (item.id to uri)
-            said.value = "saved to Download · ${item.name}"
+            said.value = "saved to Download · ${item.shown}"
             files.view(uri, item.mime)
         } finally {
             workingFlow.value = workingFlow.value - item.id

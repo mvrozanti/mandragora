@@ -73,7 +73,7 @@ private fun SendingLine(sending: Sending) {
 @Composable
 private fun ReceivedLine(item: ShareItem, now: Long) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(item.shown, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Label(receivedCaption(item.sender, item.size, item.ts, now))
     }
 }
