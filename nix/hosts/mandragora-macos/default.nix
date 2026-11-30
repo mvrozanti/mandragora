@@ -93,6 +93,7 @@ in
     enable = true;
     onActivation.cleanup = "none";
     casks = [
+      "cursor"
       "firefox"
       "hammerspoon"
       "obsidian"
