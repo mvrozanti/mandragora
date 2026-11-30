@@ -42,6 +42,7 @@
       dc = "docker compose";
       tsstat = "tailscale status";
       tsip = "tailscale ip -4";
+      neofetch = "fastfetch";
     };
     initContent = builtins.readFile ../../snippets/vps-zsh-path.zsh;
   };

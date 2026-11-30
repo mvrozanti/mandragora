@@ -1,6 +1,8 @@
 { lib, pkgs, ... }:
 
 {
+  environment.shellAliases.neofetch = "fastfetch";
+
   environment.systemPackages =
     with pkgs;
     [
