@@ -94,6 +94,7 @@ in
     onActivation.cleanup = "none";
     casks = [
       "firefox"
+      "hammerspoon"
       "obsidian"
     ];
   };

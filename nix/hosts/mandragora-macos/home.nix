@@ -42,6 +42,8 @@ in
     pngpaste
   ];
 
+  home.file.".hammerspoon/init.lua".source = ../../../.config/hammerspoon/init.lua;
+
   programs.kitty = {
     font.size = lib.mkForce 13.5;
     settings = {
