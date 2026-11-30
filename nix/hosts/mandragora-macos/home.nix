@@ -8,7 +8,6 @@ let
     c = "03";
     d = "04";
     e = "05";
-    f = "06";
     g = "07";
     i = "09";
     j = "0a";
@@ -54,6 +53,9 @@ in
       macos_option_as_alt = "yes";
       background_blur = "32";
     };
-    keybindings = if cmdAsCtrl then cmdAsCtrlBindings else { };
+    keybindings = {
+      "cmd+f" = "toggle_fullscreen";
+    }
+    // (if cmdAsCtrl then cmdAsCtrlBindings else { });
   };
 }
