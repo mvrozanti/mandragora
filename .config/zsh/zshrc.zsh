@@ -181,7 +181,13 @@ k() {
   fi
 }
 
-P()   { curl -sF "file=@-" https://0x0.st }
+AUTH="$HOME/.config/share/authelia-cookie"
+P()   {
+  local loc
+  loc=$(curl -s -b "authelia_session=$(<"$AUTH")" -o /dev/null -w '%{redirect_url}' -F 'content=@-' https://paste.mvr.ac/upload)
+  [[ -z "$loc" || "$loc" == *auth.mvr.ac* ]] && { print -u2 'P: authelia cookie missing/invalid'; return 1 }
+  print -- "$loc"
+}
 gr()  { git checkout $(git rev-list -n 1 HEAD -- "$@")~1 -- "$@" }
 
 ,() {
