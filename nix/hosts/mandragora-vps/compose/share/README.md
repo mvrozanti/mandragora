@@ -33,27 +33,36 @@ palette at `host.docker.internal:6684` (the `socat-tailnet@6684` bridge).
 | `GET /drop` | Authelia | the owner's drop-a-file page |
 | `POST /api/drop` | Authelia | stores a drop and returns a public link |
 | `GET /paste` | Authelia | the owner's paste-a-text page |
-| `POST /api/paste` | Authelia | stores text and returns a public link |
+| `POST /api/paste` | Authelia | stores text (its first line becomes its `name`) and returns a public link |
 | `GET /inbox` | Authelia | list of files people sent |
 | `GET /inbox/api` | Authelia | that list as JSON |
 | `GET /inbox/<id>/download` | Authelia | download one received file |
+| `GET /drops/api` | Authelia | every file the owner made public, as JSON |
+| `GET /pastes/api` | Authelia | every text the owner made public, as JSON |
+| `DELETE /api/inbox/<id>` | Authelia | delete a received file |
+| `DELETE /api/drop/<token>` | Authelia | revoke a file link (it answers 404 from then on) |
+| `DELETE /api/paste/<token>` | Authelia | revoke a text link |
+| `/internal/<any of the above>` | tailnet only | the same app with the prefix stripped, for the phone app through `phone-bridge` (`/api/share/…`); anything outside `100.64.0.0/10` gets 403 |
 
-Caddy splits by path: `/inbox*`, `/drop*`, `/api/drop`, `/paste*` and
-`/api/paste` are gated by Authelia `two_factor`; everything else (the send
-page, the drop and paste download links, the theme proxy) is public. The app
-itself has no gate — caddy is the gate.
+Caddy splits by path: `/internal/*` is answered only from the tailnet,
+with the prefix stripped (the same pattern as `watch`); `/inbox*`, `/drop*`,
+`/drops/api`, `/pastes/api`, `/paste*` and `/api/{drop,paste,inbox}…` are
+gated by Authelia `two_factor`; everything else (the send page, the upload
+endpoint, the drop and paste download links, the theme proxy) is public. The
+app itself has no gate — caddy is the gate.
 
 ## Storage
 
-Two directories under `data/`, each holding one directory per item with a
+Three directories under `data/`, each holding one directory per item with a
 `file` and a `meta.json`:
 
 - `data/inbox/<id>/` — files people sent (them → me).
 - `data/drops/<token>/` — files the owner shared (me → them).
+- `data/pastes/<token>/` — texts the owner shared.
 
-Both `id` and `token` are `uuid4().hex` (32 hex chars); the download
-routes reject anything that is not exactly that shape, so a key cannot
-traverse out of its directory.
+Inbox and drop keys are `uuid4().hex` (32 hex chars), paste keys
+`token_urlsafe(6)`; the download and delete routes reject anything that is
+not exactly that shape, so a key cannot traverse out of its directory.
 
 ## Notification
 

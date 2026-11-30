@@ -21,14 +21,22 @@ services:
       - tailnet-fwd
     labels:
       caddy_0: https://share.${MVR_AC:-mvr.ac}
-      caddy_0.@private.path: "/inbox /inbox/* /drop /drop/* /api/drop /paste /paste/* /api/paste"
-      caddy_0.0_handle: "@private"
-      caddy_0.0_handle.forward_auth: "authelia:9091"
-      caddy_0.0_handle.forward_auth.uri: "/api/authz/forward-auth"
-      caddy_0.0_handle.forward_auth.copy_headers: "Remote-User Remote-Groups Remote-Name Remote-Email"
-      caddy_0.0_handle.reverse_proxy: "{{upstreams 8080}}"
+      caddy_0.@internal.path: "/internal/*"
+      caddy_0.@private.path: "/inbox /inbox/* /drop /drop/* /drops/api /pastes/api /api/drop /api/drop/* /paste /paste/* /api/paste /api/paste/* /api/inbox/*"
+      caddy_0.0_handle: "@internal"
+      caddy_0.0_handle.0_@notTailnet: "not remote_ip 100.64.0.0/10"
+      caddy_0.0_handle.1_handle: "@notTailnet"
+      caddy_0.0_handle.1_handle.respond: "403"
+      caddy_0.0_handle.2_handle.uri: "strip_prefix /internal"
+      caddy_0.0_handle.2_handle.request_body.max_size: "${SHARE_MAX_BODY:-2048MB}"
+      caddy_0.0_handle.2_handle.reverse_proxy: "{{upstreams 8080}}"
+      caddy_0.1_handle: "@private"
+      caddy_0.1_handle.forward_auth: "authelia:9091"
+      caddy_0.1_handle.forward_auth.uri: "/api/authz/forward-auth"
+      caddy_0.1_handle.forward_auth.copy_headers: "Remote-User Remote-Groups Remote-Name Remote-Email"
       caddy_0.1_handle.reverse_proxy: "{{upstreams 8080}}"
-      caddy_0.1_handle.request_body.max_size: "${SHARE_MAX_BODY:-2048MB}"
+      caddy_0.2_handle.reverse_proxy: "{{upstreams 8080}}"
+      caddy_0.2_handle.request_body.max_size: "${SHARE_MAX_BODY:-2048MB}"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz', timeout=3).read()"]
       interval: 30s

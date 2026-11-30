@@ -27,6 +27,7 @@ MESSAGE_MAX = 4000
 ID_RE = re.compile(r"^[0-9a-f]{32}$")
 PASTE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,16}$")
 PASTE_MAX = 1024 * 1024
+PASTE_TITLE_MAX = 80
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -48,6 +49,11 @@ def human_size(n: int) -> str:
             return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
         size /= 1024
     return f"{size:.1f} TB"
+
+
+def paste_title(text: str) -> str:
+    first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    return first[:PASTE_TITLE_MAX] or "text"
 
 
 def list_meta(base: Path) -> list[dict]:
@@ -180,6 +186,34 @@ async def drops_api() -> JSONResponse:
     return JSONResponse({"items": list_meta(DROPS_DIR)})
 
 
+@app.get("/pastes/api")
+async def pastes_api() -> JSONResponse:
+    return JSONResponse({"items": list_meta(PASTES_DIR)})
+
+
+def remove_slot(base: Path, key: str, shape: re.Pattern[str]) -> JSONResponse:
+    slot = base / key
+    if not shape.match(key) or not slot.is_dir():
+        raise HTTPException(status_code=404, detail="not found")
+    shutil.rmtree(slot)
+    return JSONResponse({"ok": True, "id": key})
+
+
+@app.delete("/api/inbox/{upload_id}")
+async def inbox_remove(upload_id: str) -> JSONResponse:
+    return remove_slot(INBOX_DIR, upload_id, ID_RE)
+
+
+@app.delete("/api/drop/{token}")
+async def drop_remove(token: str) -> JSONResponse:
+    return remove_slot(DROPS_DIR, token, ID_RE)
+
+
+@app.delete("/api/paste/{token}")
+async def paste_remove(token: str) -> JSONResponse:
+    return remove_slot(PASTES_DIR, token, PASTE_ID_RE)
+
+
 @app.post("/api/upload")
 async def upload(file: UploadFile = File(...), name: str = Form(""), message: str = Form("")):
     sender = name.strip()[:NAME_MAX]
@@ -218,6 +252,7 @@ async def paste(content: str = Form("")):
     meta = {
         "id": token,
         "ts": now_iso(),
+        "name": paste_title(text),
         "size": len(text.encode("utf-8")),
         "mime": "text/plain",
     }
