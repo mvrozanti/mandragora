@@ -30,6 +30,7 @@
       unzip
       rtk
       claude-code
+      cursor-cli
       python3Packages.docx2txt
     ]
     ++ lib.optional stdenv.hostPlatform.isLinux showmethekey

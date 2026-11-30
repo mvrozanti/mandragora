@@ -23,6 +23,7 @@
     openssl
     tmux
     claude-code
+    cursor-cli
     swi-prolog
     (callPackage ../../pkgs/aescrypt.nix { })
   ];

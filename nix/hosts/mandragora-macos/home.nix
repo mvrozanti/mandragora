@@ -33,7 +33,6 @@ in
 {
   home.packages = with pkgs; [
     coreutils
-    cursor-cli
     gnused
     gnugrep
     gawk
