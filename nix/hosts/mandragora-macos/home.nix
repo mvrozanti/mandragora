@@ -55,7 +55,7 @@ in
       background_blur = "32";
     };
     keybindings = {
-      "cmd+f" = "toggle_fullscreen";
+      "cmd+f" = "toggle_maximized";
     }
     // (if cmdAsCtrl then cmdAsCtrlBindings else { });
   };
