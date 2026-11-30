@@ -1,4 +1,5 @@
 {
+  lib,
   pkgs,
   inputs,
   ...
@@ -16,6 +17,34 @@ let
     };
   capsLock = 30064771129;
   escape = 30064771113;
+  digitKeyCodes = [
+    18
+    19
+    20
+    21
+    23
+    22
+    26
+    28
+    25
+  ];
+  ctrl = 262144;
+  switchToDesktop = lib.listToAttrs (
+    lib.imap1 (n: keyCode: {
+      name = toString (117 + n);
+      value = {
+        enabled = true;
+        value = {
+          parameters = [
+            65535
+            keyCode
+            ctrl
+          ];
+          type = "standard";
+        };
+      };
+    }) digitKeyCodes
+  );
 in
 {
   imports = [ ../../pkgs/overlays.nix ];
@@ -57,6 +86,7 @@ in
       NSAutomaticQuoteSubstitutionEnabled = false;
       NSAutomaticDashSubstitutionEnabled = false;
       NSAutomaticPeriodSubstitutionEnabled = false;
+      AppleSpacesSwitchOnActivate = true;
     };
     finder = {
       AppleShowAllFiles = true;
@@ -68,6 +98,7 @@ in
       mru-spaces = false;
     };
     trackpad.Clicking = true;
+    CustomUserPreferences."com.apple.symbolichotkeys".AppleSymbolicHotKeys = switchToDesktop;
   };
 
   system.keyboard = {

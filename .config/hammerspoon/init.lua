@@ -1,29 +1,128 @@
 local function decode(url)
-  return url:gsub("%%(%x%x)", function(h)
+  return (url:gsub("%%(%x%x)", function(h)
     return string.char(tonumber(h, 16))
-  end)
+  end))
 end
 
 local function dockApps()
   local ok, data = pcall(hs.plist.read, os.getenv("HOME") .. "/Library/Preferences/com.apple.dock.plist")
-  if not ok then
+  if not ok or not data then
     return {}
   end
   local apps = {}
   for _, item in ipairs(data["persistent-apps"] or {}) do
-    local fd = (item["tile-data"] or {})["file-data"]
+    local tile = item["tile-data"] or {}
+    local fd = tile["file-data"]
     if fd and fd["_CFURLString"] then
-      apps[#apps + 1] = decode(fd["_CFURLString"]:gsub("^file://", ""))
+      local path = decode(fd["_CFURLString"]:gsub("^file://", "")):gsub("/$", "")
+      apps[#apps + 1] = { path = path, bundle = tile["bundle-identifier"] }
     end
   end
   return apps
 end
 
-local apps = dockApps()
+local function dockIndex(app, apps)
+  local bundle, path = app:bundleID(), app:path()
+  for i, entry in ipairs(apps) do
+    if (bundle and entry.bundle == bundle) or (path and entry.path == path) then
+      return i
+    end
+  end
+end
+
+local function truthy(value)
+  return value == true or value == 1 or value == "1" or value == "YES" or value == "true"
+end
+
+local function isRegular(app)
+  local path = app:path()
+  local info = path and hs.application.infoForBundlePath(path)
+  return info ~= nil and not truthy(info.LSUIElement) and not truthy(info.LSBackgroundOnly)
+end
+
+local function desktops()
+  local list = {}
+  for _, id in ipairs(hs.spaces.spacesForScreen(hs.screen.mainScreen()) or {}) do
+    if hs.spaces.spaceType(id) == "user" then
+      list[#list + 1] = id
+    end
+  end
+  return list
+end
+
+local function ensureDesktops(count)
+  for _ = 1, count do
+    if #desktops() >= count then
+      return
+    end
+    hs.spaces.addSpaceToScreen(hs.screen.mainScreen(), true)
+  end
+end
+
+local function occupiedSpaces()
+  local used = {}
+  for _, win in ipairs(hs.window.filter.default:getWindows()) do
+    for _, space in ipairs(hs.spaces.windowSpaces(win) or {}) do
+      used[space] = true
+    end
+  end
+  return used
+end
+
+local function freeDesktop(from)
+  ensureDesktops(from)
+  local used, list = occupiedSpaces(), desktops()
+  for n = from, #list do
+    if not used[list[n]] then
+      return n
+    end
+  end
+  ensureDesktops(#list + 1)
+  return #list + 1
+end
+
+local function desktopFor(app)
+  local apps = dockApps()
+  local index = dockIndex(app, apps)
+  if index then
+    ensureDesktops(index)
+    return index
+  end
+  if isRegular(app) then
+    return freeDesktop(#apps + 1)
+  end
+end
+
+local function goToDesktop(n)
+  local space = desktops()[n]
+  if not space or space == hs.spaces.focusedSpace() then
+    return
+  end
+  if n <= 9 then
+    hs.eventtap.keyStroke({ "ctrl" }, tostring(n), 0)
+  else
+    hs.spaces.gotoSpace(space)
+  end
+end
+
+desktopPlacement = hs.application.watcher.new(function(_, event, app)
+  if event ~= hs.application.watcher.launching or not app then
+    return
+  end
+  local n = desktopFor(app)
+  if n then
+    goToDesktop(n)
+  end
+end)
+desktopPlacement:start()
+
+ensureDesktops(#dockApps() + 1)
+
 for i = 1, 9 do
   hs.hotkey.bind({ "cmd" }, tostring(i), function()
-    if apps[i] then
-      hs.application.launchOrFocus(apps[i])
+    local entry = dockApps()[i]
+    if entry then
+      hs.application.launchOrFocus(entry.path)
     end
   end)
 end
