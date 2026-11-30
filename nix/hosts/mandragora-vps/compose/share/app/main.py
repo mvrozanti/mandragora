@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import secrets
 import shutil
 import uuid
 from datetime import datetime, timezone
@@ -14,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 DATA_DIR = Path(os.environ.get("SHARE_DATA_DIR", "/data"))
 INBOX_DIR = DATA_DIR / "inbox"
 DROPS_DIR = DATA_DIR / "drops"
+PASTES_DIR = DATA_DIR / "pastes"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 PUBLIC_BASE = os.environ.get("SHARE_PUBLIC_BASE", "https://share.mvr.ac").rstrip("/")
 INBOX_URL = os.environ.get("SHARE_INBOX_URL", "").strip()
@@ -23,6 +25,8 @@ MAX_BYTES = MAX_MB * 1024 * 1024
 NAME_MAX = 120
 MESSAGE_MAX = 4000
 ID_RE = re.compile(r"^[0-9a-f]{32}$")
+PASTE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,16}$")
+PASTE_MAX = 1024 * 1024
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -161,6 +165,11 @@ async def drop_page() -> FileResponse:
     return FileResponse(STATIC_DIR / "drop.html")
 
 
+@app.get("/paste")
+async def paste_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "paste.html")
+
+
 @app.get("/inbox/api")
 async def inbox_api() -> JSONResponse:
     return JSONResponse({"items": list_meta(INBOX_DIR)})
@@ -195,6 +204,35 @@ async def public_download(token: str) -> FileResponse:
         filename=meta.get("name") or "file",
         media_type=meta.get("mime") or "application/octet-stream",
     )
+
+
+@app.post("/api/paste")
+async def paste(content: str = Form("")):
+    text = content[:PASTE_MAX]
+    if not text:
+        raise HTTPException(status_code=400, detail="empty paste")
+    token = secrets.token_urlsafe(6)
+    slot = PASTES_DIR / token
+    slot.mkdir(parents=True, exist_ok=True)
+    (slot / "file").write_text(text, encoding="utf-8")
+    meta = {
+        "id": token,
+        "ts": now_iso(),
+        "size": len(text.encode("utf-8")),
+        "mime": "text/plain",
+    }
+    (slot / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True, "token": token, "url": f"{PUBLIC_BASE}/p/{token}"}
+
+
+@app.get("/p/{token}")
+async def public_paste(token: str) -> Response:
+    if not PASTE_ID_RE.match(token):
+        raise HTTPException(status_code=404, detail="not found")
+    file_path = PASTES_DIR / token / "file"
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="not found")
+    return Response(content=file_path.read_text(encoding="utf-8"), media_type="text/plain")
 
 
 @app.get("/inbox/{upload_id}/download")

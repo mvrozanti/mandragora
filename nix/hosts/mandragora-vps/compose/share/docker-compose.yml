@@ -21,7 +21,7 @@ services:
       - tailnet-fwd
     labels:
       caddy_0: https://share.${MVR_AC:-mvr.ac}
-      caddy_0.@private.path: "/inbox /inbox/* /drop /drop/* /api/drop"
+      caddy_0.@private.path: "/inbox /inbox/* /drop /drop/* /api/drop /paste /paste/* /api/paste"
       caddy_0.0_handle: "@private"
       caddy_0.0_handle.forward_auth: "authelia:9091"
       caddy_0.0_handle.forward_auth.uri: "/api/authz/forward-auth"

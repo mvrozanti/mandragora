@@ -28,17 +28,20 @@ palette at `host.docker.internal:6684` (the `socat-tailnet@6684` bridge).
 | `GET /` | none — public | the friend's send-to-me page |
 | `POST /api/upload` | none — public | multipart file + optional `name`/`message`; stores it and notifies |
 | `GET /d/<token>` | none — public | download a file the owner dropped |
+| `GET /p/<token>` | none — public | read text the owner pasted |
 | `GET /api/theme` | none — public | palette proxy for the page theme (`?colors=1`) |
 | `GET /drop` | Authelia | the owner's drop-a-file page |
 | `POST /api/drop` | Authelia | stores a drop and returns a public link |
+| `GET /paste` | Authelia | the owner's paste-a-text page |
+| `POST /api/paste` | Authelia | stores text and returns a public link |
 | `GET /inbox` | Authelia | list of files people sent |
 | `GET /inbox/api` | Authelia | that list as JSON |
 | `GET /inbox/<id>/download` | Authelia | download one received file |
 
-Caddy splits by path: `/inbox*`, `/drop*` and `/api/drop` are gated by
-Authelia `two_factor`; everything else (the send page, the drop download
-links, the theme proxy) is public. The app itself has no gate — caddy is
-the gate.
+Caddy splits by path: `/inbox*`, `/drop*`, `/api/drop`, `/paste*` and
+`/api/paste` are gated by Authelia `two_factor`; everything else (the send
+page, the drop and paste download links, the theme proxy) is public. The app
+itself has no gate — caddy is the gate.
 
 ## Storage
 
