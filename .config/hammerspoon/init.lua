@@ -40,9 +40,17 @@ local function isRegular(app)
   return info ~= nil and not truthy(info.LSUIElement) and not truthy(info.LSBackgroundOnly)
 end
 
-local function desktops()
+local function targetScreen()
+  return hs.mouse.getCurrentScreen() or hs.screen.mainScreen()
+end
+
+local function sameScreen(a, b)
+  return a ~= nil and b ~= nil and a:id() == b:id()
+end
+
+local function desktops(screen)
   local list = {}
-  for _, id in ipairs(hs.spaces.spacesForScreen(hs.screen.mainScreen()) or {}) do
+  for _, id in ipairs(hs.spaces.spacesForScreen(screen) or {}) do
     if hs.spaces.spaceType(id) == "user" then
       list[#list + 1] = id
     end
@@ -50,12 +58,12 @@ local function desktops()
   return list
 end
 
-local function ensureDesktops(count)
+local function ensureDesktops(count, screen)
   for _ = 1, count do
-    if #desktops() >= count then
+    if #desktops(screen) >= count then
       return
     end
-    hs.spaces.addSpaceToScreen(hs.screen.mainScreen(), true)
+    hs.spaces.addSpaceToScreen(screen, true)
   end
 end
 
@@ -69,27 +77,27 @@ local function occupiedSpaces()
   return used
 end
 
-local function freeDesktop(from)
-  ensureDesktops(from)
-  local used, list = occupiedSpaces(), desktops()
+local function freeDesktop(from, screen)
+  ensureDesktops(from, screen)
+  local used, list = occupiedSpaces(), desktops(screen)
   for n = from, #list do
     if not used[list[n]] then
       return n
     end
   end
-  ensureDesktops(#list + 1)
+  ensureDesktops(#list + 1, screen)
   return #list + 1
 end
 
-local function desktopFor(app)
+local function desktopFor(app, screen)
   local apps = dockApps()
   local index = dockIndex(app, apps)
   if index then
-    ensureDesktops(index)
+    ensureDesktops(index, screen)
     return index
   end
   if isRegular(app) then
-    return freeDesktop(#apps + 1)
+    return freeDesktop(#apps + 1, screen)
   end
 end
 
@@ -100,31 +108,57 @@ local function whenModifiersReleased(action)
   end, action, 0.02)
 end
 
-local function whenOnSpace(space, action)
-  local deadline = hs.timer.secondsSinceEpoch() + 1.5
+local function whenShowing(space, screen, seconds, action)
+  local deadline = hs.timer.secondsSinceEpoch() + seconds
   hs.timer.waitUntil(function()
-    return hs.spaces.focusedSpace() == space or hs.timer.secondsSinceEpoch() > deadline
+    return hs.spaces.activeSpaceOnScreen(screen) == space or hs.timer.secondsSinceEpoch() > deadline
   end, action, 0.03)
 end
 
-local function goToDesktop(n, after)
-  local space = desktops()[n]
-  if not space or space == hs.spaces.focusedSpace() then
+local function goToDesktop(n, screen, after)
+  local space = desktops(screen)[n]
+  local function done()
     if after then
       after()
     end
+  end
+  if not space or hs.spaces.activeSpaceOnScreen(screen) == space then
+    done()
     return
   end
   whenModifiersReleased(function()
-    if n <= 9 then
+    if n <= 9 and sameScreen(screen, hs.screen.primaryScreen()) then
       hs.eventtap.keyStroke({ "ctrl" }, tostring(n), 20000)
+      whenShowing(space, screen, 0.8, function()
+        if hs.spaces.activeSpaceOnScreen(screen) ~= space then
+          hs.spaces.gotoSpace(space)
+          whenShowing(space, screen, 1.5, done)
+        else
+          done()
+        end
+      end)
     else
       hs.spaces.gotoSpace(space)
-    end
-    if after then
-      whenOnSpace(space, after)
+      whenShowing(space, screen, 1.5, done)
     end
   end)
+end
+
+local function keepOnScreen(bundle, screen)
+  local deadline = hs.timer.secondsSinceEpoch() + 5
+  local function window()
+    local app = bundle and hs.application.get(bundle)
+    return app and app:focusedWindow()
+  end
+  hs.timer.waitUntil(function()
+    return window() ~= nil or hs.timer.secondsSinceEpoch() > deadline
+  end, function()
+    local win = window()
+    if win and not sameScreen(win:screen(), screen) then
+      win:moveToScreen(screen)
+      win:focus()
+    end
+  end, 0.05)
 end
 
 local function hasWindows(app)
@@ -149,10 +183,12 @@ local function openDockApp(i)
     hs.application.launchOrFocus(entry.path)
     return
   end
-  ensureDesktops(i)
-  print(string.format("desktop placement: cmd+%d %s -> %d", i, entry.bundle or entry.path, i))
-  goToDesktop(i, function()
+  local screen = targetScreen()
+  ensureDesktops(i, screen)
+  print(string.format("desktop placement: cmd+%d %s -> %d on %s", i, entry.bundle or entry.path, i, screen:name()))
+  goToDesktop(i, screen, function()
     hs.application.launchOrFocus(entry.path)
+    keepOnScreen(entry.bundle, screen)
   end)
 end
 
@@ -176,13 +212,17 @@ desktopPlacement = hs.application.watcher.new(function(_, event, app)
   if event ~= hs.application.watcher.launching or not app then
     return
   end
-  local ok, n = pcall(desktopFor, app)
+  local screen = targetScreen()
+  local ok, n = pcall(desktopFor, app, screen)
   print(string.format("desktop placement: %s -> %s", app:bundleID() or "?", ok and tostring(n) or ("error: " .. tostring(n))))
   if ok and n then
-    goToDesktop(n)
+    goToDesktop(n, screen, function()
+      keepOnScreen(app:bundleID(), screen)
+    end)
   end
 end)
 desktopPlacement:start()
 
-local ok, err = pcall(ensureDesktops, #dockApps() + 1)
-print(string.format("desktop placement ready: %d desktops, %d dock apps%s", #desktops(), #dockApps(), ok and "" or (", error: " .. tostring(err))))
+local primary = hs.screen.primaryScreen()
+local ok, err = pcall(ensureDesktops, #dockApps() + 1, primary)
+print(string.format("desktop placement ready: %d screens, %d desktops on the primary, %d dock apps%s", #hs.screen.allScreens(), #desktops(primary), #dockApps(), ok and "" or (", error: " .. tostring(err))))
