@@ -158,6 +158,7 @@ in
       wantedBy = [ "hyprland-session.target" ];
       partOf = [ "hyprland-session.target" ];
       after = [ "hyprland-session.target" ];
+      path = lib.optionals (name == "awww-daemon") [ pkgs.awww ];
       unitConfig = {
         StartLimitIntervalSec = 60;
         StartLimitBurst = 10;
