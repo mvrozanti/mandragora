@@ -943,3 +943,118 @@ def test_a_broken_forward_file_reads_as_on(forward):
     assert server.forward_on() is True
     server.FORWARD_FILE.write_text(json.dumps({"on": None}))
     assert server.forward_on() is True
+
+
+class ShareServer(ThreadingHTTPServer):
+    seen: list[tuple[str, str, str, bytes]]
+
+
+class FakeShare(BaseHTTPRequestHandler):
+    def answer(self, status: int, data: bytes, content_type: str, extra: dict[str, str] | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        for name, value in (extra or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def note(self, body: bytes = b"") -> None:
+        owner = cast(ShareServer, self.server)
+        owner.seen.append((self.command, self.path, self.headers.get("Content-Type") or "", body))
+
+    def do_GET(self):
+        self.note()
+        if self.path.endswith("/download"):
+            self.answer(200, b"the bytes", "image/png", {"Content-Disposition": 'attachment; filename="a.png"', "X-Secret": "no"})
+        else:
+            self.answer(200, json.dumps({"items": [{"id": "a" * 32, "name": "a.png"}]}).encode(), "application/json")
+
+    def do_POST(self):
+        self.note(self.rfile.read(int(self.headers["Content-Length"])))
+        self.answer(200, json.dumps({"ok": True, "url": "https://share.mvr.ac/d/" + "b" * 32}).encode(), "application/json")
+
+    def do_DELETE(self):
+        self.note()
+        self.answer(404, json.dumps({"detail": "not found"}).encode(), "application/json")
+
+    def log_message(self, format, *args):
+        return
+
+
+@pytest.fixture
+def share(monkeypatch):
+    fake = ShareServer(("127.0.0.1", 0), FakeShare)
+    fake.seen = []
+    threading.Thread(target=fake.serve_forever, daemon=True).start()
+    monkeypatch.setattr(server, "share_connection", lambda: server.http.client.HTTPConnection("127.0.0.1", fake.server_port, timeout=5))
+    yield fake
+    fake.shutdown()
+
+
+def test_share_routes_only_reach_the_phone_api():
+    allowed = server.share_route_allowed
+    assert allowed("GET", "inbox/api")
+    assert allowed("GET", "drops/api")
+    assert allowed("GET", "pastes/api")
+    assert allowed("GET", f"inbox/{'c' * 32}/download")
+    assert allowed("POST", "api/drop")
+    assert allowed("POST", "api/paste")
+    assert allowed("DELETE", f"api/drop/{'d' * 32}")
+    assert allowed("DELETE", "api/paste/Ab_-9xyz")
+    assert not allowed("GET", "inbox/../../etc/passwd")
+    assert not allowed("GET", "inbox/123/download")
+    assert not allowed("POST", "api/upload")
+    assert not allowed("DELETE", "inbox/api")
+    assert not allowed("PATCH", "api/drop")
+
+
+def test_bounded_reader_stops_at_the_length_and_notices_a_short_body():
+    import io
+    reader = server.BoundedReader(io.BytesIO(b"abcdef"), 4)
+    assert reader.read(3) == b"abc"
+    assert reader.read(3) == b"d"
+    assert reader.read(3) == b""
+    short = server.BoundedReader(io.BytesIO(b"ab"), 4)
+    assert short.read() == b"ab"
+    with pytest.raises(OSError):
+        short.read()
+
+
+def test_share_proxy_lists_through_the_internal_route(bridge, share):
+    status, body = fetch(f"{bridge}/api/share/inbox/api")
+    assert (status, body["items"][0]["name"]) == (200, "a.png")
+    assert share.seen[0][:2] == ("GET", "/internal/inbox/api")
+
+
+def test_share_proxy_streams_a_download_with_its_name(bridge, share):
+    with urllib.request.urlopen(f"{bridge}/api/share/inbox/{'e' * 32}/download", timeout=10) as response:
+        assert response.read() == b"the bytes"
+        assert response.headers["Content-Disposition"] == 'attachment; filename="a.png"'
+        assert response.headers["Content-Type"] == "image/png"
+        assert response.headers["X-Secret"] is None
+
+
+def test_share_proxy_passes_an_upload_through_untouched(bridge, share):
+    form = b"--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\nhello\r\n--x--\r\n"
+    status, body = fetch(f"{bridge}/api/share/api/drop", data=form, headers={"Content-Type": "multipart/form-data; boundary=x"})
+    assert (status, body["ok"]) == (200, True)
+    method, path, content_type, seen = share.seen[0]
+    assert (method, path, content_type, seen) == ("POST", "/internal/api/drop", "multipart/form-data; boundary=x", form)
+
+
+def test_share_proxy_passes_the_upstream_status_and_refuses_other_paths(bridge, share):
+    request = urllib.request.Request(f"{bridge}/api/share/api/drop/{'f' * 32}", method="DELETE")
+    with pytest.raises(urllib.error.HTTPError) as err:
+        urllib.request.urlopen(request, timeout=10)
+    assert err.value.code == 404
+    status, body = fetch(f"{bridge}/api/share/api/upload", data=b"x")
+    assert (status, body["error"]) == (400, "only share's api is proxied")
+    assert [seen[1] for seen in share.seen] == [f"/internal/api/drop/{'f' * 32}"]
+
+
+def test_share_proxy_refuses_a_body_over_the_limit(bridge, share, monkeypatch):
+    monkeypatch.setattr(server, "SHARE_MAX", 3)
+    status, body = fetch(f"{bridge}/api/share/api/paste", data=b"content=toolong", headers={"Content-Type": "application/x-www-form-urlencoded"})
+    assert (status, body["error"]) == (400, "file too large")
+    assert share.seen == []

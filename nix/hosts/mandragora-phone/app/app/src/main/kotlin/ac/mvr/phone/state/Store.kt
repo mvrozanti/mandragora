@@ -127,6 +127,7 @@ class Store(private val app: Application) {
     val inbox = InboxStore(this)
     val voice = VoiceStore(this)
     val watch = WatchStore(this)
+    val share = ShareStore(this)
     val ask = AskStore(this)
     val plugin = PluginStore(this)
     val launch = LaunchStore(this)
@@ -302,6 +303,7 @@ class Store(private val app: Application) {
         scope.launch { inbox.listen() }
         scope.launch { loopWhileForeground(30_000) { voice.refresh() } }
         scope.launch { loopWhileForeground(30_000) { watch.refresh() } }
+        scope.launch { loopWhileForeground(60_000) { share.refresh() } }
         scope.launch { loopWhileForeground(30_000) { ask.refresh() } }
         scope.launch { loopWhileForeground(30_000) { plugin.refresh() } }
         scope.launch {

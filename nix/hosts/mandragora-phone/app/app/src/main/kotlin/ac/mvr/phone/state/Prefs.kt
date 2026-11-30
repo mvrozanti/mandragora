@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.util.UUID
 
-val CARDS = listOf("music", "inbox", "money", "hub", "code", "ask", "launch", "voice", "plugin", "watch", "panic", "gpu", "power")
+val CARDS = listOf("music", "inbox", "money", "hub", "code", "ask", "launch", "voice", "plugin", "watch", "share", "panic", "gpu", "power")
 
 class Prefs(context: Context) {
     private val sp: SharedPreferences = context.getSharedPreferences("mandragora", Context.MODE_PRIVATE)

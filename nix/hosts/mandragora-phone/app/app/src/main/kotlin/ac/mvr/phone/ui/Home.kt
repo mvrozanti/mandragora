@@ -58,21 +58,24 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
     }
 }
 
+private val CARD_VIEWS: Map<String, @Composable (Store, (String) -> Unit) -> Unit> = mapOf(
+    "music" to { store, onOpen -> MusicCard(store, onOpen) },
+    "money" to { store, onOpen -> MoneyCard(store, onOpen) },
+    "hub" to { store, onOpen -> HubCard(store, onOpen) },
+    "code" to { store, onOpen -> CodeCard(store, onOpen) },
+    "panic" to { store, onOpen -> PanicCard(store, onOpen) },
+    "gpu" to { store, onOpen -> GpuCard(store, onOpen) },
+    "power" to { store, _ -> PowerCard(store) },
+    "inbox" to { store, onOpen -> InboxCard(store, onOpen) },
+    "voice" to { store, onOpen -> VoiceCard(store, onOpen) },
+    "watch" to { store, onOpen -> WatchCard(store, onOpen) },
+    "share" to { store, onOpen -> ShareCard(store, onOpen) },
+    "ask" to { store, onOpen -> AskCard(store, onOpen) },
+    "launch" to { store, onOpen -> LaunchCard(store, onOpen) },
+    "plugin" to { store, onOpen -> PluginCard(store, onOpen) },
+)
+
 @Composable
 private fun CardFor(store: Store, card: String, onOpen: (String) -> Unit) {
-    when (card) {
-        "music" -> MusicCard(store, onOpen)
-        "money" -> MoneyCard(store, onOpen)
-        "hub" -> HubCard(store, onOpen)
-        "code" -> CodeCard(store, onOpen)
-        "panic" -> PanicCard(store, onOpen)
-        "gpu" -> GpuCard(store, onOpen)
-        "power" -> PowerCard(store)
-        "inbox" -> InboxCard(store, onOpen)
-        "voice" -> VoiceCard(store, onOpen)
-        "watch" -> WatchCard(store, onOpen)
-        "ask" -> AskCard(store, onOpen)
-        "launch" -> LaunchCard(store, onOpen)
-        "plugin" -> PluginCard(store, onOpen)
-    }
+    CARD_VIEWS[card]?.invoke(store, onOpen)
 }

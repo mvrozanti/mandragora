@@ -30,6 +30,7 @@ nix/snippets/tailnet.json                ─▶ networking.hosts "phone"
 phone-bridge :6688 ◀── config · volume · lease · lyrics ── app
 mpd :6600          ◀── mpd protocol over the tailnet ───── app
 gpu-status :6684   ◀── /api/theme?colors=1 ─────────────── app (palette)
+share.mvr.ac /internal ◀── phone-bridge /api/share ──────── app (share screen)
 ~/Music  ──/api/music/index + /api/file, pulled by the app─▶ Music folder
 ~/Pictures/PhoneInbox/* ◀──phone-media archive, via the app── DCIM, WhatsApp, …
 nix/hosts/mandragora-phone/app/ ──phone-push (adb over the tailnet)──▶ the app
@@ -41,7 +42,7 @@ Three surfaces, three owners:
 |---|---|---|
 | **device** | Tailscale, the app | `nix/hosts/mandragora-phone/` (README, identity, app) |
 | **desktop** | `phone-bridge`, mpd on the tailnet, `phone-push`, the media drain (`phone-media archive` into the inbox, `phone-archiver` out of it) | `nix/modules/services/phone-bridge.nix`, `nix/modules/core/security.nix`, `nix/modules/desktop/phone-archiver.nix`, `.local/bin/` |
-| **VPS** | nothing yet; the F-Droid repo is on the backlog | — |
+| **VPS** | nothing of its own; watch.mvr.ac and share.mvr.ac each answer a tailnet-only `/internal/` route the bridge forwards to; the F-Droid repo is on the backlog | `nix/hosts/mandragora-vps/compose/{watch,share}/` |
 
 ## Workflow
 

@@ -118,6 +118,15 @@ inbox_cond = threading.Condition()
 inbox_data: dict = {"next": 1, "read": 0, "items": []}
 WATCH_HOST = os.environ.get("PHONE_BRIDGE_WATCH_HOST", "watch.mvr.ac")
 WATCH_PREFIX = "/internal"
+SHARE_HOST = os.environ.get("PHONE_BRIDGE_SHARE_HOST", "share.mvr.ac")
+SHARE_PREFIX = "/internal"
+SHARE_MAX = 2048 * 1024 * 1024
+SHARE_PASSED_HEADERS = ("Content-Type", "Content-Length", "Content-Disposition")
+SHARE_ROUTES = {
+    "GET": re.compile(r"^(?:healthz|(?:inbox|drops|pastes)/api|inbox/[0-9a-f]{32}/download)$"),
+    "POST": re.compile(r"^api/(?:drop|paste)$"),
+    "DELETE": re.compile(r"^api/(?:(?:inbox|drop)/[0-9a-f]{32}|paste/[A-Za-z0-9_-]{6,16})$"),
+}
 cover_lock = threading.Lock()
 cover_cache: dict[str, tuple[bytes, str] | None] = {}
 COVER_CACHE_SIZE = 8
@@ -334,6 +343,52 @@ def watch_call(method: str, rest: str, query: str, body: bytes | None) -> tuple[
         return response.status, response.read(), response.getheader("Content-Type") or "application/json"
     finally:
         conn.close()
+
+
+class BoundedReader:
+    def __init__(self, raw, length: int):
+        self.raw = raw
+        self.left = length
+
+    def read(self, size: int = -1) -> bytes:
+        if self.left <= 0:
+            return b""
+        want = self.left if size is None or size < 0 else min(size, self.left)
+        chunk = self.raw.read(want)
+        if not chunk:
+            raise OSError("the phone stopped sending")
+        self.left -= len(chunk)
+        return chunk
+
+
+def share_route_allowed(method: str, rest: str) -> bool:
+    shape = SHARE_ROUTES.get(method)
+    return bool(shape and shape.match(rest))
+
+
+def share_connection() -> http.client.HTTPConnection:
+    addr = vps_ip()
+    if not addr:
+        raise OSError("no vps address in the tailnet manifest")
+    return PinnedHTTPS(SHARE_HOST, addr)
+
+
+def share_open(method: str, rest: str, query: str, body: BoundedReader | None, content_type: str) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
+    if not share_route_allowed(method, rest):
+        raise ValueError("only share's api is proxied")
+    conn = share_connection()
+    conn.blocksize = 1 << 16
+    try:
+        path = f"{SHARE_PREFIX}/{rest}" + (f"?{query}" if query else "")
+        headers = {"User-Agent": USER_AGENT}
+        if body is not None:
+            headers["Content-Type"] = content_type or "application/octet-stream"
+            headers["Content-Length"] = str(body.left)
+        conn.request(method, path, body=body, headers=headers)
+        return conn, conn.getresponse()
+    except BaseException:
+        conn.close()
+        raise
 
 
 class MpdError(Exception):
@@ -1875,6 +1930,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def proxy_share(self, method: str, url) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > SHARE_MAX:
+            self.close_connection = True
+            raise ValueError("file too large")
+        body = BoundedReader(self.rfile, length) if method == "POST" else None
+        conn, response = share_open(method, url.path[len("/api/share/"):], url.query, body, self.headers.get("Content-Type") or "")
+        try:
+            self.send_response(response.status)
+            for name in SHARE_PASSED_HEADERS:
+                value = response.getheader(name)
+                if value:
+                    self.send_header(name, value)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                shutil.copyfileobj(response, self.wfile, 1 << 16)
+            except (OSError, http.client.HTTPException):
+                self.close_connection = True
+        finally:
+            conn.close()
+
     def proxy_stt(self, method: str, url) -> None:
         length = int(self.headers.get("Content-Length") or 0)
         if length > STT_MAX:
@@ -1950,6 +2027,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(inbox_wait(query))
             elif url.path.startswith("/api/watch/"):
                 self.proxy_watch("GET", url)
+            elif url.path.startswith("/api/share/"):
+                self.proxy_share("GET", url)
             elif url.path.startswith("/api/stt/"):
                 self.proxy_stt("GET", url)
             elif url.path == "/api/app/apk":
@@ -2032,6 +2111,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path.startswith("/api/watch/"):
                 self.proxy_watch("POST", url)
                 return
+            if url.path.startswith("/api/share/"):
+                self.proxy_share("POST", url)
+                return
             length = int(self.headers.get("Content-Length") or 0)
             if length > PHONE_MEDIA_INDEX_MAX:
                 raise ValueError("body too large")
@@ -2094,6 +2176,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         url = urllib.parse.urlparse(self.path)
         try:
+            if url.path.startswith("/api/share/"):
+                self.proxy_share("DELETE", url)
+                return
             if not url.path.startswith("/api/watch/"):
                 self.send_json({"error": "not found"}, 404)
                 return

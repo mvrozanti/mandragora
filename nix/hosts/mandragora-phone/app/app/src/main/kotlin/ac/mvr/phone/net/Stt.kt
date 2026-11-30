@@ -2,6 +2,8 @@ package ac.mvr.phone.net
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
 
 @Serializable
@@ -30,6 +32,6 @@ class SttClient(private val baseUrl: () -> String) {
 
     suspend fun transcribe(file: File, type: String, task: String, language: String?): SttResult {
         val spoken = language?.takeIf { it.isNotBlank() }?.let { "&language=$it" } ?: ""
-        return json.decodeFromString(Http.postFile("${baseUrl()}/api/transcribe?task=$task$spoken", file, type))
+        return json.decodeFromString(Http.upload("${baseUrl()}/api/transcribe?task=$task$spoken", file.asRequestBody(type.toMediaType())))
     }
 }

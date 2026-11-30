@@ -9,10 +9,10 @@ import kotlinx.serialization.json.jsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 
 val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
@@ -31,8 +31,10 @@ object Http {
 
     private val patient: OkHttpClient by lazy { client.newBuilder().readTimeout(180, TimeUnit.SECONDS).build() }
 
-    suspend fun postFile(url: String, file: File, type: String): String = withContext(Dispatchers.IO) {
-        execute(Request.Builder().url(url).post(file.asRequestBody(type.toMediaType())).build(), patient)
+    private val sending: OkHttpClient by lazy { client.newBuilder().writeTimeout(60, TimeUnit.SECONDS).readTimeout(180, TimeUnit.SECONDS).build() }
+
+    suspend fun upload(url: String, body: RequestBody): String = withContext(Dispatchers.IO) {
+        execute(Request.Builder().url(url).post(body).build(), sending)
     }
 
     suspend fun get(url: String, headers: Map<String, String> = emptyMap(), long: Boolean = false): String = withContext(Dispatchers.IO) {
@@ -81,7 +83,7 @@ object Http {
         }
     }
 
-    suspend fun download(url: String, target: File, onProgress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun download(url: String, out: OutputStream, onProgress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).build()
         try {
             client.newCall(request).execute().use { response ->
@@ -89,16 +91,14 @@ object Http {
                 val body = response.body ?: throw IOException("empty body")
                 val total = body.contentLength()
                 var done = 0L
-                target.outputStream().use { out ->
-                    body.byteStream().use { input ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            out.write(buffer, 0, n)
-                            done += n
-                            onProgress(done, total)
-                        }
+                body.byteStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        done += n
+                        onProgress(done, total)
                     }
                 }
             }

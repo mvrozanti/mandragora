@@ -45,6 +45,7 @@ private val CARD_NAMES = mapOf(
     "voice" to "voice · speech to text",
     "plugin" to "plugin · the private service on the desktop",
     "watch" to "watch",
+    "share" to "share · share.mvr.ac",
     "panic" to "panic",
     "gpu" to "gpu · vram and who holds it",
     "power" to "power · reboot or power off the desktop",

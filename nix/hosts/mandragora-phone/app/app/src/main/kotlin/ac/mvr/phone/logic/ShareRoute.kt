@@ -1,8 +1,9 @@
 package ac.mvr.phone.logic
 
-enum class ShareRoute { VOICE, CODE, NONE }
+enum class ShareRoute { VOICE, CODE, LINK, NONE }
 
-fun shareRoute(type: String, streams: Int, text: String?): ShareRoute = when {
+fun shareRoute(type: String, streams: Int, text: String?, toLink: Boolean = false): ShareRoute = when {
+    toLink -> if (streams > 0 || !text.isNullOrBlank()) ShareRoute.LINK else ShareRoute.NONE
     streams == 1 && (type.startsWith("audio/") || type.startsWith("video/")) -> ShareRoute.VOICE
     streams > 0 || !text.isNullOrBlank() -> ShareRoute.CODE
     else -> ShareRoute.NONE

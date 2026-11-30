@@ -56,6 +56,7 @@ import ac.mvr.phone.ui.LaunchScreen
 import ac.mvr.phone.ui.InboxScreen
 import ac.mvr.phone.ui.PluginScreen
 import ac.mvr.phone.ui.WatchScreen
+import ac.mvr.phone.ui.ShareScreen
 import ac.mvr.phone.ui.VoiceScreen
 import ac.mvr.phone.ui.MandragoraTheme
 import ac.mvr.phone.ui.MoneyScreen
@@ -204,6 +205,7 @@ private fun routes(store: Store, go: (String) -> Unit): Map<String, @Composable 
     "inbox" to { InboxScreen(store, onCollapse = { go("home") }, onOpen = go) },
     "voice" to { VoiceScreen(store) { go("home") } },
     "watch" to { WatchScreen(store) { go("home") } },
+    "share" to { ShareScreen(store) { go("home") } },
     "ask" to { AskScreen(store) { go("home") } },
     "launch" to { LaunchScreen(store) { go("home") } },
     "plugin" to { PluginScreen(store, onReady = { go("code") }) { go("home") } },
@@ -213,8 +215,9 @@ private fun receiveShared(intent: Intent, store: Store) {
     val type = intent.type.orEmpty()
     val streams = sharedStreams(intent)
     val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+    val toLink = intent.component?.className == PUBLIC_LINK
     intent.action = null
-    when (shareRoute(type, streams.size, text)) {
+    when (shareRoute(type, streams.size, text, toLink)) {
         ShareRoute.VOICE -> {
             store.voice.transcribeShared(streams.first())
             store.requestedScreen.value = "voice"
@@ -223,9 +226,15 @@ private fun receiveShared(intent: Intent, store: Store) {
             store.code.receive(streams, text)
             store.requestedScreen.value = "sessions"
         }
+        ShareRoute.LINK -> {
+            if (streams.isNotEmpty()) store.share.send(streams, text.orEmpty()) else store.share.paste(text.orEmpty())
+            store.requestedScreen.value = "share"
+        }
         ShareRoute.NONE -> Unit
     }
 }
+
+private const val PUBLIC_LINK = "ac.mvr.phone.PublicLink"
 
 private fun sharedStreams(intent: Intent): List<Uri> {
     if (intent.action == Intent.ACTION_SEND_MULTIPLE) {

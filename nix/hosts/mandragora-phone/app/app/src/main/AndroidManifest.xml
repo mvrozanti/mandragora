@@ -63,6 +63,19 @@
         </activity>
 
         <activity-alias
+            android:name=".PublicLink"
+            android:exported="true"
+            android:label="public link"
+            android:targetActivity=".MainActivity">
+            <intent-filter android:label="public link">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
             android:name=".Icon0"
             android:enabled="false"
             android:exported="true"

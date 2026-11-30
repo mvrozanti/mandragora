@@ -1,11 +1,15 @@
 package ac.mvr.phone.net
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.asRequestBody
 
 @Serializable
 data class DesktopInfo(val ip: String, val host: String = "mandragora-desktop")
@@ -183,7 +187,9 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
 
     suspend fun app(): AppBuild = json.decodeFromString(Http.get("${baseUrl()}/api/app"))
 
-    suspend fun downloadApk(target: java.io.File, onProgress: (Long, Long) -> Unit) = Http.download("${baseUrl()}/api/app/apk", target, onProgress)
+    suspend fun downloadApk(target: java.io.File, onProgress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+        target.outputStream().use { out -> Http.download("${baseUrl()}/api/app/apk", out, onProgress) }
+    }
 
     suspend fun load(): LoadState = json.decodeFromString(Http.get("${baseUrl()}/api/load"))
 
@@ -201,7 +207,7 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
     fun mediaArtUrl(player: String, key: String): String =
         "${baseUrl()}/api/media/art?player=" + java.net.URLEncoder.encode(player, "UTF-8") + "&k=" + java.net.URLEncoder.encode(key, "UTF-8")
 
-    suspend fun transcribe(audio: java.io.File): Transcript = json.decodeFromString(Http.postFile("${baseUrl()}/api/transcribe", audio, "audio/mp4"))
+    suspend fun transcribe(audio: java.io.File): Transcript = json.decodeFromString(Http.upload("${baseUrl()}/api/transcribe", audio.asRequestBody("audio/mp4".toMediaType())))
 
     suspend fun powerState(): PowerState = json.decodeFromString(Http.get("${baseUrl()}/api/power"))
 
