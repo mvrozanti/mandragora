@@ -129,6 +129,7 @@ class Store(private val app: Application) {
     val watch = WatchStore(this)
     val ask = AskStore(this)
     val plugin = PluginStore(this)
+    val launch = LaunchStore(this)
     val audit = AuditStore(this, app)
 
     val reachable = MutableStateFlow(false)

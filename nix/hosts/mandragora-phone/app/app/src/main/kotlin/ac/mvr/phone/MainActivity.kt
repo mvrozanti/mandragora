@@ -52,6 +52,7 @@ import ac.mvr.phone.ui.LocalOpenTailscale
 import ac.mvr.phone.ui.LocalVpnOff
 import ac.mvr.phone.ui.HubScreen
 import ac.mvr.phone.ui.AskScreen
+import ac.mvr.phone.ui.LaunchScreen
 import ac.mvr.phone.ui.InboxScreen
 import ac.mvr.phone.ui.PluginScreen
 import ac.mvr.phone.ui.WatchScreen
@@ -204,6 +205,7 @@ private fun routes(store: Store, go: (String) -> Unit): Map<String, @Composable 
     "voice" to { VoiceScreen(store) { go("home") } },
     "watch" to { WatchScreen(store) { go("home") } },
     "ask" to { AskScreen(store) { go("home") } },
+    "launch" to { LaunchScreen(store) { go("home") } },
     "plugin" to { PluginScreen(store, onReady = { go("code") }) { go("home") } },
 )
 

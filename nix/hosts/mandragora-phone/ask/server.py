@@ -626,6 +626,30 @@ class Ask:
     def spawn(self, argv: list[str]) -> None:
         subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
+    def launch_list(self) -> dict:
+        try:
+            proc = subprocess.run(
+                ["vicinae", "cmd", "ls", "--json"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            return {"commands": [], "error": f"vicinae unavailable: {exc}"}
+        if proc.returncode != 0:
+            return {"commands": [], "error": "vicinae cmd ls failed"}
+        try:
+            commands = json.loads(proc.stdout or "[]")
+        except json.JSONDecodeError:
+            return {"commands": [], "error": "vicinae cmd ls returned invalid output"}
+        return {"commands": commands if isinstance(commands, list) else []}
+
+    def launch(self, entrypoint: str) -> dict:
+        if not entrypoint or "\x00" in entrypoint or "\n" in entrypoint:
+            return {"ok": False, "error": "invalid entrypoint"}
+        self.spawn(["vicinae", "cmd", "launch", entrypoint])
+        return {"ok": True}
+
     def terminal(self, command: str) -> None:
         if not command:
             self.add("system", "usage: `/term <command>`")
@@ -890,6 +914,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "model": OLLAMA_MODEL, "busy": ask().busy})
             elif url.path == "/api/ask":
                 self.send_json(ask().wait(int(query.get("after") or 0), float(query.get("wait") or 0)))
+            elif url.path == "/api/launch":
+                self.send_json(ask().launch_list())
             else:
                 self.send_json({"error": "not found"}, 404)
         except ValueError as err:
@@ -906,6 +932,8 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/ask/think":
                 on = body.get("on")
                 self.send_json(ask().set_think(None if on is None else bool(on)))
+            elif url.path == "/api/launch":
+                self.send_json(ask().launch(str(body.get("id") or "")))
             else:
                 self.send_json({"error": "not found"}, 404)
         except ValueError as err:

@@ -52,23 +52,27 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
         ) {
             UpdateCard(store)
             AuditLine(store, onOpen)
-            order.forEach { card ->
-                when (card) {
-                    "music" -> MusicCard(store, onOpen)
-                    "money" -> MoneyCard(store, onOpen)
-                    "hub" -> HubCard(store, onOpen)
-                    "code" -> CodeCard(store, onOpen)
-                    "panic" -> PanicCard(store, onOpen)
-                    "gpu" -> GpuCard(store, onOpen)
-                    "power" -> PowerCard(store)
-                    "inbox" -> InboxCard(store, onOpen)
-                    "voice" -> VoiceCard(store, onOpen)
-                    "watch" -> WatchCard(store, onOpen)
-                    "ask" -> AskCard(store, onOpen)
-                    "plugin" -> PluginCard(store, onOpen)
-                }
-            }
+            order.forEach { card -> CardFor(store, card, onOpen) }
         }
         Notice(store, Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+    }
+}
+
+@Composable
+private fun CardFor(store: Store, card: String, onOpen: (String) -> Unit) {
+    when (card) {
+        "music" -> MusicCard(store, onOpen)
+        "money" -> MoneyCard(store, onOpen)
+        "hub" -> HubCard(store, onOpen)
+        "code" -> CodeCard(store, onOpen)
+        "panic" -> PanicCard(store, onOpen)
+        "gpu" -> GpuCard(store, onOpen)
+        "power" -> PowerCard(store)
+        "inbox" -> InboxCard(store, onOpen)
+        "voice" -> VoiceCard(store, onOpen)
+        "watch" -> WatchCard(store, onOpen)
+        "ask" -> AskCard(store, onOpen)
+        "launch" -> LaunchCard(store, onOpen)
+        "plugin" -> PluginCard(store, onOpen)
     }
 }
