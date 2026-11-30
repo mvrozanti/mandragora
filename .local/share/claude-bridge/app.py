@@ -310,6 +310,8 @@ def entry_for(message_id: str, sid: str, role: str, model: str | None = None, cr
 
 
 STOPPED = "[Request interrupted by user"
+PASTE_OPEN = "<pasted_content"
+PASTED = re.compile(r'<pasted_content(?: [^>]*)?>\n?|\n?</pasted_content(?: [^>]*)?>')
 TRANSCRIPT_KINDS = {"user", "assistant", "attachment", "system", "progress"}
 TRANSCRIPT_CACHE = 16
 transcripts: dict[Path, dict] = {}
@@ -327,6 +329,13 @@ class TranscriptLine:
     offset: int
     length: int
     dequeued: bool = False
+
+
+def spoken(text: str) -> str:
+    text = text.strip()
+    if text.startswith("<") and not text.startswith(PASTE_OPEN):
+        return ""
+    return PASTED.sub("", text).strip()
 
 
 def queued_text(prompt) -> str:
@@ -352,8 +361,8 @@ def index_line(index: dict, raw: bytes, offset: int) -> None:
     attachment = record.get("attachment") if kind == "attachment" else None
     queued = None
     if main and isinstance(attachment, dict) and attachment.get("type") == "queued_command":
-        said = queued_text(attachment.get("prompt"))
-        if said and not said.startswith("<"):
+        said = spoken(queued_text(attachment.get("prompt")))
+        if said:
             queued = said
     line = TranscriptLine(
         uuid=uid,
@@ -528,12 +537,12 @@ def convert_records(sid: str, records) -> list[dict]:
                     "output": output,
                     "error": output if block.get("is_error") else None,
                 }
-            text = "\n".join(block.get("text", "") for block in blocks if block.get("type") == "text").strip()
+            text = spoken("\n".join(block.get("text", "") for block in blocks if block.get("type") == "text"))
             if text.startswith(STOPPED):
                 entry = entry_for(rec.uuid, sid, "system")
                 entry["info"]["error"] = {"name": "MessageAbortedError", "data": {"message": "stopped"}}
                 entries.append(entry)
-            elif text and not text.startswith("<"):
+            elif text:
                 entry = entry_for(rec.uuid, sid, "user")
                 entry["parts"].append(text_part(f"{rec.uuid}:0", rec.uuid, sid, "text", text))
                 entries.append(entry)

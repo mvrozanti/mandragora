@@ -431,6 +431,36 @@ def test_a_rewound_typed_prompt_stays_hidden(tmp_path):
     assert user_texts(app.transcript_entries("s", path, 0)) == ["first", "rewritten"]
 
 
+def test_a_pasted_prompt_shows_without_its_paste_markers(tmp_path):
+    pasted = '\n\n<pasted_content id="3cba">\nwhat did he mean:\n\nHello there\n</pasted_content id="3cba">\n'
+    path = tmp_path / "s.jsonl"
+    path.write_text("\n".join([
+        record("a1", None, "user", pasted, "typed"),
+        record("a2", "a1", "assistant", [{"type": "text", "text": "he meant hi"}]),
+    ]) + "\n")
+    assert user_texts(app.transcript_entries("s", path, 0)) == ["what did he mean:\n\nHello there"]
+
+
+def test_words_typed_around_a_paste_keep_their_place():
+    said = 'look at this:\n\n<pasted_content id="a1">\n<html>x</html>\n</pasted_content id="a1">\nthanks'
+    assert app.spoken(said) == "look at this:\n\n<html>x</html>\nthanks"
+
+
+def test_markup_that_is_not_a_paste_stays_hidden():
+    assert app.spoken("<command-name>/export</command-name>") == ""
+    assert app.spoken("  <local-command-stdout>done</local-command-stdout>") == ""
+
+
+def test_a_pasted_prompt_queued_mid_turn_shows(tmp_path):
+    queued = {"type": "attachment", "uuid": "q1", "parentUuid": "a1", "isSidechain": False, "attachment": {"type": "queued_command", "prompt": '<pasted_content id="b2">\nline one\nline two\n</pasted_content id="b2">'}}
+    path = tmp_path / "s.jsonl"
+    path.write_text("\n".join([
+        record("a1", None, "user", "build it", "typed"),
+        json.dumps(queued),
+    ]) + "\n")
+    assert user_texts(app.transcript_entries("s", path, 0)) == ["build it", "line one\nline two"]
+
+
 def test_slash_commands_keep_what_a_desk_session_can_run():
     found = [
         {"name": "devil", "description": "Explicit-only (/devil).\n  Attack it. (user)", "argumentHint": ""},
