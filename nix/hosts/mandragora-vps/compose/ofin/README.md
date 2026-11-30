@@ -68,6 +68,14 @@ resync immediately. Manual sync via `POST /api/items/{id}/sync` or the
 - `/home/opc/ofin/db` → Postgres data, persistent. Routine VPS backup
   covers it.
 
+## Palette
+
+The page follows the desktop wallpaper (AGENTS.md rule 20): Caddy
+answers `/api/theme` itself, rewriting to `?colors=1` and proxying to
+the desktop's `gpu-status` bridge on `host.docker.internal:6684`, before
+the `forward_auth` handle. `theme.js` falls back to its cache when the
+desktop is asleep.
+
 ## Auth — two parts, both required
 
 Gating needs BOTH, or the host is wide open:
