@@ -93,23 +93,66 @@ local function desktopFor(app)
   end
 end
 
-local function goToDesktop(n)
+local function whenModifiersReleased(action)
+  hs.timer.waitUntil(function()
+    local mods = hs.eventtap.checkKeyboardModifiers()
+    return not (mods.cmd or mods.alt or mods.shift or mods.ctrl or mods.fn)
+  end, action, 0.02)
+end
+
+local function whenOnSpace(space, action)
+  local deadline = hs.timer.secondsSinceEpoch() + 1.5
+  hs.timer.waitUntil(function()
+    return hs.spaces.focusedSpace() == space or hs.timer.secondsSinceEpoch() > deadline
+  end, action, 0.03)
+end
+
+local function goToDesktop(n, after)
   local space = desktops()[n]
   if not space or space == hs.spaces.focusedSpace() then
+    if after then
+      after()
+    end
     return
   end
-  if n <= 9 then
-    hs.eventtap.keyStroke({ "ctrl" }, tostring(n), 0)
-  else
-    hs.spaces.gotoSpace(space)
+  whenModifiersReleased(function()
+    if n <= 9 then
+      hs.eventtap.keyStroke({ "ctrl" }, tostring(n), 20000)
+    else
+      hs.spaces.gotoSpace(space)
+    end
+    if after then
+      whenOnSpace(space, after)
+    end
+  end)
+end
+
+local function openDockApp(i)
+  local entry = dockApps()[i]
+  if not entry then
+    return
   end
+  local running = entry.bundle and hs.application.get(entry.bundle)
+  if running then
+    hs.application.launchOrFocus(entry.path)
+    return
+  end
+  ensureDesktops(i)
+  print(string.format("desktop placement: cmd+%d %s -> %d", i, entry.bundle or entry.path, i))
+  goToDesktop(i, function()
+    hs.application.launchOrFocus(entry.path)
+  end)
 end
 
 for i = 1, 9 do
   hs.hotkey.bind({ "cmd" }, tostring(i), function()
-    local entry = dockApps()[i]
-    if entry then
-      hs.application.launchOrFocus(entry.path)
+    local ok, err = pcall(openDockApp, i)
+    if not ok then
+      print("desktop placement: cmd+" .. i .. " error: " .. tostring(err))
+      local entry = dockApps()[i]
+      if entry then
+        hs.application.launchOrFocus(entry.path)
+      end
     end
   end)
 end
