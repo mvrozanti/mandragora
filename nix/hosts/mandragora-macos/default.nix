@@ -92,7 +92,10 @@ in
   homebrew = {
     enable = true;
     onActivation.cleanup = "none";
-    casks = [ "firefox" ];
+    casks = [
+      "firefox"
+      "obsidian"
+    ];
   };
 
   environment.systemPackages = [
