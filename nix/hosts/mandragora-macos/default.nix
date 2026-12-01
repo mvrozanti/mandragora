@@ -15,6 +15,18 @@ let
       inherit name runtimeInputs;
       text = builtins.readFile file;
     };
+  desktop = lib.getExe (
+    pkgs.writers.writePython3Bin "mandragora-macos-desktop" {
+      flakeIgnore = [ "E501" ];
+    } (builtins.readFile ../../../.local/bin/mandragora-macos-desktop.py)
+  );
+  digits = map toString (lib.range 1 9);
+  desktopKeys = lib.listToAttrs (
+    lib.concatMap (n: [
+      (lib.nameValuePair "cmd-${n}" "exec-and-forget ${desktop} go ${n}")
+      (lib.nameValuePair "cmd-alt-${n}" "move-node-to-workspace --focus-follows-window ${n}")
+    ]) digits
+  );
   capsLock = 30064771129;
   escape = 30064771113;
   digitKeyCodes = [
@@ -125,14 +137,22 @@ in
   services.aerospace = {
     enable = true;
     settings = {
+      on-focused-monitor-changed = [ ];
       on-window-detected = [
         {
           check-further-callbacks = true;
           run = "layout floating";
         }
+        {
+          "if".during-aerospace-startup = true;
+          run = "exec-and-forget ${desktop} place --startup";
+        }
+        {
+          "if".during-aerospace-startup = false;
+          run = "exec-and-forget ${desktop} place";
+        }
       ];
-      after-startup-command = [ "exec-and-forget sleep 1; /usr/bin/open -g hammerspoon://sort-desktops" ];
-      mode.main.binding = { };
+      mode.main.binding = desktopKeys;
     };
   };
 
