@@ -20,5 +20,6 @@ export ANTHROPIC_DEFAULT_HAIKU_MODEL="deepseek-v4-flash"
 export ANTHROPIC_SMALL_FAST_MODEL="deepseek-v4-flash"
 export CLAUDE_CODE_MAX_CONTEXT_TOKENS="1000000"
 export CLAUDE_CODE_AUTO_MODE_SERVER="0"
+export CLAUDE_CODE_INLINE_TOOLS="false"
 
 exec claude "$@"
