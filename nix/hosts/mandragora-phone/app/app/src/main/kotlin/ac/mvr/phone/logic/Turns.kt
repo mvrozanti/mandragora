@@ -10,6 +10,21 @@ fun said(entry: CodeEntry): String =
 
 fun opensTurn(entry: CodeEntry): Boolean = entry.info.role == "user" && said(entry).isNotBlank()
 
+fun before(entries: List<CodeEntry>, messageId: String?): List<CodeEntry> {
+    val at = if (messageId == null) -1 else entries.indexOfFirst { it.info.id == messageId }
+    return if (at < 0) entries else entries.subList(0, at)
+}
+
+fun turnOpeners(entries: List<CodeEntry>): Map<String, CodeEntry> {
+    val openers = HashMap<String, CodeEntry>()
+    var last: CodeEntry? = null
+    entries.forEach { entry ->
+        if (opensTurn(entry)) last = entry
+        else if (entry.info.role != "user") last?.let { openers[entry.info.id] = it }
+    }
+    return openers
+}
+
 class Stops(val resend: Map<String, String>, val chips: Map<String, String>)
 
 fun stoppedTurns(entries: List<CodeEntry>, settled: Boolean): Stops {

@@ -177,6 +177,9 @@ data class ScreenAsk(
 data class Pressed(val screen: ScreenAsk? = null)
 
 @Serializable
+data class Rewound(val session: CodeSession, val kept: List<String> = emptyList())
+
+@Serializable
 data class CodeCommand(val name: String, val description: String = "", val argumentHint: String = "")
 
 @Serializable
@@ -254,9 +257,23 @@ class CodeClient(val id: String, private val baseUrl: () -> String, private val 
     suspend fun prompt(id: String, directory: String, text: String, providerID: String?, modelID: String?) {
         val body = buildJsonObject {
             if (providerID != null && modelID != null) put("model", buildJsonObject { put("providerID", providerID); put("modelID", modelID) })
-            put("parts", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) })
+            put("parts", textParts(text))
         }
         Http.post(url("/session/$id/prompt_async", directory), body, headers(), long = true)
+    }
+
+    private fun textParts(text: String) = buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) }
+
+    suspend fun rewind(sessionID: String, directory: String, messageID: String, text: String): Rewound {
+        val body = buildJsonObject {
+            put("messageID", messageID)
+            put("parts", textParts(text))
+        }
+        return json.decodeFromString<Rewound>(Http.post(url("/session/$sessionID/rewind", directory), body, headers(), long = true)).also { it.session.backend = id }
+    }
+
+    suspend fun revert(sessionID: String, directory: String, messageID: String) {
+        Http.post(url("/session/$sessionID/revert", directory), buildJsonObject { put("messageID", messageID) }, headers(), long = true)
     }
 
     suspend fun abort(id: String, directory: String) {

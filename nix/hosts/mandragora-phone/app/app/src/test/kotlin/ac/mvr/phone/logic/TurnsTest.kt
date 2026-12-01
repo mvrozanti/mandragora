@@ -28,6 +28,30 @@ class TurnsTest {
     private fun words(text: String) = part("text", text)
 
     @Test
+    fun rewindingHidesTheMessageAndEverythingAfterIt() {
+        val entries = listOf(user("u1", "first"), assistant("a1", words("ok")), user("u2", "second"), assistant("a2", words("sure")))
+        assertEquals(listOf("u1", "a1"), before(entries, "u2").map { it.info.id })
+        assertEquals(entries, before(entries, null))
+        assertEquals(entries, before(entries, "gone"))
+        assertTrue(before(entries, "u1").isEmpty())
+    }
+
+    @Test
+    fun everyAnswerKnowsThePromptThatOpenedItsTurn() {
+        val entries = listOf(
+            assistant("a0", words("before anything")),
+            user("u1", "first"),
+            assistant("a1", tool()),
+            assistant("a2", words("done")),
+            user("blank", ""),
+            user("u2", "second"),
+            assistant("a3", words("again")),
+        )
+        val openers = turnOpeners(entries).mapValues { it.value.info.id }
+        assertEquals(mapOf("a1" to "u1", "a2" to "u1", "a3" to "u2"), openers)
+    }
+
+    @Test
     fun saidKeepsOnlyVisibleText() {
         val entry = CodeEntry(
             CodeMessage(id = "u", role = "user"),

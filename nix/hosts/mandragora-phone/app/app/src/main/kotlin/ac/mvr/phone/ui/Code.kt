@@ -16,6 +16,8 @@ import ac.mvr.phone.logic.slashQuery
 import ac.mvr.phone.logic.replyPin
 import ac.mvr.phone.logic.squashCalls
 import ac.mvr.phone.logic.stoppedTurns
+import ac.mvr.phone.logic.before
+import ac.mvr.phone.logic.turnOpeners
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -81,6 +83,7 @@ import ac.mvr.phone.net.CodePart
 import ac.mvr.phone.net.CodeProject
 import ac.mvr.phone.net.CodeSession
 import ac.mvr.phone.net.CodeStatus
+import ac.mvr.phone.net.MessageError
 import ac.mvr.phone.net.PermissionAsk
 import ac.mvr.phone.net.QuestionAsk
 import ac.mvr.phone.net.ScreenAsk
@@ -647,6 +650,49 @@ private fun StoppedLine(chip: String?, onResend: (String) -> Unit) {
 }
 
 @Composable
+private fun UserEntry(entry: CodeEntry, stops: Stops, onEdit: (String, String) -> Unit, onResend: (String) -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    val text = said(entry)
+    if (text.isBlank()) return
+    val chip = stops.chips[entry.info.id]
+    val actions = buildList<Pair<String, () -> Unit>> {
+        add("copy" to { clipboard.setText(AnnotatedString(CodeStore.split(text).first.ifEmpty { text })) })
+        add("edit" to { onEdit(entry.info.id, text) })
+        if (stops.resend.containsKey(entry.info.id)) add("resend" to { onResend(text) })
+    }
+    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        UserBubble(text, faded = false, actions = actions)
+        if (chip != null) StoppedLine(chip, onResend)
+    }
+}
+
+@Composable
+private fun TurnError(error: MessageError, chip: String?, onResend: (String) -> Unit, onRetry: (() -> Unit)?) {
+    if (error.name == ABORTED) {
+        StoppedLine(chip, onResend)
+        return
+    }
+    val scheme = MaterialTheme.colorScheme
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label(error.text, modifier = Modifier.weight(1f, fill = false), color = scheme.error)
+        if (onRetry != null) Chip("retry", scheme.surfaceContainerHigh, scheme.onSurface) { onRetry() }
+    }
+}
+
+@Composable
+private fun EditingLine(onCancel: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Label("editing · rewinds to here", modifier = Modifier.weight(1f), color = scheme.primary)
+        Chip("cancel", scheme.surfaceContainerHigh, scheme.onSurface) { onCancel() }
+    }
+}
+
+@Composable
 private fun Held(actions: List<Pair<String, () -> Unit>>, content: @Composable () -> Unit) {
     var at by remember { mutableStateOf<Offset?>(null) }
     var height by remember { mutableIntStateOf(0) }
@@ -729,29 +775,23 @@ private fun EntryView(
     entry: CodeEntry,
     scheme: ColorScheme,
     stops: Stops,
-    onEdit: (String) -> Unit,
+    onEdit: (String, String) -> Unit,
     onResend: (String) -> Unit,
+    onRetry: (() -> Unit)?,
     parts: List<CodePart> = entry.parts,
     tail: Boolean = true,
 ) {
     val clipboard = LocalClipboardManager.current
     val chip = stops.chips[entry.info.id]
     if (entry.info.role == "user") {
-        val text = said(entry)
-        if (text.isBlank()) return
-        val actions = buildList<Pair<String, () -> Unit>> {
-            add("copy" to { clipboard.setText(AnnotatedString(CodeStore.split(text).first.ifEmpty { text })) })
-            add("edit" to { onEdit(text) })
-            if (stops.resend.containsKey(entry.info.id)) add("resend" to { onResend(text) })
-        }
-        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            UserBubble(text, faded = false, actions = actions)
-            if (chip != null) StoppedLine(chip, onResend)
-        }
+        UserEntry(entry, stops, onEdit, onResend)
         return
     }
     val words = entry.parts.filter { it.type == "text" && !it.ignored }.mapNotNull { it.text }.filter { it.isNotBlank() }.joinToString("\n\n")
-    val copy = listOf<Pair<String, () -> Unit>>("copy" to { clipboard.setText(AnnotatedString(Meaning.unmark(words))) })
+    val copy = listOfNotNull<Pair<String, () -> Unit>>(
+        "copy" to { clipboard.setText(AnnotatedString(Meaning.unmark(words))) },
+        onRetry?.let { "retry" to it },
+    )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         parts.forEach { part ->
             when (part.type) {
@@ -768,13 +808,7 @@ private fun EntryView(
                 }
             }
         }
-        entry.info.error?.takeIf { tail }?.let { error ->
-            if (error.name == ABORTED) {
-                StoppedLine(chip, onResend)
-            } else {
-                Label(error.text, color = scheme.error)
-            }
-        }
+        entry.info.error?.takeIf { tail }?.let { error -> TurnError(error, chip, onResend, onRetry) }
     }
 }
 
@@ -1084,7 +1118,10 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     val reachable by store.reachable.collectAsStateWithLifecycle()
     val current by code.current.collectAsStateWithLifecycle()
     val newIn by code.newIn.collectAsStateWithLifecycle()
-    val entries by code.entries.collectAsStateWithLifecycle()
+    val loaded by code.entries.collectAsStateWithLifecycle()
+    val rewinding by code.rewinding.collectAsStateWithLifecycle()
+    val rewindAt = rewinding?.takeIf { it.sessionId == current?.id }?.messageId
+    val entries = remember(loaded, rewindAt) { before(loaded, rewindAt) }
     val statuses by code.statuses.collectAsStateWithLifecycle()
     val asks by code.asks.collectAsStateWithLifecycle()
     val questions by code.questions.collectAsStateWithLifecycle()
@@ -1135,6 +1172,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     val stops = remember(entries, settled) { stoppedTurns(entries, settled) }
     val squash by store.prefs.squashCalls.collectAsStateWithLifecycle()
     val shown = remember(entries, squash) { if (squash) squashCalls(entries) else null }
+    val openers = remember(entries) { turnOpeners(entries) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(8)) { uris -> code.attach(uris) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> code.attach(uris) }
     val transcript = rememberLazyListState()
@@ -1193,16 +1231,24 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
             items(pendingHere.asReversed(), key = { "s" + it.id }) { PendingBubble(it.text, it.queued) }
             if (busy) item(key = "busy") { WorkingLine(brandOf(model?.maker()) ?: scheme.primary) }
             val onResend: (String) -> Unit = { follow = true; pin = true; code.resend(it) }
+            val onEdit: (String, String) -> Unit = { id, text -> code.edit(id, text) }
+            val retryOf: (CodeEntry) -> (() -> Unit)? = { entry ->
+                openers[entry.info.id]?.takeIf { !busy }?.let { opener ->
+                    { follow = true; pin = true; code.retry(opener.info.id, said(opener)) }
+                }
+            }
             if (shown != null) {
                 items(shown.asReversed(), key = { it.key }) { item ->
                     when (item) {
-                        is ShownEntry -> EntryView(item.entry, scheme, stops, onEdit = { code.edit(it) }, onResend = onResend, parts = item.parts, tail = item.tail)
+                        is ShownEntry -> EntryView(
+                            item.entry, scheme, stops, onEdit = onEdit, onResend = onResend, onRetry = retryOf(item.entry), parts = item.parts, tail = item.tail,
+                        )
                         is ShownCalls -> CallsView(item)
                     }
                 }
             } else {
                 items(entries.asReversed(), key = { it.info.id }) { entry ->
-                    EntryView(entry, scheme, stops, onEdit = { code.edit(it) }, onResend = onResend)
+                    EntryView(entry, scheme, stops, onEdit = onEdit, onResend = onResend, onRetry = retryOf(entry))
                 }
             }
             if (more && entries.isNotEmpty()) {
@@ -1226,6 +1272,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
             field = TextFieldValue(text, TextRange(text.length))
             code.draft.value = text
         }
+        if (rewindAt != null) EditingLine { code.cancelEdit() }
         Composer(
             field, focus, busy, reachable, attachments, uploading,
             onChange = { field = it; code.draft.value = it.text },

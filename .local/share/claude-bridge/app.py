@@ -85,6 +85,8 @@ MODES = ("auto", "default", "acceptEdits", "plan")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CHOICES_FILE = HOME / ".local" / "state" / "claude-bridge" / "choices.json"
 CHOICES_KEPT = 400
+REWOUND_FILE = HOME / ".local" / "state" / "claude-bridge" / "rewound.json"
+REWOUND_KEPT = 4000
 INPUT_KEYS = ("command", "description", "file_path", "pattern", "path", "url", "query")
 SETTING_SOURCES: list[SettingSource] = ["user", "project", "local"]
 SCREEN_OPTION = re.compile(r"^(\s*)(?:❯\s*)?(\d)\.\s+(.*?)\s*$")
@@ -217,12 +219,36 @@ def model_alias(provider: str, model: str | None) -> str:
     return next((alias for alias in known[1:] if model and alias in model), "default")
 
 
-def read_choices() -> dict[str, dict]:
+def read_state(path: Path) -> dict[str, dict]:
     try:
-        data = json.loads(CHOICES_FILE.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def write_state(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    spare = path.with_suffix(".tmp")
+    spare.write_text(json.dumps(data), encoding="utf-8")
+    os.replace(spare, path)
+
+
+def rewind_point(path: Path, message_id: str) -> str | None:
+    line = transcript_index(path)["by_uuid"].get(message_id)
+    if line is None or not line.main:
+        raise LookupError("that message is not in the saved conversation; reload it and try again")
+    return line.parent or line.logical
+
+
+def rewound_away(rewound: dict, sid: str, modified, live: bool) -> bool:
+    mark = rewound.get(sid)
+    return not live and isinstance(mark, dict) and to_ms(modified) <= mark.get("at", 0)
+
+
+def session_title(info) -> str:
+    first = (info.first_prompt or "").strip().splitlines()
+    return info.custom_title or info.summary or (first[0][:80] if first else "")
 
 
 def last_model(sid: str) -> str | None:
@@ -612,7 +638,8 @@ class Bridge:
         self.screens: dict[str, dict] = {}
         self.background: dict[str, list[str]] = {}
         self.misses: dict[str, int] = {}
-        self.choices: dict[str, dict] = read_choices()
+        self.choices: dict[str, dict] = read_state(CHOICES_FILE)
+        self.rewound: dict[str, dict] = read_state(REWOUND_FILE)
         self.projects_cache: tuple[float, list[dict]] = (0.0, [])
         self.made: set[str] = set()
         self.releasing: set[asyncio.Task] = set()
@@ -670,8 +697,7 @@ class Bridge:
         return result
 
     def session_dict(self, info, live: dict | None, model: tuple[str, str] | None = None) -> dict:
-        first = (info.first_prompt or "").strip().splitlines()
-        title = info.custom_title or info.summary or (first[0][:80] if first else "")
+        title = session_title(info)
         session = {
             "id": info.session_id,
             "title": title or (live or {}).get("name") or "",
@@ -707,8 +733,8 @@ class Bridge:
         return result
 
     async def find(self, query: str, limit: int) -> list[dict]:
-        infos = await asyncio.to_thread(list_sessions, None, 400)
         live = self.live_sessions()
+        infos = self.unrewound(await asyncio.to_thread(list_sessions, None, 400), live)
         if not query.strip():
             shown = infos[:limit]
             models = await self.models_of([info.session_id for info in shown])
@@ -729,8 +755,8 @@ class Bridge:
         return found
 
     async def sessions(self, directory: str | None, limit: int) -> list[dict]:
-        infos = await asyncio.to_thread(list_sessions, directory, limit)
         live = self.live_sessions()
+        infos = self.unrewound(await asyncio.to_thread(list_sessions, directory, limit), live)
         listed = {info.session_id for info in infos}
         for sid, desk in live.items():
             if sid in listed or (directory is not None and desk.get("cwd") != directory):
@@ -740,6 +766,16 @@ class Bridge:
                 infos.append(info)
         models = await self.models_of([info.session_id for info in infos])
         return [self.session_dict(info, live.get(info.session_id), models.get(info.session_id)) for info in infos]
+
+    def unrewound(self, infos: list, live: dict[str, dict]) -> list:
+        return [info for info in infos if not rewound_away(self.rewound, info.session_id, info.last_modified, info.session_id in live)]
+
+    def rewound_to(self, old: str, new: str) -> None:
+        self.rewound.pop(old, None)
+        self.rewound[old] = {"by": new, "at": now_ms()}
+        while len(self.rewound) > REWOUND_KEPT:
+            self.rewound.pop(next(iter(self.rewound)))
+        write_state(REWOUND_FILE, self.rewound)
 
     def statuses(self) -> dict[str, dict]:
         result = {sid: {"type": "busy"} for sid, run in self.runs.items() if run.busy}
@@ -796,10 +832,7 @@ class Bridge:
         self.choices[sid] = now
         while len(self.choices) > CHOICES_KEPT:
             self.choices.pop(next(iter(self.choices)))
-        CHOICES_FILE.parent.mkdir(parents=True, exist_ok=True)
-        spare = CHOICES_FILE.with_suffix(".tmp")
-        spare.write_text(json.dumps(self.choices), encoding="utf-8")
-        os.replace(spare, CHOICES_FILE)
+        write_state(CHOICES_FILE, self.choices)
         shown = {"providerID": now.get("provider"), "modelID": now.get("model"), "mode": now["mode"], "effort": now["effort"]}
         self.bus.emit("session.settings", {"sessionID": sid, "settings": shown})
         return now
@@ -1468,10 +1501,12 @@ def prompt_text(body: dict) -> str:
 
 
 async def prompt(request: web.Request) -> web.Response:
-    bridge = bridge_of(request)
-    sid = request.match_info["sid"]
     body = await request.json()
-    text = prompt_text(body if isinstance(body, dict) else {})
+    return await submit(bridge_of(request), request.match_info["sid"], body if isinstance(body, dict) else {}, request.query.get("directory"))
+
+
+async def submit(bridge: Bridge, sid: str, body: dict, asked_directory: str | None) -> web.Response:
+    text = prompt_text(body)
     if not text:
         return json_error("text required", 400)
     live = bridge.live_sessions().get(sid)
@@ -1494,8 +1529,8 @@ async def prompt(request: web.Request) -> web.Response:
     fresh = bridge.fresh.get(sid)
     run = bridge.runs.get(sid)
     stored = bridge.choice(sid)
-    directory = request.query.get("directory") or (fresh or {}).get("directory") or (run.directory if run else None) or str(HOME)
-    asked = body.get("model") if isinstance(body, dict) else None
+    directory = asked_directory or (fresh or {}).get("directory") or (run.directory if run else None) or str(HOME)
+    asked = body.get("model")
     model: dict = asked if isinstance(asked, dict) else {}
     known = None if model.get("providerID") or fresh or run or stored.get("provider") in PROVIDERS else await bridge.settings_of(sid)
     provider, chosen = prompt_model(model, fresh, run, stored, known)
@@ -1545,6 +1580,67 @@ async def prompt(request: web.Request) -> web.Response:
         bridge.free_gpu(run)
         raise
     return web.Response(status=204)
+
+
+async def rewind(request: web.Request) -> web.Response:
+    bridge = bridge_of(request)
+    sid = request.match_info["sid"]
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    message_id = body.get("messageID")
+    if not isinstance(message_id, str) or not prompt_text(body):
+        return json_error("messageID and text required", 400)
+    if sid in bridge.opening:
+        return json_error("it is still opening on the desktop; try again once it is up", 409)
+    live = bridge.live_sessions().get(sid)
+    run = bridge.runs.get(sid)
+    if (live is not None and live.get("status") != "idle") or (run is not None and run.busy):
+        return json_error("it is still working on a turn; stop it first", 409)
+    path = next(TRANSCRIPTS.glob(f"*/{sid}.jsonl"), None)
+    if path is None:
+        return json_error("that conversation is not saved on the desktop", 404)
+    try:
+        point = await asyncio.to_thread(rewind_point, path, message_id)
+    except LookupError as err:
+        return json_error(str(err), 409)
+    info = await asyncio.to_thread(get_session_info, sid, None)
+    directory = (live or {}).get("cwd") or (info.cwd if info else None) or request.query.get("directory") or str(HOME)
+    title = session_title(info) if info else ""
+    settings = await bridge.settings_of(sid)
+    provider = settings["providerID"] if settings["providerID"] in PROVIDERS else "claude"
+    model = model_alias(provider, settings["modelID"])
+    kept: list[str] = []
+    if point is None:
+        new = str(uuid.uuid4())
+        bridge.fresh[new] = {"directory": directory, "provider": provider, "model": model}
+    else:
+        try:
+            new = (await asyncio.to_thread(fork_session, sid, None, point, title or None)).session_id
+        except (ValueError, OSError) as err:
+            return json_error(f"could not branch the conversation there: {str(err)[:160]}", 409)
+        kept = [entry["info"]["id"] for entry in await asyncio.to_thread(session_entries, new, None, 0) if entry["info"]["role"] == "user"]
+    bridge.choose(new, provider=provider, model=model, mode=settings["mode"], effort=settings["effort"])
+    sent = await submit(bridge, new, body, directory)
+    if sent.status >= 300:
+        bridge.fresh.pop(new, None)
+        if point is not None:
+            await asyncio.to_thread(delete_session, new, None)
+        return sent
+    if run is not None:
+        await bridge.stop_run(run)
+    if live is not None:
+        try:
+            await asyncio.to_thread(end_process, int(live["pid"]), live.get("procStart"))
+        except (OSError, RuntimeError, ValueError):
+            pass
+    bridge.rewound_to(sid, new)
+    stamp = now_ms()
+    session = {"id": new, "title": title, "directory": directory, "parentID": None, "time": {"created": stamp, "updated": stamp}, "providerID": provider, "modelID": model}
+    bridge.bus.emit("session.replaced", {"sessionID": sid, "info": session})
+    return web.json_response({"session": session, "kept": kept})
 
 
 async def abort(request: web.Request) -> web.Response:
@@ -2535,6 +2631,7 @@ def make_app() -> web.Application:
     app.router.add_get("/session/status", session_status)
     app.router.add_get("/session/{sid}/message", messages)
     app.router.add_post("/session/{sid}/prompt_async", prompt)
+    app.router.add_post("/session/{sid}/rewind", rewind)
     app.router.add_post("/session/{sid}/abort", abort)
     app.router.add_post("/session/{sid}/close", close_session)
     app.router.add_get("/session/{sid}/settings", get_settings)

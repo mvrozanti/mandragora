@@ -18,6 +18,7 @@ import ac.mvr.phone.logic.Draft
 import ac.mvr.phone.logic.Drafts
 import ac.mvr.phone.logic.NEW_DRAFT
 import ac.mvr.phone.logic.Pending
+import ac.mvr.phone.logic.before
 import ac.mvr.phone.logic.SHARED_DRAFT
 import ac.mvr.phone.logic.mergedStatus
 import ac.mvr.phone.logic.privateFolder
@@ -238,6 +239,10 @@ class CodeStore(private val store: Store) {
     val attachments = MutableStateFlow<List<Attachment>>(emptyList())
     val uploading = MutableStateFlow(false)
     val pending = MutableStateFlow<List<Pending>>(emptyList())
+
+    data class Rewinding(val sessionId: String, val messageId: String, val before: Draft<Attachment>)
+
+    val rewinding = MutableStateFlow<Rewinding?>(null)
     val shared = MutableStateFlow<String?>(null)
 
     fun receive(uris: List<android.net.Uri>, text: String?) {
@@ -361,7 +366,15 @@ class CodeStore(private val store: Store) {
             }
             "session.status" -> tell(sessionID, p["status"]?.let { runCatching { json.decodeFromJsonElement<CodeStatus>(it) }.getOrNull() } ?: CodeStatus())
             "session.background" -> background(sessionID, p)
+            "session.replaced" -> replacedBy(sessionID, p)
         }
+    }
+
+    private fun replacedBy(oldId: String, p: JsonObject) {
+        val info = p["info"] ?: return
+        val session = runCatching { json.decodeFromJsonElement<CodeSession>(info) }.getOrNull() ?: return
+        session.backend = "claude"
+        replaced(oldId, session)
     }
 
     private fun background(sessionID: String, p: JsonObject) {
@@ -537,6 +550,7 @@ class CodeStore(private val store: Store) {
     }
 
     fun open(session: CodeSession) {
+        rewinding.value = null
         showDraft(session.id)
         currentFlow.value = session
         newIn.value = null
@@ -616,6 +630,7 @@ class CodeStore(private val store: Store) {
 
     fun startNew(directory: String? = null) {
         val dir = directory ?: store.prefs.lastCodeDir ?: projectsFlow.value.firstOrNull()?.worktree ?: "/home/m"
+        rewinding.value = null
         showDraft(NEW_DRAFT)
         currentFlow.value = null
         shared.value = null
@@ -657,17 +672,70 @@ class CodeStore(private val store: Store) {
         if (typed.isEmpty() && files.isEmpty()) return@run
         val body = (listOf(typed.ifEmpty { if (files.all { it.picture }) PICTURE_ONLY else FILE_ONLY }) + files.map { it.line }).joinToString("\n")
         val into = drafts.shown
+        val rewind = rewinding.value?.takeIf { it.sessionId == currentFlow.value?.id }
+        rewinding.value = null
         replaceDraft("")
         attachments.value = attachments.value.filter { it !in files }
         try {
-            post(body)
+            if (rewind != null) rewound(rewind.messageId, body) else post(body)
         } catch (err: Exception) {
             fill(drafts.putBack(into, typed, files, box()))
+            if (rewind != null && currentFlow.value?.id == rewind.sessionId) rewinding.value = rewind
             throw err
         }
     }
 
     fun resend(body: String) = run { post(body) }
+
+    fun retry(messageId: String, body: String) = run { rewound(messageId, body) }
+
+    private suspend fun rewound(messageId: String, body: String) {
+        val session = currentFlow.value ?: return
+        val client = client(session.backend) ?: throw IOException("desktop unreachable")
+        val kept = before(entriesFlow.value, messageId)
+        val seen = kept.filter { it.info.role == "user" }.map { it.info.id }.toSet()
+        val sent = Pending(System.nanoTime(), session.id, body, System.currentTimeMillis(), seen, false)
+        entriesFlow.value = kept
+        pending.value = pending.value + sent
+        try {
+            outbox.withLock {
+                changes.withLock { }
+                if (session.backend == "claude") {
+                    val branch = client.rewind(session.id, session.directory, messageId, body)
+                    pending.value = pending.value.map { if (it.id == sent.id) it.copy(sessionId = branch.session.id, seen = branch.kept.toSet()) else it }
+                    replaced(session.id, branch.session)
+                    tell(branch.session.id, CodeStatus("busy"))
+                } else {
+                    client.revert(session.id, session.directory, messageId)
+                    val chosen = modelFlow.value?.takeIf { it.backend == session.backend }
+                    client.prompt(session.id, session.directory, body, chosen?.providerID, chosen?.modelID)
+                    tell(session.id, CodeStatus("busy"))
+                }
+            }
+        } catch (err: Exception) {
+            pending.value = pending.value.filter { it.id != sent.id }
+            if (currentFlow.value?.id == session.id) syncCurrent()
+            throw err
+        }
+        reconcile()
+    }
+
+    private fun replaced(oldId: String, session: CodeSession) {
+        if (session.backend.isEmpty()) session.backend = "claude"
+        pending.value = pending.value.map { if (it.sessionId == oldId) it.copy(sessionId = session.id) else it }
+        if (!hidden(session.directory)) sessionsFlow.value = ordered(listOf(session) + sessionsFlow.value.filter { it.id != oldId && it.id != session.id })
+        if (currentFlow.value?.id != oldId) return
+        drafts.rename(oldId, session.id)
+        if (rewinding.value?.sessionId == oldId) rewinding.value = null
+        currentFlow.value = session
+        loadedFor = session.id
+        settingsFor = null
+        if (!hidden(session.directory)) {
+            store.prefs.lastCodeSession = session.id
+            store.prefs.lastCodeDir = session.directory
+        }
+        syncCurrent()
+    }
 
     private class Outgoing(val body: String, val target: CodeSession?, val chosen: CodeModel?, val folder: String, val settings: SessionSettings)
 
@@ -691,9 +759,21 @@ class CodeStore(private val store: Store) {
         return Pending(System.nanoTime(), session.id, body, System.currentTimeMillis(), seen, queued).also { pending.value = pending.value + it }
     }
 
-    fun edit(body: String) {
+    fun edit(messageId: String, body: String) {
+        val session = currentFlow.value
+        val was = rewinding.value?.takeIf { it.sessionId == session?.id }?.before ?: box()
         val (words, attached) = split(body)
+        if (session != null) {
+            fill(was)
+            rewinding.value = Rewinding(session.id, messageId, was)
+        }
         fill(drafts.putBack(drafts.shown, words, attached, box()))
+    }
+
+    fun cancelEdit() {
+        val was = rewinding.value ?: return
+        rewinding.value = null
+        if (was.sessionId == currentFlow.value?.id) fill(was.before, focus = false)
     }
 
     private suspend fun deliver(out: Outgoing, early: Pending?) {
@@ -933,6 +1013,7 @@ class CodeStore(private val store: Store) {
                 tell(sessionID, null)
             }
             "session.background" -> if (sessionID != null) background(sessionID, p)
+            "session.replaced" -> if (sessionID != null) replacedBy(sessionID, p)
             "session.created", "session.updated" -> p["info"]?.let { info ->
                 val told = runCatching { json.decodeFromJsonElement<CodeSession>(info) }.getOrNull() ?: return
                 val known = sessionsFlow.value.firstOrNull { it.id == told.id } ?: currentFlow.value?.takeIf { it.id == told.id }

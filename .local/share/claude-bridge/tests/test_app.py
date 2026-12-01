@@ -3,6 +3,7 @@ import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -621,3 +622,131 @@ def test_a_draft_that_will_not_move_refuses_the_phone_text(monkeypatch):
     with pytest.raises(RuntimeError, match="draft"):
         app.type_into("%1", "sim")
     assert "paste-buffer" not in sent
+
+
+def test_a_rewind_lands_on_the_entry_before_the_prompt(tmp_path):
+    path = tmp_path / "s.jsonl"
+    side = {"type": "user", "uuid": "side", "parentUuid": "a2", "isSidechain": True, "message": {"role": "user", "content": "helper"}}
+    path.write_text("\n".join([
+        record("a1", None, "user", "first", "typed"),
+        record("a2", "a1", "assistant", [{"type": "text", "text": "ok"}]),
+        record("a3", "a2", "user", "second", "typed"),
+        json.dumps(side),
+    ]) + "\n")
+    assert app.rewind_point(path, "a3") == "a2"
+    assert app.rewind_point(path, "a1") is None
+    for missing in ("gone", "side"):
+        with pytest.raises(LookupError):
+            app.rewind_point(path, missing)
+
+
+def test_a_rewound_session_hides_until_it_moves_again():
+    rewound = {"old": {"by": "new", "at": 2_000_000_000_000}}
+    assert app.rewound_away(rewound, "old", 1_900_000_000_000, live=False)
+    assert not app.rewound_away(rewound, "old", 2_100_000_000_000, live=False)
+    assert not app.rewound_away(rewound, "old", 1_900_000_000_000, live=True)
+    assert not app.rewound_away(rewound, "other", 0, live=False)
+
+
+class FakeInfo:
+    def __init__(self, cwd: str) -> None:
+        self.cwd = cwd
+        self.custom_title = None
+        self.summary = "the title"
+        self.first_prompt = "first"
+
+
+def rewind_bridge(tmp_path, monkeypatch, live=None, status=204):
+    monkeypatch.setattr(app, "TRANSCRIPTS", tmp_path)
+    monkeypatch.setattr(app, "CHOICES_FILE", tmp_path / "choices.json")
+    monkeypatch.setattr(app, "REWOUND_FILE", tmp_path / "rewound.json")
+    folder = tmp_path / "-work"
+    folder.mkdir()
+    (folder / "old.jsonl").write_text("\n".join([
+        record("a1", None, "user", "first", "typed"),
+        record("a2", "a1", "assistant", [{"type": "text", "text": "ok"}]),
+        record("a3", "a2", "user", "second", "typed"),
+    ]) + "\n")
+    bridge = app.Bridge()
+    calls = {"submitted": [], "forked": [], "deleted": [], "ended": []}
+    monkeypatch.setattr(bridge, "live_sessions", lambda: {"old": live} if live else {})
+
+    async def settings_of(sid):
+        return {"providerID": "claude", "modelID": "claude-opus-5-5", "mode": "plan", "effort": "high"}
+
+    async def submit(_, sid, body, directory):
+        calls["submitted"].append((sid, app.prompt_text(body), directory))
+        return app.web.Response(status=status)
+
+    def fork_session(sid, directory, point, title):
+        calls["forked"].append((sid, point, title))
+        return app.SimpleNamespace(session_id="fork")
+
+    monkeypatch.setattr(bridge, "settings_of", settings_of)
+    monkeypatch.setattr(app, "submit", submit)
+    monkeypatch.setattr(app, "fork_session", fork_session)
+    monkeypatch.setattr(app, "get_session_info", lambda sid, directory: FakeInfo("/work"))
+    monkeypatch.setattr(app, "session_entries", lambda sid, directory, limit: [{"info": {"id": "k1", "role": "user"}}, {"info": {"id": "k2", "role": "assistant"}}])
+    monkeypatch.setattr(app, "delete_session", lambda sid, directory: calls["deleted"].append(sid))
+    monkeypatch.setattr(app, "end_process", lambda pid, started: calls["ended"].append(pid))
+    return bridge, calls
+
+
+def call_rewind(bridge, sid, body):
+    async def read():
+        return body
+
+    request = app.SimpleNamespace(match_info={"sid": sid}, query={}, app={app.BRIDGE: bridge}, json=read)
+    return app.asyncio.run(app.rewind(cast(app.web.Request, request)))
+
+
+def sent_json(answer) -> dict:
+    return json.loads(answer.text or "")
+
+
+def test_a_rewind_branches_before_the_prompt_and_sends_there(tmp_path, monkeypatch):
+    bridge, calls = rewind_bridge(tmp_path, monkeypatch, live={"status": "idle", "pid": 4242, "cwd": "/work"})
+    events = []
+    monkeypatch.setattr(bridge.bus, "emit", lambda kind, data: events.append((kind, data)))
+    answer = call_rewind(bridge, "old", {"messageID": "a3", "parts": [{"type": "text", "text": "second, better"}]})
+    assert answer.status == 200
+    sent = sent_json(answer)
+    assert sent["session"]["id"] == "fork" and sent["session"]["title"] == "the title"
+    assert sent["kept"] == ["k1"]
+    assert calls["forked"] == [("old", "a2", "the title")]
+    assert calls["submitted"] == [("fork", "second, better", "/work")]
+    assert calls["ended"] == [4242]
+    assert bridge.choice("fork") == {"mode": "plan", "effort": "high", "provider": "claude", "model": "opus"}
+    assert bridge.rewound["old"]["by"] == "fork"
+    assert ("session.replaced", {"sessionID": "old", "info": sent["session"]}) in events
+
+
+def test_rewinding_the_first_prompt_starts_afresh(tmp_path, monkeypatch):
+    bridge, calls = rewind_bridge(tmp_path, monkeypatch)
+    answer = call_rewind(bridge, "old", {"messageID": "a1", "parts": [{"type": "text", "text": "start over"}]})
+    sent = sent_json(answer)
+    assert calls["forked"] == [] and sent["kept"] == []
+    assert bridge.fresh[sent["session"]["id"]] == {"directory": "/work", "provider": "claude", "model": "opus"}
+    assert calls["submitted"][0][1] == "start over"
+
+
+def test_a_rewind_that_cannot_send_leaves_no_branch(tmp_path, monkeypatch):
+    bridge, calls = rewind_bridge(tmp_path, monkeypatch, status=409)
+    answer = call_rewind(bridge, "old", {"messageID": "a3", "parts": [{"type": "text", "text": "again"}]})
+    assert answer.status == 409
+    assert calls["deleted"] == ["fork"]
+    assert "old" not in bridge.rewound
+
+
+@pytest.mark.parametrize(
+    ("body", "live", "status"),
+    [
+        ({"messageID": "a3"}, None, 400),
+        ({"messageID": "a3", "parts": [{"type": "text", "text": "x"}]}, {"status": "busy", "pid": 1}, 409),
+        ({"messageID": "nope", "parts": [{"type": "text", "text": "x"}]}, None, 409),
+    ],
+)
+def test_a_rewind_refuses_what_it_cannot_branch(tmp_path, monkeypatch, body, live, status):
+    bridge, calls = rewind_bridge(tmp_path, monkeypatch, live=live)
+    assert call_rewind(bridge, "old", body).status == status
+    assert calls["forked"] == [] and calls["submitted"] == []
