@@ -120,6 +120,7 @@ class Store(private val app: Application) {
     val load = LoadStore(this)
     val gpu = GpuStore(this)
     val power = PowerStore(this)
+    val bluetooth = BluetoothStore(this)
     val find = FindStore(this)
     val code = CodeStore(this)
     val photos = PhoneMediaStore(app, PhoneMediaApi { "http://$desktopIp:${port({ it.bridge }, BuildConfig.BRIDGE_PORT)}" })
@@ -295,6 +296,7 @@ class Store(private val app: Application) {
         scope.launch { loopWhileForeground(10_000) { gpu.refresh() } }
         scope.launch { loopWhileForeground(60_000) { audit.refresh() } }
         scope.launch { loopWhileForeground(30_000) { power.refresh() } }
+        scope.launch { loopWhileForeground(10_000) { bluetooth.refresh() } }
         scope.launch { loopWhileForeground(5_000) { code.refresh() } }
         scope.launch { loopWhileForeground(10_000) { if (photos.refreshAllowed()) PhoneMediaJob.schedule(app).also { photos.sync() } } }
         scope.launch { loopWhileForeground(15 * 60_000) { syncMusic() } }

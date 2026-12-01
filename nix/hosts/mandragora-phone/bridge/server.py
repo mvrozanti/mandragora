@@ -32,6 +32,8 @@ MPD_PORT = int(os.environ.get("PHONE_BRIDGE_MPD_PORT", "6600"))
 WPCTL = os.environ.get("PHONE_BRIDGE_WPCTL", "wpctl")
 PLAYERCTL = os.environ.get("PHONE_BRIDGE_PLAYERCTL", "playerctl")
 SYSTEMCTL = os.environ.get("PHONE_BRIDGE_SYSTEMCTL", "systemctl")
+BUSCTL = os.environ.get("PHONE_BRIDGE_BUSCTL", "busctl")
+BLUETOOTH_ADAPTER = "/org/bluez/hci0"
 SWITCH_LOCK = os.environ.get("PHONE_BRIDGE_SWITCH_LOCK") or str(Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "mandragora-switch.lock")
 UPTIME_FILE = os.environ.get("PHONE_BRIDGE_UPTIME", "/proc/uptime")
 POWER_ACTIONS = ("reboot", "poweroff")
@@ -1601,6 +1603,30 @@ def power(body: dict) -> dict:
     return {"action": action}
 
 
+def bluetooth_state() -> dict:
+    try:
+        done = subprocess.run(
+            [BUSCTL, "get-property", "org.bluez", BLUETOOTH_ADAPTER, "org.bluez.Adapter1", "Powered"],
+            capture_output=True, text=True, timeout=5,
+        )
+    except subprocess.SubprocessError:
+        return {"on": None}
+    return {"on": done.stdout.strip() == "b true"} if done.returncode == 0 else {"on": None}
+
+
+def bluetooth_set(body: dict) -> dict:
+    on = body.get("on")
+    if not isinstance(on, bool):
+        raise ValueError("on must be true or false")
+    done = subprocess.run(
+        [BUSCTL, "set-property", "org.bluez", BLUETOOTH_ADAPTER, "org.bluez.Adapter1", "Powered", "b", "true" if on else "false"],
+        capture_output=True, text=True, timeout=15,
+    )
+    if done.returncode != 0:
+        raise OSError((done.stderr or done.stdout).strip() or "busctl set-property failed")
+    return {"on": on}
+
+
 def media_id(value) -> str:
     text = str(value if value is not None else "")
     if not PHONE_MEDIA_ID.match(text):
@@ -2007,6 +2033,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(app_state())
             elif url.path == "/api/power":
                 self.send_json(power_state())
+            elif url.path == "/api/bluetooth":
+                self.send_json(bluetooth_state())
             elif url.path == "/api/load":
                 self.send_json(load_state())
             elif url.path == "/api/gpu":
@@ -2152,6 +2180,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(forward_set(body))
             elif url.path == "/api/power":
                 self.send_json(power(body))
+            elif url.path == "/api/bluetooth":
+                self.send_json(bluetooth_set(body))
             elif url.path == "/api/media":
                 self.send_json(media_action(body))
             else:

@@ -132,6 +132,7 @@ back collapses it):
 | panic card: "kill the biggest", second tap | kills the heaviest killable unit's whole cgroup on the desktop (never the desktop session); the card says what died | home |
 | power card: "reboot" or "power off", first tap | arms it for 4 s; the button reads "tap again to reboot" or "tap again to power off" | home |
 | power card: the armed button, second tap | reboots or powers off the desktop; the subtitle, otherwise its uptime, reads "rebooting" or "powering off" until it answers again with a fresh uptime. Both buttons are off while a switch runs ("a switch is running") or the desktop is unreachable, and nothing on the phone powers it back on | home |
+| bluetooth card: the toggle | turns the desktop's bluetooth off or on in one tap (no arming — the toggle is reversible); the subtitle reads "on", "off", "unavailable" (no adapter) or "desktop unreachable" | home |
 | inbox card: name or a line | opens the inbox screen; the subtitle is "n new", "listening" or "not listening" | inbox |
 | voice card: name | opens the voice screen | voice |
 | ask card: name or the last reply | opens the ask screen; the subtitle is the model, or what it is doing | ask |

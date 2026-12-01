@@ -66,6 +66,7 @@ private val CARD_VIEWS: Map<String, @Composable (Store, (String) -> Unit) -> Uni
     "panic" to { store, onOpen -> PanicCard(store, onOpen) },
     "gpu" to { store, onOpen -> GpuCard(store, onOpen) },
     "power" to { store, _ -> PowerCard(store) },
+    "bluetooth" to { store, _ -> BluetoothCard(store) },
     "inbox" to { store, onOpen -> InboxCard(store, onOpen) },
     "voice" to { store, onOpen -> VoiceCard(store, onOpen) },
     "watch" to { store, onOpen -> WatchCard(store, onOpen) },

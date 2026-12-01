@@ -653,6 +653,24 @@ def systemctl(tmp_path, monkeypatch):
     return log
 
 
+@pytest.fixture
+def busctl(tmp_path, monkeypatch):
+    log = tmp_path / "busctl-calls"
+    state = tmp_path / "powered"
+    state.write_text("b true\n")
+    script = tmp_path / "busctl"
+    script.write_text(
+        f'#!/bin/sh\n'
+        f'echo "$@" >> {log}\n'
+        f'if [ "$1" = get-property ]; then cat {state}; exit 0; fi\n'
+        f'if [ "$1" = set-property ]; then echo "b $7" > {state}; exit 0; fi\n'
+        f'exit 1\n'
+    )
+    script.chmod(0o755)
+    monkeypatch.setattr(server, "BUSCTL", str(script))
+    return log, state
+
+
 def test_power_reboots_through_systemctl_and_reports_failures(bridge, systemctl):
     status, body = fetch(f"{bridge}/api/power")
     assert (status, body) == (200, {"uptime": 93784.52, "switching": False})
@@ -684,6 +702,20 @@ def test_only_the_phone_powers_the_desktop(bridge, systemctl, monkeypatch):
     status, _ = fetch(f"{bridge}/api/power")
     assert status == 200
     assert not systemctl.exists()
+
+
+def test_bluetooth_reports_and_toggles_the_adapter(bridge, busctl):
+    log, state = busctl
+    status, body = fetch(f"{bridge}/api/bluetooth")
+    assert (status, body) == (200, {"on": True})
+    status, body = post_json(f"{bridge}/api/bluetooth", {"on": False})
+    assert (status, body) == (200, {"on": False})
+    assert state.read_text().strip() == "b false"
+    status, body = fetch(f"{bridge}/api/bluetooth")
+    assert (status, body) == (200, {"on": False})
+    status, body = post_json(f"{bridge}/api/bluetooth", {"on": 1})
+    assert status == 400
+    assert "set-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Powered b false" in log.read_text().splitlines()
 
 
 SMI_XML = """<?xml version="1.0" ?>

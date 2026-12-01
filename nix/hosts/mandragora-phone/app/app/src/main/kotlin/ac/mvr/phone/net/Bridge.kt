@@ -213,6 +213,10 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
 
     suspend fun power(action: String): PowerResult = json.decodeFromString(Http.post("${baseUrl()}/api/power", buildJsonObject { put("action", action) }))
 
+    suspend fun bluetoothState(): BluetoothState = json.decodeFromString(Http.get("${baseUrl()}/api/bluetooth"))
+
+    suspend fun bluetooth(on: Boolean): BluetoothState = json.decodeFromString(Http.post("${baseUrl()}/api/bluetooth", buildJsonObject { put("on", on) }))
+
     suspend fun kill(id: String): KillResult = json.decodeFromString(Http.post("${baseUrl()}/api/kill", buildJsonObject { put("id", id) }))
 
     suspend fun gpu(): GpuState = json.decodeFromString(Http.get("${baseUrl()}/api/gpu"))
@@ -315,6 +319,9 @@ data class Transcript(val text: String = "", val language: String? = null, val d
 
 @Serializable
 data class PowerState(val uptime: Double? = null, val switching: Boolean = false)
+
+@Serializable
+data class BluetoothState(val on: Boolean? = null)
 
 @Serializable
 data class PowerResult(val action: String? = null, val error: String? = null)
