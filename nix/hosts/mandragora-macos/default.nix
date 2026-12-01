@@ -29,11 +29,11 @@ let
     25
   ];
   ctrl = 262144;
-  switchToDesktop = lib.listToAttrs (
+  noDesktopShortcuts = lib.listToAttrs (
     lib.imap1 (n: keyCode: {
       name = toString (117 + n);
       value = {
-        enabled = true;
+        enabled = false;
         value = {
           parameters = [
             65535
@@ -96,9 +96,11 @@ in
     dock = {
       autohide = false;
       mru-spaces = false;
+      expose-group-apps = true;
     };
+    spaces.spans-displays = true;
     trackpad.Clicking = true;
-    CustomUserPreferences."com.apple.symbolichotkeys".AppleSymbolicHotKeys = switchToDesktop;
+    CustomUserPreferences."com.apple.symbolichotkeys".AppleSymbolicHotKeys = noDesktopShortcuts;
   };
 
   system.keyboard = {
@@ -119,6 +121,20 @@ in
     pkgs.nerd-fonts.iosevka
     pkgs.nerd-fonts.terminess-ttf
   ];
+
+  services.aerospace = {
+    enable = true;
+    settings = {
+      on-window-detected = [
+        {
+          check-further-callbacks = true;
+          run = "layout floating";
+        }
+      ];
+      after-startup-command = [ "exec-and-forget sleep 1; /usr/bin/open -g hammerspoon://sort-desktops" ];
+      mode.main.binding = { };
+    };
+  };
 
   homebrew = {
     enable = true;
