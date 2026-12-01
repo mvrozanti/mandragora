@@ -8,13 +8,15 @@ import tempfile
 import time
 from urllib.parse import unquote, urlparse
 
-AEROSPACE = "/run/current-system/sw/bin/aerospace"
+AEROSPACE = os.environ.get("MANDRAORA_AEROSPACE", "/run/current-system/sw/bin/aerospace")
+OPEN = os.environ.get("MANDRAORA_OPEN", "/usr/bin/open")
 HOME = os.path.expanduser("~")
 DOCK = os.path.join(HOME, "Library/Preferences/com.apple.dock.plist")
 LOG = os.path.join(HOME, "Library/Logs/mandragora-macos-desktop.log")
 LOCK = os.path.join(tempfile.gettempdir(), "mandragora-macos-desktop.lock")
 CALLBACK_ENV = ("AEROSPACE_WINDOW_ID", "AEROSPACE_WORKSPACE")
 FIELDS = ("window-id", "workspace", "app-bundle-id", "app-bundle-path")
+FINDER = "com.apple.finder"
 
 
 def log(message):
@@ -56,9 +58,16 @@ def dock_apps():
     apps = []
     for item in data.get("persistent-apps", []):
         tile = item.get("tile-data", {})
+        bundle = tile.get("bundle-identifier", "")
+        if bundle == FINDER:
+            continue
         url = tile.get("file-data", {}).get("_CFURLString")
-        if url:
-            apps.append((tile.get("bundle-identifier", ""), unquote(urlparse(url).path).rstrip("/")))
+        if not url:
+            continue
+        path = unquote(urlparse(url).path).rstrip("/")
+        if path.endswith("/Finder.app"):
+            continue
+        apps.append((bundle, path))
     return apps
 
 
@@ -73,13 +82,13 @@ def truthy(value):
     return value in (True, 1, "1", "YES", "true")
 
 
-def is_regular(path):
+def is_background(path):
     try:
         with open(os.path.join(path, "Contents/Info.plist"), "rb") as handle:
             info = plistlib.load(handle)
     except (OSError, ValueError, plistlib.InvalidFileException):
         return False
-    return not truthy(info.get("LSUIElement")) and not truthy(info.get("LSBackgroundOnly"))
+    return truthy(info.get("LSUIElement")) or truthy(info.get("LSBackgroundOnly"))
 
 
 def first_free(after, others):
@@ -94,7 +103,7 @@ def target(me, others, apps):
     index = dock_index(me, apps)
     if index:
         return str(index)
-    if not is_regular(me["app-bundle-path"]):
+    if is_background(me["app-bundle-path"]):
         return None
     for other in others:
         home = other["workspace"]
@@ -103,10 +112,18 @@ def target(me, others, apps):
     return first_free(len(apps), others)
 
 
+def monitor_under_cursor():
+    for flag in ("--mouse", "--focused"):
+        out = aero("list-monitors", flag, "--format", "%{monitor-id}").stdout.strip()
+        if out.isdigit():
+            return out
+    return ""
+
+
 def show(workspace):
-    mouse = aero("list-monitors", "--mouse", "--format", "%{monitor-id}").stdout.strip()
-    if mouse:
-        aero("focus-monitor", mouse)
+    monitor = monitor_under_cursor()
+    if monitor:
+        aero("focus-monitor", monitor)
     if aero("summon-workspace", workspace).returncode != 0:
         aero("workspace", workspace)
 
@@ -141,30 +158,95 @@ def place(startup):
 
 def go(workspace):
     apps, everything = dock_apps(), windows()
-    show(workspace)
-    if any(window["workspace"] == workspace for window in everything):
-        return
     n = int(workspace)
+    bundle = path = None
     if n <= len(apps):
-        log(f"desktop {workspace} is empty, opening {apps[n - 1][1]}")
-        subprocess.run(["/usr/bin/open", apps[n - 1][1]])
+        bundle, path = apps[n - 1]
+    app_windows = [
+        window for window in everything
+        if bundle and (window["app-bundle-id"] == bundle or window["app-bundle-path"] == path)
+    ]
+    if app_windows:
+        window = app_windows[0]
+        show(window["workspace"])
+        aero("focus", "--window-id", window["window-id"])
+        return
+    show(workspace)
+    if path:
+        log(f"desktop {workspace} is empty, opening {path}")
+        subprocess.run([OPEN, path])
+
+
+def sort_pass():
+    apps = dock_apps()
+    while True:
+        everything = windows()
+        moved = False
+        for window in everything:
+            others = [other for other in everything if other is not window]
+            workspace = target(window, others, apps)
+            if workspace is None or workspace == window["workspace"]:
+                continue
+            aero("move-node-to-workspace", "--window-id", window["window-id"], workspace)
+            log(f"sort {window['window-id']} {window['app-bundle-id']} -> {workspace}")
+            moved = True
+            break
+        if not moved:
+            break
+
+
+def sort_all(retry):
+    delays = (0, 5, 12, 25) if retry else (0,)
+    for delay in delays:
+        if delay:
+            time.sleep(delay)
+        run_locked(sort_pass)
+
+
+def diagnose():
+    apps = dock_apps()
+    lines = [f"dock apps ({len(apps)}):"]
+    for n, (bundle, path) in enumerate(apps, 1):
+        lines.append(f"  {n} {bundle} {path}")
+    for flag in ("--mouse", "--focused"):
+        out = aero("list-monitors", flag, "--format", "%{monitor-id} %{monitor-name}").stdout.strip()
+        lines.append(f"monitor {flag}: {out}")
+    everything = windows()
+    lines.append(f"windows ({len(everything)}):")
+    for window in everything:
+        others = [other for other in everything if other is not window]
+        lines.append(f"  {window['window-id']} {window['app-bundle-id']} {window['app-bundle-path']} on {window['workspace']} -> {target(window, others, apps)}")
+    text = "\n".join(lines)
+    log(text)
+    print(text)
+
+
+def run_locked(fn):
+    with open(LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        fn()
+
+
+def dispatch(args):
+    if args[:1] == ["place"]:
+        run_locked(lambda: place("--startup" in args))
+    elif args[:1] == ["sort-all"]:
+        sort_all("--retry" in args)
+    elif args[:1] == ["diagnose"]:
+        diagnose()
+    elif len(args) == 2 and args[0] == "go" and args[1].isdigit():
+        run_locked(lambda: go(args[1]))
+    else:
+        log(f"unknown arguments: {args}")
 
 
 def main():
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
-    args = sys.argv[1:]
-    with open(LOCK, "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            if args[:1] == ["place"]:
-                place("--startup" in args)
-            elif len(args) == 2 and args[0] == "go" and args[1].isdigit():
-                go(args[1])
-            else:
-                log(f"unknown arguments: {args}")
-        except Exception as error:
-            log(f"error: {error!r}")
-            raise
+    try:
+        dispatch(sys.argv[1:])
+    except Exception as error:
+        log(f"error: {error!r}")
+        raise
 
 
 main()

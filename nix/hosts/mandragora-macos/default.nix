@@ -137,6 +137,9 @@ in
   services.aerospace = {
     enable = true;
     settings = {
+      after-startup-command = [
+        "exec-and-forget ${desktop} sort-all --retry"
+      ];
       on-focused-monitor-changed = [ ];
       on-window-detected = [
         {
