@@ -125,6 +125,10 @@
     source = ../../snippets/waybar-network.sh;
     executable = true;
   };
+  home.file.".config/waybar/scripts/bluetooth.sh" = {
+    source = ../../snippets/waybar-bluetooth.sh;
+    executable = true;
+  };
   home.file.".local/share/applications/chess-com.desktop".source =
     pkgs.replaceVars ../../../.local/share/applications/chess-com.desktop
       {

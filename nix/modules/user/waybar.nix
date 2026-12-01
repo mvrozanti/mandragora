@@ -60,6 +60,7 @@ in
           orientation = "horizontal";
           drawer = drawer 0;
           modules = [
+            "custom/bluetooth"
             "custom/dev-phone"
             "custom/dev-kindle"
             "custom/dev-headset"
@@ -255,6 +256,15 @@ in
           interval = 30;
           tooltip = true;
           on-click = "shell-popup devices";
+        };
+
+        "custom/bluetooth" = {
+          exec = "~/.config/waybar/scripts/bluetooth.sh status";
+          return-type = "json";
+          interval = 5;
+          signal = 18;
+          tooltip = true;
+          on-click = "~/.config/waybar/scripts/bluetooth.sh toggle";
         };
 
         disk = {

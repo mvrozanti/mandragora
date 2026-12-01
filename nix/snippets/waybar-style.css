@@ -137,6 +137,14 @@ tooltip {
     animation: pulse 1.5s ease-in-out infinite;
 }
 
+#custom-bluetooth {
+    padding: 0 8px;
+}
+
+#custom-bluetooth.off {
+    color: @color8;
+}
+
 #cpu {
     padding: 0 8px;
     border-bottom: 2px solid @color2;
