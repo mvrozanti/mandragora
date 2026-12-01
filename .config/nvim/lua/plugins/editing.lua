@@ -170,6 +170,7 @@ return {
     config = function()
       local alpha = require('alpha')
       local startify = require('alpha.themes.startify')
+      math.randomseed(vim.uv.hrtime())
       local cow = require('alpha-cowsays-nvim')
 
       startify.section.header.val = cow.cowsays()
