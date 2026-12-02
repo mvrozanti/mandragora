@@ -52,7 +52,10 @@ in
 
   programs.firefox = {
     enable = true;
+    package = null;
+    darwinDefaultsId = "org.mozilla.firefox";
     nativeMessagingHosts = [ pkgs.tridactyl-native ];
+    globalExtensions = [ pkgs.tridactyl ];
   };
 
   programs.kitty = {

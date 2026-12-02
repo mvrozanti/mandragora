@@ -34,6 +34,7 @@ _: {
       });
       materia-theme-transparent = prev.callPackage ./materia-theme-transparent/default.nix { };
       rtk = prev.callPackage ./rtk/default.nix { };
+      tridactyl = prev.callPackage ./tridactyl/default.nix { };
       waybar = prev.waybar.overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [ ./waybar/drawer-toggle.patch ];
       });
