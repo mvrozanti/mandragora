@@ -164,9 +164,16 @@ in
     onActivation.cleanup = "none";
     casks = [
       "cursor"
+      "docker"
       "firefox"
       "hammerspoon"
       "obsidian"
+    ];
+    brews = [
+      "azure-cli"
+      "fnm"
+      "jabba"
+      "maven"
     ];
   };
 

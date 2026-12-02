@@ -42,6 +42,11 @@ in
     flock
     iproute2mac
     pngpaste
+    jdk
+    nodejs
+    python3
+    socat
+    uv
   ];
 
   home.file.".hammerspoon/init.lua".source = ../../../.config/hammerspoon/init.lua;
@@ -57,6 +62,8 @@ in
     nativeMessagingHosts = [ pkgs.tridactyl-native ];
     globalExtensions = [ pkgs.tridactyl ];
   };
+
+  programs.zsh.initExtra = builtins.readFile ../../../.config/zsh/zshrc-macos.zsh;
 
   programs.kitty = {
     font.size = lib.mkForce 13.5;
