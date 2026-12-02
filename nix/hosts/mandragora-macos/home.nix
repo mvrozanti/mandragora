@@ -45,6 +45,15 @@ in
   ];
 
   home.file.".hammerspoon/init.lua".source = ../../../.config/hammerspoon/init.lua;
+  home.file.".config/tridactyl" = {
+    source = ../../../.config/tridactyl;
+    recursive = true;
+  };
+
+  programs.firefox = {
+    enable = true;
+    nativeMessagingHosts = [ pkgs.tridactyl-native ];
+  };
 
   programs.kitty = {
     font.size = lib.mkForce 13.5;
