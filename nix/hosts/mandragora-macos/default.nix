@@ -1,4 +1,5 @@
 {
+  lib,
   pkgs,
   inputs,
   ...
@@ -14,8 +15,48 @@ let
       inherit name runtimeInputs;
       text = builtins.readFile file;
     };
+  desktop = lib.getExe (
+    pkgs.writers.writePython3Bin "mandragora-macos-desktop" {
+      flakeIgnore = [ "E501" ];
+    } (builtins.readFile ../../../.local/bin/mandragora-macos-desktop.py)
+  );
+  digits = map toString (lib.range 1 9);
+  desktopKeys = lib.listToAttrs (
+    lib.concatMap (n: [
+      (lib.nameValuePair "cmd-${n}" "exec-and-forget ${desktop} go ${n}")
+      (lib.nameValuePair "cmd-alt-${n}" "move-node-to-workspace --focus-follows-window ${n}")
+    ]) digits
+  );
   capsLock = 30064771129;
   escape = 30064771113;
+  digitKeyCodes = [
+    18
+    19
+    20
+    21
+    23
+    22
+    26
+    28
+    25
+  ];
+  ctrl = 262144;
+  noDesktopShortcuts = lib.listToAttrs (
+    lib.imap1 (n: keyCode: {
+      name = toString (117 + n);
+      value = {
+        enabled = false;
+        value = {
+          parameters = [
+            65535
+            keyCode
+            ctrl
+          ];
+          type = "standard";
+        };
+      };
+    }) digitKeyCodes
+  );
 in
 {
   imports = [ ../../pkgs/overlays.nix ];
@@ -69,7 +110,9 @@ in
       mru-spaces = false;
       expose-group-apps = true;
     };
+    spaces.spans-displays = true;
     trackpad.Clicking = true;
+    CustomUserPreferences."com.apple.symbolichotkeys".AppleSymbolicHotKeys = noDesktopShortcuts;
   };
 
   system.keyboard = {
@@ -90,6 +133,31 @@ in
     pkgs.nerd-fonts.iosevka
     pkgs.nerd-fonts.terminess-ttf
   ];
+
+  services.aerospace = {
+    enable = true;
+    settings = {
+      after-startup-command = [
+        "exec-and-forget ${desktop} sort-all --retry"
+      ];
+      on-focused-monitor-changed = [ ];
+      on-window-detected = [
+        {
+          check-further-callbacks = true;
+          run = "layout floating";
+        }
+        {
+          "if".during-aerospace-startup = true;
+          run = "exec-and-forget ${desktop} place --startup";
+        }
+        {
+          "if".during-aerospace-startup = false;
+          run = "exec-and-forget ${desktop} place";
+        }
+      ];
+      mode.main.binding = desktopKeys;
+    };
+  };
 
   homebrew = {
     enable = true;
