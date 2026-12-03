@@ -44,7 +44,6 @@ in
     pngpaste
     jdk
     nodejs
-    python3
     socat
     uv
   ];
