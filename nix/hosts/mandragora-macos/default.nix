@@ -170,7 +170,6 @@ in
       "obsidian"
     ];
     brews = [
-      "azure-cli"
       "fnm"
       "jabba"
       "maven"
