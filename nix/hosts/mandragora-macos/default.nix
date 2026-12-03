@@ -183,6 +183,7 @@ in
     (script "wl-paste" ../../../.local/bin/macos-wl-paste.sh [ pkgs.pngpaste ])
     (script "xdg-open" ../../../.local/bin/macos-xdg-open.sh [ ])
     (script "notify-send" ../../../.local/bin/macos-notify-send.sh [ ])
+    pkgs.azure-cli
   ];
 
   home-manager = {
