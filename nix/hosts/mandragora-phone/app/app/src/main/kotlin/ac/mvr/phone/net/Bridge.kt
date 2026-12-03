@@ -227,12 +227,19 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
             put("name", resident.name)
         }))
 
-    suspend fun phoneNote(pkg: String, app: String, title: String, text: String) {
+    suspend fun phoneNote(key: String, pkg: String, app: String, title: String, text: String) {
         Http.post("${baseUrl()}/api/phone/notify", buildJsonObject {
+            put("key", key)
             put("package", pkg)
             put("app", app)
             put("title", title)
             put("text", text)
+        })
+    }
+
+    suspend fun phoneNoteGone(key: String) {
+        Http.post("${baseUrl()}/api/phone/notify/dismiss", buildJsonObject {
+            put("key", key)
         })
     }
 

@@ -915,7 +915,7 @@ def test_a_phone_notification_shows_on_the_desktop(desktop):
     launch, shown = desktop
     launch(10, "firefox", "-P", "default")
     assert server.phone_notify({"package": "org.telegram.messenger", "app": "Telegram", "title": "ana", "text": "-oi"}) == {"shown": True}
-    assert shown() == ["--app-name|Telegram|--icon|phone|--|ana|-oi|"]
+    assert shown() == ["--print-id|--app-name|Telegram|--icon|phone|--|ana|-oi|"]
 
 
 def test_whatsapp_stays_on_the_phone_while_it_is_open_on_the_desktop(desktop):
@@ -958,6 +958,42 @@ def test_phone_notifications_are_on_until_switched_off(bridge, desktop, forward,
     server.FORWARD_FILE.write_text(json.dumps({"on": True}))
     assert server.phone_notify(note) == {"shown": True}
     assert len(shown()) == 1
+
+
+def test_a_reposted_phone_notification_replaces_the_desktop_copy(monkeypatch):
+    server.PHONE_NOTIF_IDS.clear()
+    closed = []
+    ids = iter(["7", "8"])
+
+    def fake_run(args: list[str]) -> str:
+        if args and args[0] == "dbus-send":
+            closed.append(args[-1])
+            return ""
+        return next(ids)
+
+    monkeypatch.setattr(server, "run", fake_run)
+    note = {"package": "org.example", "app": "Example", "title": "Battery power 15%", "text": "low", "key": "k-batt"}
+    assert server.phone_notify(note) == {"shown": True}
+    assert server.PHONE_NOTIF_IDS["k-batt"] == 7
+    assert server.phone_notify(note) == {"shown": True}
+    assert server.PHONE_NOTIF_IDS["k-batt"] == 8
+    assert closed == ["uint32:7"]
+    assert server.phone_notify_dismiss({"key": "k-batt"}) == {"dismissed": True}
+    assert closed == ["uint32:7", "uint32:8"]
+    assert "k-batt" not in server.PHONE_NOTIF_IDS
+
+
+def test_a_dismiss_needs_a_key(desktop):
+    with pytest.raises(ValueError):
+        server.phone_notify_dismiss({"package": "org.example"})
+    assert server.phone_notify_dismiss({"key": "never-seen"}) == {"dismissed": False, "reason": "unknown key"}
+
+
+def test_only_the_phone_dismisses_its_notifications(bridge, desktop, monkeypatch):
+    monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "100.64.0.9")
+    status, body = fetch(f"{bridge}/api/phone/notify/dismiss", json.dumps({"key": "k"}).encode(), {"Content-Type": "application/json"})
+    assert status == 403
+    assert body["error"] == "only the phone dismisses its forwarded notifications"
 
 
 def test_only_the_phone_switches_its_notifications_over_the_bridge(bridge, monkeypatch):

@@ -93,7 +93,7 @@ PHONE_MEDIA_JOBS = ("thumbs", "pull", "remove")
 PHONE_MEDIA_PEERS = os.environ.get("PHONE_BRIDGE_MEDIA_PEERS")
 PHONE_MEDIA_PHONE_PATHS = ("/api/phone/media/index", "/api/phone/media/jobs", "/api/phone/media/thumb", "/api/phone/media/file", "/api/phone/media/report")
 PHONE_AUDIT_FILE = STATE_DIR / "phone-audit.json"
-PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward"}
+PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward"}
 NOTIFY_SEND = os.environ.get("PHONE_BRIDGE_NOTIFY_SEND", "notify-send")
 FORWARD_FILE = Path(os.environ.get("PHONE_BRIDGE_FORWARD_FILE") or STATE_DIR / "forward.json")
 FORWARD_CHANGED = ["pkill", "-RTMIN+16", "-x", r"(\.waybar-wrapped|waybar)"]
@@ -221,6 +221,16 @@ def firefox_profile_running(profile: str) -> bool:
     return False
 
 
+PHONE_NOTIF_IDS: dict[str, int] = {}
+PHONE_NOTIF_IDS_KEEP = 500
+
+
+def close_notification(nid: int) -> None:
+    run(["dbus-send", "--session", "--dest=org.freedesktop.Notifications",
+         "--type=method_call", "/org/freedesktop/Notifications",
+         "org.freedesktop.Notifications.CloseNotification", f"uint32:{nid}"])
+
+
 def phone_notify(body: dict) -> dict:
     package = clipped(body, "package", 200)
     title = clipped(body, "title", 200)
@@ -228,13 +238,39 @@ def phone_notify(body: dict) -> dict:
     if not package or not (title or text):
         raise ValueError("a notification needs a package and a title or a text")
     app = clipped(body, "app", 80) or package
+    key = clipped(body, "key", 400)
     if not forward_on():
         return {"shown": False, "reason": "phone notifications are off"}
     twin = DESK_TWINS.get(package)
     if twin and firefox_profile_running(twin):
         return {"shown": False, "reason": f"{app} is open on the desktop"}
-    run([NOTIFY_SEND, "--app-name", app, "--icon", "phone", "--", title or app, text or ""])
+    out = run([NOTIFY_SEND, "--print-id", "--app-name", app, "--icon", "phone", "--", title or app, text or ""]).strip()
+    if key and out.isdigit():
+        nid = int(out)
+        prev = PHONE_NOTIF_IDS.get(key)
+        if prev is not None and prev != nid:
+            try:
+                close_notification(prev)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        PHONE_NOTIF_IDS[key] = nid
+        while len(PHONE_NOTIF_IDS) > PHONE_NOTIF_IDS_KEEP:
+            PHONE_NOTIF_IDS.pop(next(iter(PHONE_NOTIF_IDS)))
     return {"shown": True}
+
+
+def phone_notify_dismiss(body: dict) -> dict:
+    key = clipped(body, "key", 400)
+    if not key:
+        raise ValueError("a dismiss needs a key")
+    nid = PHONE_NOTIF_IDS.pop(key, None)
+    if nid is None:
+        return {"dismissed": False, "reason": "unknown key"}
+    try:
+        close_notification(nid)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return {"dismissed": True}
 
 
 def forward_on() -> bool:
@@ -2176,6 +2212,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(phone_audit_store(body))
             elif url.path == "/api/phone/notify":
                 self.send_json(phone_notify(body))
+            elif url.path == "/api/phone/notify/dismiss":
+                self.send_json(phone_notify_dismiss(body))
             elif url.path == "/api/phone/forward":
                 self.send_json(forward_set(body))
             elif url.path == "/api/power":

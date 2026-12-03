@@ -20,8 +20,13 @@ class NoteForwarder : NotificationListenerService() {
         val note = note(sbn, rankingMap) ?: return
         if (seen.fresh(note, alertsOnce = sbn.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)) {
             val store = applicationContext.store
-            store.scope.launch { runCatching { store.bridge.phoneNote(note.pkg, note.app, note.title, note.text) } }
+            store.scope.launch { runCatching { store.bridge.phoneNote(note.key, note.pkg, note.app, note.title, note.text) } }
         }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap?) {
+        val store = applicationContext.store
+        store.scope.launch { runCatching { store.bridge.phoneNoteGone(sbn.key) } }
     }
 
     private fun note(sbn: StatusBarNotification, rankingMap: RankingMap?): PhoneNote? {
