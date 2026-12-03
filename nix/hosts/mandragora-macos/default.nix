@@ -174,6 +174,7 @@ in
       "fnm"
       "jabba"
       "maven"
+      "podman"
     ];
   };
 
