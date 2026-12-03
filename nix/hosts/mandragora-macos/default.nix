@@ -203,10 +203,6 @@ in
         home.username = user;
         home.homeDirectory = "/Users/${user}";
         home.stateVersion = "26.11";
-        programs.zsh.shellAliases = {
-          nrs = lib.mkForce "mandragora-macos-switch";
-          nrc = lib.mkForce "mandragora-macos-switch";
-        };
       };
   };
 

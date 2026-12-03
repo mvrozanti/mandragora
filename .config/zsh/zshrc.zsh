@@ -274,3 +274,10 @@ if [[ -r "$HOME/.config/path-exclusions" ]]; then
     chpwd_functions+=(_path_excl_chpwd)
   fi
 fi
+
+_refresh_nix_env() {
+  [[ -r /etc/set-environment ]] && . /etc/set-environment
+  rehash
+}
+nrs() { mandragora-switch ! "$@"; local r=$?; _refresh_nix_env; return $r }
+nrc() { mandragora-switch "$@"; local r=$?; _refresh_nix_env; return $r }

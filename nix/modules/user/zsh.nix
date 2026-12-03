@@ -54,8 +54,6 @@ in
     shellAliases = zxAliases // {
       nrd = "mandragora-diff";
       nrdd = "mandragora-diff-last";
-      nrs = "mandragora-switch !";
-      nrc = "mandragora-switch";
       nrp = "mandragora-commit-push";
       cava = "cava -p ~/.cache/matugen/cava";
       wifi = "impala";
