@@ -7,6 +7,7 @@ _: {
       fh6-tuner = prev.callPackage ./fh6-tuner/default.nix { };
       cc-pocket-bridge = prev.callPackage ./cc-pocket-bridge/default.nix { };
       claude-code = prev.callPackage ./claude-code/default.nix { };
+      cursor = prev.callPackage ./cursor/default.nix { };
       electrum = prev.electrum.overrideAttrs (old: rec {
         version = "4.8.3";
         src = prev.fetchurl {

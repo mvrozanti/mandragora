@@ -72,6 +72,7 @@ in
 
   home.packages = with pkgs; [
     fh6-tuner
+    cursor
     xdg-desktop-portal-gtk
     bubblewrap
     ripgrep
