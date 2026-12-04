@@ -1,7 +1,7 @@
 _: {
-  services.scx = {
+  services.scx-loader = {
     enable = true;
-    scheduler = "scx_bpfland";
+    config.default_sched = "scx_bpfland";
   };
 
   systemd.tmpfiles.rules = [ "w /sys/block/nvme*n*/queue/scheduler - - - - kyber" ];

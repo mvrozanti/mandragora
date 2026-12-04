@@ -8,8 +8,6 @@
     builtins.replaceStrings [ "@coreutils@" "@gnused@" ] [ "${pkgs.coreutils}" "${pkgs.gnused}" ]
       (builtins.readFile ./systemd-boot-generation-labels.sh);
 
-  boot.initrd.systemd.enable = true;
-
   boot.kernelPackages = pkgs.linuxPackages_zen;
 
   boot.kernelParams = [
