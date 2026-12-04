@@ -1,5 +1,5 @@
 [ -s "$HOME/.jabba/jabba.sh" ] && source "$HOME/.jabba/jabba.sh"
-eval "$(fnm env --use-on-cd)"
+command -v fnm >/dev/null 2>&1 && eval "$(fnm env --use-on-cd)"
 
 _refresh_nix_env() {
   [[ -r /etc/zprofile ]] && . /etc/zprofile

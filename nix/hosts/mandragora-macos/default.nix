@@ -57,6 +57,11 @@ let
       };
     }) digitKeyCodes
   );
+  noPreviousInputSourceHotkey = {
+    "60" = {
+      enabled = false;
+    };
+  };
 in
 {
   imports = [ ../../pkgs/overlays.nix ];
@@ -112,7 +117,8 @@ in
     };
     spaces.spans-displays = true;
     trackpad.Clicking = true;
-    CustomUserPreferences."com.apple.symbolichotkeys".AppleSymbolicHotKeys = noDesktopShortcuts;
+    CustomUserPreferences."com.apple.symbolichotkeys".AppleSymbolicHotKeys =
+      noDesktopShortcuts // noPreviousInputSourceHotkey;
   };
 
   system.keyboard = {
