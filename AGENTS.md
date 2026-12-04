@@ -143,17 +143,12 @@ rationale, recipes, or the incident that produced the rule.
    zero manual setup, plugin-manager bootstraps, or first-run wizards.
 9. **No full-disk encryption** — main drive is intentionally
    unencrypted. Don't propose enabling FDE.
-10. **Worktree by default, in every git repo** — any edit to a file
-    tracked by *any* git repository on this machine happens in a
-    `git worktree`, never in the shared main checkout; no size
-    carve-out. Several agents run at once, and a shared checkout means
-    one agent's `git add`/`stash`/`checkout` reaches another's WIP.
-    Coordinate through `git worktree list`: check it before starting,
-    name the worktree after the task, never touch another agent's
-    worktree, land with `merge --ff-only` and remove your own when
-    done. Protocol: `~/.ai-shared/rules/worktrees.md`. In
-    `/etc/nixos/mandragora/` the mid-switch guard applies on top — a
-    clean `pgrep` is necessary but **not sufficient**:
+10. **Worktree by default, in every git repo** — edit files in a
+    `git worktree`, never the shared main checkout; no size carve-out.
+    Check `git worktree list`, name the worktree after the task, never
+    touch another agent's, land with `merge --ff-only`, remove yours
+    when done. Protocol: `~/.ai-shared/rules/worktrees.md`; in this repo
+    the mid-switch guard applies on top:
     [`docs/worktrees.md`](docs/worktrees.md).
 11. **Post-edit Hyprland syntax check** — `mandragora-audit` check
     `04-hyprland-config` runs `hyprctl configerrors` automatically
@@ -178,21 +173,13 @@ rationale, recipes, or the incident that produced the rule.
     holders must `torch.cuda.empty_cache()` before release. Detail:
     [`docs/gpu.md`](docs/gpu.md), `~/.ai-shared/rules/gpu-lock.md`.
 16. **If it is served, it is on the hub. No exceptions, never ask.**
-    Standing instruction: bringing up any `*.mvr.ac` host and adding
-    its hub tile are *one* task, and the tile is not done until it is
-    **deployed** to `hub.mvr.ac`. The user must never have to ask for
-    a tile. `mandragora-audit` check `05-hub-tile` enforces this
-    against **live truth**, not repo intent — it reads the caddy admin
-    API for every host actually being served, so hosts declared outside
-    `compose/` (forgejo, hand-added stacks) are caught too, and it
-    diffs the deployed `hub.mvr.ac` against the repo copy so a stale
-    hub is reported. The tile is deployed by landing it: `mandragora-switch`
-    deploys the hub with everything else it lands. When the VPS
-    is unreachable the check degrades to repo-only and says so loudly.
-    Intentional exemptions live in
-    `.local/share/mandragora-audit/allowlists/hub-tile.txt`; adding one
-    is a decision to state out loud, not a way to quiet the check.
-    Detail: `~/.ai-shared/rules/mvr-hub-tile.md`.
+    Bringing up a `*.mvr.ac` host and adding its hub tile are one task;
+    the tile is not done until deployed to `hub.mvr.ac`.
+    `mandragora-audit` check `05-hub-tile` enforces against live truth
+    (reads the caddy admin API, so hosts declared outside `compose/` are
+    caught too). Exemptions in the allowlist are a decision stated out
+    loud, not a way to quiet the check. Detail:
+    `~/.ai-shared/rules/mvr-hub-tile.md`.
 17. **No projects under `.local/share/`** — that directory is the XDG
     dotfiles mirror, not a project tree. Anything carrying project
     markers (`.git`, `pyproject.toml`, `Cargo.toml`, `package.json`,
@@ -215,70 +202,36 @@ rationale, recipes, or the incident that produced the rule.
     report the situation and stop — do not ask the user to choose
     each time; the isolation default is the answer.
 19. **Never local-build what upstream will cache** — after a flake
-    update, run `nix build --dry-run` on the toplevel before switching.
-    If the "will be built" list has a heavy package (libreoffice, wine,
-    chromium, kernel modules, CUDA, llvm, rust) compiling from source,
-    the day-old nixos-unstable channel has merely outrun Hydra's binary
-    cache — DO NOT switch. The local source build fills RAM+swap and
-    systemd-oomd SIGKILLs the Hyprland session (this took the desktop
-    down twice on 2026-06-21 over a yt-dlp bump). Park the commits on a
-    worktree branch and wait a day or two for the cache to fill; then
-    the switch is download-only. Only if it genuinely cannot wait, cage
-    the build in a `MemoryMax`/`MemorySwapMax` scope so it cannot reach
-    the oomd kill threshold. Applies to every agent running
-    `mandragora-switch` or `nixos-rebuild`. Every tmux pane and kitty
-    window is already a capped scope (10 G RAM + 6 G swap, from
-    `.config/systemd/user/interactive-scope.conf`): a runaway command
-    dies alone in its pane instead of eating 45 G of swap, as `rtk rg`
-    did on 2026-10-09. Anything expected to exceed that goes through
-    `cage` (heavy.slice, 16 G/20 G + 4 G swap).
-20. **A served UI follows the wallpaper** — `setbg` regenerates the
-    matugen palette, and every UI on the hub must pick it up on the
-    next page load. Never hard-code a hex value in a served
-    stylesheet. Ship the canonical
-    `compose/hub/static/theme.css` (the `--mv-*` tokens, which are
-    only the *fallback*) plus `theme.js` byte-identical, reference
-    `theme.js` from the page, and point its `data-endpoint` at a
-    same-origin path that proxies `/api/theme` on the desktop
-    (`host.docker.internal:6684`, bridged by `socat-tailnet@6684`).
-    Unauthenticated surfaces must proxy `?colors=1`, which drops the
-    wallpaper path — it contains the username. Enforced by
-    `mandragora-audit` check `15-design-system-live`; exemptions live
-    in `.local/share/mandragora-audit/allowlists/design-system-live.txt`.
-    Detail: [`docs/design-system.md`](docs/design-system.md).
-21. **Stage by path; never `git add -A`** — and treat a gitignored
-    directory as data git may delete. On 2026-09-27 this destroyed every
-    trained checkpoint in `~/Projects/slither-io-simulator`: a worktree
-    convenience symlink named `models` slipped past a `.gitignore` rule
-    written `models/` (**a trailing slash matches a DIRECTORY only**,
-    not a file or a symlink at that name), `git add -A` staged it
-    unread, and `git merge --ff-only` then removed the real directory to
-    put the symlink there — silently, because git treats IGNORED files
-    as expendable when a checkout needs the path. Untracked files it
-    refuses to clobber; ignored ones it does not. No force flag was
-    involved at any step. So: stage the paths you edited by name, write
-    ignore rules for valuable directories without the trailing slash,
-    and read what a merge prints — `create mode 120000 <dir>` is a
-    symlink replacing a directory and is the entire incident in one
-    line. Detail:
+    update, `nix build --dry-run` before switching; if a heavy package
+    (libreoffice, wine, chromium, kernel, CUDA, llvm, rust) would compile
+    from source, DO NOT switch — wait a day or two for Hydra's cache, then
+    it's download-only. Only if it can't wait, cage the build in a
+    `MemoryMax`/`MemorySwapMax` scope (`cage`, heavy.slice) so it can't
+    reach the oomd kill threshold. Every tmux pane/kitty window is already
+    a capped scope (10 G RAM + 6 G swap).
+20. **A served UI follows the wallpaper** — never hard-code a hex in a
+    served stylesheet; ship `compose/hub/static/theme.css` (fallback
+    `--mv-*` tokens) + `theme.js` byte-identical, reference `theme.js`,
+    point its `data-endpoint` at a same-origin path proxying `/api/theme`
+    (`host.docker.internal:6684`). Unauthenticated surfaces proxy
+    `?colors=1` (drops the wallpaper path — it holds the username).
+    Enforced by audit `15-design-system-live`. Detail:
+    [`docs/design-system.md`](docs/design-system.md).
+21. **Stage by path; never `git add -A`** — treat a gitignored
+    directory as data git may delete: a `.gitignore` rule with a trailing
+    slash matches a DIRECTORY only, so a symlink at that name slips past
+    it and the checkout replaces the real directory silently. Stage the
+    paths you edited by name; write ignore rules for valuable directories
+    without the trailing slash. Incident:
     `~/Documents/mandragora-desktop-obsidian-vault/incidents/2026-09-27-gitignore-with-a-slash-deleted-every-checkpoint.md`.
 22. **Every agent commit carries a vault verdict** — an agent's commit
     to this repo ends with `Vault: <note path>` (the note it wrote or
-    patched for this change, committed first) or `Vault: none (<why
-    there is nothing non-obvious to record>)`. The author writes the
-    note while it still holds the context; nobody distils diffs later.
-    Touch the vault only through `mandragora-vault` (`find` → `new` or
-    edit → `commit`, `rename`), never with raw edits plus `git commit`:
-    it refuses rewrites, deletions, renames that leave links behind,
-    unlinkable titles, broken links, damaged frontmatter, secrets and
-    device or network identifiers, and the vault's own hook refuses the
-    same. Give `find` the change in a sentence, not one keyword: it
-    ranks, so more words find the note more often (93% against 73%).
-    The commit-msg hook refuses an agent commit without a valid verdict,
-    an agent-run `mandragora-switch` refuses to build one, and after an
-    agent's switch a Haiku privacy pass gates what reaches
-    `demo.mvr.ac`. Human commits are exempt. Detail:
-    [`docs/vault.md`](docs/vault.md).
+    patched, committed first) or `Vault: none (<why>)`. Touch the vault
+    only through `mandragora-vault` (`find` → `new`/edit → `commit`),
+    never raw edits + `git commit`. The commit-msg hook refuses an agent
+    commit without a valid verdict; after an agent's switch a privacy
+    pass gates what reaches `demo.mvr.ac`. Human commits are exempt.
+    Detail: [`docs/vault.md`](docs/vault.md).
 23. **Browsers run headless; a visible window needs the operator's yes** —
     every browser an agent starts (the Playwright and Chrome DevTools MCP
     tools, Playwright/Puppeteer/Selenium scripts, test suites) runs
@@ -338,22 +291,8 @@ parallel agents' work. Recovery procedure + incident:
 
 ## Agent Skills
 
-Specialized procedures defined in `agent-skills/` (exposed to agents via `activate_skill` or similar).
-
-- **nrp** — Split & commit a large diff by topic (one concern per commit). Use before `mandragora-switch` when changes are non-atomic.
-- **gpu-lock** — Coordinate GPU/VRAM usage across agents.
-- **hotkeys** — Audit and update system-wide keybindings.
-- **handoff / pickup** — Pass task context between agents.
-- **confused** — Resolve an ambiguous request via multiple-choice questions: stems are objectives, options are consequences. Also pulled when a rebuild+switch aborts on a judgement call.
-- **devil** — For one reply, the technical devil's advocate: hard, specific critique where every charge carries a better way that keeps behaviour absolutely identical. Critique only; triggered via `/devil [target]`.
-- **convince** — Explicit-only (`/convince [claim] [for audience]`): the shortest self-contained argument that justifies a claim — short complete sentences, plain words, every one literally true, built on the one reason that carries it. Argues the true version when the claim is overstated.
-- **minify** — When a small change keeps turning into a sprawling plan: find where one idea lives in several disagreeing places, give it one home with a check that keeps it there, then make the change. Behaviour stays identical.
-- **approach-review** — Pause and critically evaluate the current approach before continuing: when a task is consequential or ambiguous, keeps failing, or new information may invalidate the plan.
-- **chat** — Toggle chat mode (`/chat on|off`): replies become two people talking, not a report. Commits, code and docs are unaffected.
-- **elicit-ui** — For decisions made by looking (UI, layout, visual identity): ship several working directions as one published interactive artifact on real data, then build the chosen one. Triggered via `/elicit-ui`.
-- **elicit** — Before consequential work, find out what the user wants with behavior → consequence checks (multi-select): each check is an observable outcome plus its cost; ticks become the contract and the acceptance tests, unticked is out of scope. Questions only, never an artifact (that is elicit-ui). Triggered via `/elicit`.
-- **hallucinate** — Explicit-only (`/hallucinate`): divergent ideation and meta-analysis of the goal itself; generates, filters and ranks ideas, and keeps an append-only ledger so no idea repeats.
-- **nb-vault-sync** — Refresh Open Notebook (nb.mvr.ac) from the knowledge vault with the `nb-vault-sync` CLI. Manual trigger only.
+Specialized procedures in `agent-skills/` (exposed via `activate_skill`);
+one-line descriptions: [`agent-skills/README.md`](agent-skills/README.md).
 
 ---
 
@@ -372,22 +311,8 @@ common-tasks reference live in [`docs/workflow.md`](docs/workflow.md).
 
 ## Per-Agent Policy Variances
 
-Explicit policy differences between agents (kept here so a human can
-audit them):
-
-- **Gemini CLI** — must run `mandragora-switch` after every file
-  modification; autonomous commit explicitly authorized for that
-  purpose. See `GEMINI.md`.
-- **Claude Code** — must run `mandragora-switch` itself after edits;
-  never asks the user to rebuild. Autonomous-commit authorization is
-  scoped to the rebuild path; unrelated `git commit`/`push` still
-  needs explicit instruction. Leans into the "Decision discipline"
-  paragraph above: when in doubt between asking and acting on a
-  reversible, in-scope choice, act and report it. Has a memory system
-  at `~/.claude/projects/-home-m/memory/`. See `CLAUDE.md`.
-- **Other agents** use `~/.ai-shared/handoffs/` for explicit
-  baton-passes (`/handoff` write, `/pickup` read). See
-  `~/.ai-shared/rules/handoff.md`.
+Explicit policy differences between agents, for human audit:
+[`docs/agent-policy.md`](docs/agent-policy.md).
 
 ---
 
