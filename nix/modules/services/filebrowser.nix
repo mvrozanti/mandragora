@@ -28,10 +28,15 @@ let
   share = pkgs.writeShellScriptBin "share" ''
         set -eu
         if [ $# -lt 1 ]; then
-          echo "usage: share <path> [expiry: 2d|3h|30m] [password]" >&2
+          echo "usage: share <path|-> [expiry: 2d|3h|30m] [password]" >&2
           exit 2
         fi
-        target=$(${pkgs.coreutils}/bin/realpath -e "$1")
+        if [ "$1" = "-" ]; then
+          target=$(${pkgs.coreutils}/bin/mktemp --tmpdir share.XXXXXX)
+          ${pkgs.coreutils}/bin/cat > "$target"
+        else
+          target=$(${pkgs.coreutils}/bin/realpath -e "$1")
+        fi
         rel=$(${pkgs.python3}/bin/python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1].lstrip("/")))' "$target")
         tok=$(${pkgs.curl}/bin/curl -sf -X POST http://127.0.0.1:${toString port}/api/login)
         body=$(${pkgs.python3}/bin/python3 -c '
