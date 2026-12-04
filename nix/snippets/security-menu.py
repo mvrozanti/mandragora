@@ -330,39 +330,60 @@ def confirm_suppress() -> bool:
     )
 
 
+def tmux(*args):
+    env = {key: value for key, value in os.environ.items() if key != "TMUX"}
+    env.setdefault("TMUX_TMPDIR", os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+    try:
+        result = subprocess.run(["tmux", *args], capture_output=True, text=True, timeout=5, env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def _ppid(pid):
+    try:
+        status = Path(f"/proc/{pid}/status").read_text()
+    except OSError:
+        return 0
+    return next((int(line.split()[1]) for line in status.splitlines() if line.startswith("PPid:")), 0)
+
+
+def _focus_window_of(pid):
+    result = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=5)
+    try:
+        windows = {c["pid"]: c["address"] for c in json.loads(result.stdout)}
+    except (OSError, json.JSONDecodeError, ValueError):
+        windows = {}
+    while pid > 1:
+        if pid in windows:
+            subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{windows[pid]}"], check=False)
+            return True
+        pid = _ppid(pid)
+    return False
+
+
+def open_in_tmux(name, cwd, cmd):
+    clients = [line.split() for line in (tmux("list-clients", "-F", "#{client_activity} #{client_pid} #{client_session}") or "").splitlines()]
+    clients = [c for c in clients if len(c) == 3]
+    if clients:
+        _, pid, session = max(clients, key=lambda c: int(c[0]))
+    else:
+        pid, session = None, next(iter((tmux("list-sessions", "-F", "#{session_name}") or "").split()), None)
+    if session is None:
+        if tmux("new-session", "-d", "-s", name, "-c", cwd, *cmd) is None:
+            subprocess.run(["notify-send", "-a", "security-menu", "CVE fix", "tmux is not reachable"], check=False)
+            return
+        subprocess.run(["notify-send", "-a", "security-menu", "CVE fix", f"no tmux session; attach with: tmux attach -t {name}"], check=False)
+        return
+    if tmux("new-window", "-t", f"{session}:", "-n", name, "-c", cwd, *cmd) is None:
+        subprocess.run(["notify-send", "-a", "security-menu", "CVE fix", "tmux refused a new window"], check=False)
+        return
+    if pid is None or not _focus_window_of(int(pid)):
+        subprocess.run(["notify-send", "-a", "security-menu", "CVE fix", f"opened {name} in tmux"], check=False)
+
+
 def do_fix() -> int:
-    proc = subprocess.run(
-        ["systemctl", "start", "mandragora-update-probe.service"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        subprocess.run(
-            ["notify-send", "-a", "security-menu", "CVE fix",
-             "Could not start the update (polkit denied or another switch running)"],
-            check=False,
-        )
-        return proc.returncode
-    subprocess.run(
-        ["notify-send", "-a", "security-menu", "CVE fix",
-         "System update started — switching when a cache-warm rev is found"],
-        check=False,
-    )
-    watcher = (
-        "while systemctl -q is-active mandragora-update-probe.service; do sleep 15; done; "
-        'msg="Update finished — rescanning for CVEs"; '
-        'if [ -s /persistent/mandragora-update/pending.txt ] 2>/dev/null; then '
-        '  msg="Update left pending (no cache-warm rev or aborted)"; fi; '
-        'notify-send -a security-menu "CVE fix" "$msg"; '
-        "pkill -RTMIN+13 -x waybar"
-    )
-    subprocess.Popen(
-        ["sh", "-c", watcher],
-        start_new_session=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    open_in_tmux("cve-fix", str(Path.home()), ["mandragora-update", "--auto"])
     return 0
 
 

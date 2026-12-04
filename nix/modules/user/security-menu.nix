@@ -12,6 +12,7 @@ let
       xdg-utils
       procps
       systemd
+      tmux
     ];
   };
 in

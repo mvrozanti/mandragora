@@ -30,8 +30,6 @@ in
     notifyBin
   ];
 
-  security.polkit.extraConfig = builtins.readFile ../../../.local/share/polkit-rules/mandragora-update.js;
-
   systemd.services.mandragora-update-probe = {
     description = "On-demand cache-warm nixpkgs update probe (auto-switch); no timer, manual use only";
     after = [
