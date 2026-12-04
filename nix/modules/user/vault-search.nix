@@ -31,8 +31,8 @@ in
     };
     Timer = {
       OnBootSec = "2min";
-      OnUnitActiveSec = "10min";
-      RandomizedDelaySec = "30s";
+      OnUnitActiveSec = "1min";
+      RandomizedDelaySec = "15s";
     };
     Install = {
       WantedBy = [ "timers.target" ];
