@@ -59,6 +59,7 @@ in
     ./axon.nix
     ./nb-vault-sync.nix
     ./mandragora-vault.nix
+    ./vault-search.nix
     ./path-filter.nix
     ./autoclaude.nix
     ./session.nix
