@@ -81,7 +81,6 @@ private fun shortSink(name: String): String {
     val tag = Regex("\\[(.*?)\\]").find(name)?.groupValues?.get(1)
     val kind = when {
         name.contains("HDMI") -> "hdmi"
-        name.contains("IEC958") -> "spdif"
         else -> null
     }
     return listOfNotNull(kind, tag).joinToString(" · ").ifEmpty { name.take(24) }
