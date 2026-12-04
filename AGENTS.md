@@ -26,12 +26,9 @@ checks after a fix, anything. The only exceptions: genuinely
 interactive work (TTY-bound sudo prompts, GUI clicks, decisions only
 the user can make) and standing risky-action gates (destructive ops
 still need explicit confirmation per the global Claude Code rules).
-On the rare occasion you must hand the user a command to run
-themselves (a TTY-bound `sudo`, an interactive login), format it to
-survive a terminal paste: break long or multi-part commands across
-lines with trailing backslashes, or write it to a script and hand
-over a one-line `bash /tmp/x.sh`. A wrapped one-liner splits
-mid-token — a `for … in <list>` broken across the wrap errors out.
+On the rare occasion you must hand the user a command (a TTY-bound
+`sudo`, an interactive login), write it to a script and hand over a
+one-line `bash /tmp/x.sh`.
 
 **Decision discipline:** Proactivity extends past commands to the
 choices made while working. When a fork has a clearly reasonable
@@ -57,34 +54,9 @@ expands the blast radius.
 
 ## VPS Operations
 
-`mandragora-vps` (tailscale: `100.84.78.83`, public IP
-`129.148.45.172`, SSH alias `opc@mandragora-vps`) is the user's
-solo-owned production VPS. Agents may operate it directly for ordinary
-provisioning and deployment of the user's own stacks. Routine
-operations that do not require asking first:
-
-- `ssh opc@mandragora-vps …` for diagnostics, `docker ps`, reading
-  the user's own service logs, listing files under `/home/opc/`.
-- `sudo mkdir`, `sudo chown opc:opc`, `sudo chmod` to provision
-  new service slots at `/home/opc/<slot>/` that the agent is
-  bringing up in the current session.
-- Deploying served content happens by landing it: `mandragora-switch`
-  deploys what it lands, from master, through
-  `nix/hosts/mandragora-vps/deploy-stacks.sh`. Never `rsync` into
-  `/home/opc/` by hand: the deploy guard refuses anything that is not
-  master's tip and anything older than what is live, and a by-hand copy
-  is how a stale worktree once reverted the demo page twice in an hour.
-- `docker compose up/down/restart/logs` on slots the agent is
-  bringing up or just brought up this session.
-
-The pattern for adding a new public subdomain is fully captured by the
-`demo` and `rule110` stacks in
-`nix/hosts/mandragora-vps/compose/`: mirror the compose YAML (caddy
-labels handle TLS via the docker-proxy, `seafile-net` is the shared
-network), commit it with its hub tile, and land it with
-`mandragora-switch`: a stack with no slot on the VPS yet is deployed and
-brought up by the switch. No nixos rebuild is required for compose-only
-changes.
+`mandragora-vps` (tailscale `100.84.78.83`, SSH `opc@mandragora-vps`) is
+the user's production VPS. Routine ops and the new-subdomain pattern:
+[`docs/vps.md`](docs/vps.md).
 
 **Still requires explicit user authorization, every time:**
 
@@ -114,8 +86,9 @@ rationale, recipes, or the incident that produced the rule.
    (and double-quoted `extraConfig`) except build phases and
    `writeShellScript` wrappers; pre-existing exemptions live in
    `.local/share/mandragora-audit/allowlists/language-purity.txt`.
-3. **No comments in code** — clean naming and structure must
-   self-document. Existing comments are removed, not preserved.
+3. **Comments carry the non-obvious why, nothing else** — add one only
+   when it records a constraint, decision, or incident the code can't
+   express; don't restate the code, don't strip existing comments.
 4. **Zero plain-text secrets** — sops-nix + age for everything. Never
    open, read, log, or grep `secrets/`. The knowledge vault is bound by
    the same rule and is the easier place to forget it: it is served
@@ -210,12 +183,8 @@ rationale, recipes, or the incident that produced the rule.
     reach the oomd kill threshold. Every tmux pane/kitty window is already
     a capped scope (10 G RAM + 6 G swap).
 20. **A served UI follows the wallpaper** — never hard-code a hex in a
-    served stylesheet; ship `compose/hub/static/theme.css` (fallback
-    `--mv-*` tokens) + `theme.js` byte-identical, reference `theme.js`,
-    point its `data-endpoint` at a same-origin path proxying `/api/theme`
-    (`host.docker.internal:6684`). Unauthenticated surfaces proxy
-    `?colors=1` (drops the wallpaper path — it holds the username).
-    Enforced by audit `15-design-system-live`. Detail:
+    served stylesheet; ship the canonical theme files and reference them.
+    Full recipe and enforcement (audit `15-design-system-live`):
     [`docs/design-system.md`](docs/design-system.md).
 21. **Stage by path; never `git add -A`** — treat a gitignored
     directory as data git may delete: a `.gitignore` rule with a trailing
@@ -318,10 +287,7 @@ Explicit policy differences between agents, for human audit:
 
 ## Local LLM Migration
 
-Migrating to a new local model touches Ollama, `thought/config.py`,
-`nix/snippets/local-llm-models.json` (the phone's ask screen reads it),
-`crush.json`, and the docs. Full
-checklist: [`docs/model-migration.md`](docs/model-migration.md).
+Migrating to a new local model: [`docs/model-migration.md`](docs/model-migration.md).
 
 ---
 
