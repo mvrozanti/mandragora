@@ -413,6 +413,7 @@ in
           tooltip = true;
           on-click = "shell-popup security -- security-menu pick";
           on-click-right = "security-menu rescan";
+          on-click-middle = "security-menu fix";
         };
 
         "custom/mail" = {

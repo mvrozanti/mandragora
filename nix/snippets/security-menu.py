@@ -13,13 +13,43 @@ STATE_DIR = Path.home() / ".local/state/cve-scan"
 LATEST = STATE_DIR / "latest.json"
 
 NOISE_FILE = Path(os.environ.get("VULN_NOISE", ""))
+LOCAL_NOISE_FILE = Path(
+    os.environ.get(
+        "VULN_NOISE_LOCAL",
+        str(Path.home() / ".local/state/cve-scan/noise.local.json"),
+    )
+)
+
+
+def _read_noise(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
 
 
 def load_noise() -> dict:
-    try:
-        return json.loads(NOISE_FILE.read_text())
-    except (OSError, json.JSONDecodeError):
-        return {}
+    noise = _read_noise(NOISE_FILE)
+    local = _read_noise(LOCAL_NOISE_FILE)
+    for key in (
+        "pname_suffixes",
+        "version_suffixes",
+        "version_contains",
+        "pname_version",
+        "pname_cve",
+    ):
+        if key in local:
+            merged = noise.get(key, []) + local.get(key, [])
+            seen, out = set(), []
+            for item in merged:
+                marker = tuple(item) if isinstance(item, list) else item
+                if marker not in seen:
+                    seen.add(marker)
+                    out.append(item)
+            noise[key] = out
+    if "version_regex" in local:
+        noise["version_regex"] = local["version_regex"]
+    return noise
 
 
 NOISE = load_noise()
@@ -186,9 +216,9 @@ def trigger_rescan() -> None:
 
 def rofi_pick(rows, *, include_noise: bool):
     if not rows:
-        rows = [(None, "no vulnerabilities — enter to close", "CLEAN", 0.0)]
+        rows = [(None, "no vulnerabilities — enter to close", "CLEAN", 0.0, {}, None)]
     lines = []
-    for idx, (_url, label, sev, _score) in enumerate(rows):
+    for idx, (_url, label, sev, _score, _entry, _cve) in enumerate(rows):
         glyph = next((g for s, _, _, g, _ in SEVERITIES if s == sev), "")
         lines.append(f"{glyph}  {label}\x00info\x1f{idx}")
     theme = Path.home() / ".config/rofi/themes/menu.rasi"
@@ -263,8 +293,113 @@ def build_rows(buckets):
             url = (
                 f"https://nvd.nist.gov/vuln/detail/{cve}" if cve else None
             )
-            rows.append((url, label_text, label, score))
+            rows.append((url, label_text, label, score, entry, cve))
     return rows
+
+
+def rofi_choose(prompt, options):
+    theme = Path.home() / ".config/rofi/themes/menu.rasi"
+    proc = subprocess.run(
+        [
+            "rofi", "-dmenu", "-i", "-p", prompt,
+            "-theme", str(theme),
+            "-theme-str", "window { width: 34%; } listview { lines: 5; }",
+            "-no-custom",
+        ],
+        input="\n".join(options),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.strip() or None
+
+
+def confirm_fix() -> bool:
+    return (
+        rofi_choose("update the whole system?", ["No, cancel", "Yes, update now"])
+        == "Yes, update now"
+    )
+
+
+def confirm_suppress() -> bool:
+    return (
+        rofi_choose("hide this finding?", ["No, cancel", "Yes, suppress"])
+        == "Yes, suppress"
+    )
+
+
+def do_fix() -> int:
+    proc = subprocess.run(
+        ["systemctl", "start", "mandragora-update-probe.service"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        subprocess.run(
+            ["notify-send", "-a", "security-menu", "CVE fix",
+             "Could not start the update (polkit denied or another switch running)"],
+            check=False,
+        )
+        return proc.returncode
+    subprocess.run(
+        ["notify-send", "-a", "security-menu", "CVE fix",
+         "System update started — switching when a cache-warm rev is found"],
+        check=False,
+    )
+    watcher = (
+        "while systemctl -q is-active mandragora-update-probe.service; do sleep 15; done; "
+        'msg="Update finished — rescanning for CVEs"; '
+        'if [ -s /persistent/mandragora-update/pending.txt ] 2>/dev/null; then '
+        '  msg="Update left pending (no cache-warm rev or aborted)"; fi; '
+        'notify-send -a security-menu "CVE fix" "$msg"; '
+        "pkill -RTMIN+13 -x waybar"
+    )
+    subprocess.Popen(
+        ["sh", "-c", watcher],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return 0
+
+
+def do_suppress(pname, version, cve) -> None:
+    key = "pname_cve" if cve else "pname_version"
+    entry = [pname, cve] if cve else [pname, version]
+    LOCAL_NOISE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        data = (
+            json.loads(LOCAL_NOISE_FILE.read_text())
+            if LOCAL_NOISE_FILE.exists()
+            else {}
+        )
+    except (OSError, json.JSONDecodeError):
+        data = {}
+    items = [x for x in data.get(key, []) if isinstance(x, list)]
+    if tuple(entry) not in {tuple(x) for x in items}:
+        items.append(entry)
+        data[key] = items
+        tmp = LOCAL_NOISE_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=2) + "\n")
+        tmp.replace(LOCAL_NOISE_FILE)
+    label = f"{pname} {cve or version}"
+    subprocess.run(
+        ["notify-send", "-a", "security-menu", "CVE suppress", f"Hidden {label}"],
+        check=False,
+    )
+    subprocess.run(["pkill", "-RTMIN+13", "-x", "waybar"], check=False)
+
+
+def cmd_fix(_args) -> int:
+    return do_fix()
+
+
+def cmd_suppress(args) -> int:
+    do_suppress(args.pname, args.version, args.cve)
+    return 0
 
 
 def cmd_pick(args) -> int:
@@ -305,13 +440,25 @@ def cmd_pick(args) -> int:
         if action == "__toggle_noise__":
             include_noise = not include_noise
             continue
-        if action == "__open__" and picked and picked[0]:
-            subprocess.Popen(
-                ["xdg-open", picked[0]],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
+        if action == "__open__" and picked:
+            url, _label, _sev, _score, entry, cve = picked
+            pname = entry.get("pname", "?")
+            version = entry.get("version", "")
+            choice = rofi_choose(
+                "cve action",
+                ["Open NVD", "Fix (system update)", "Suppress this finding"],
             )
+            if choice == "Open NVD" and url:
+                subprocess.Popen(
+                    ["xdg-open", url],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+            elif choice == "Fix (system update)" and confirm_fix():
+                do_fix()
+            elif choice == "Suppress this finding" and confirm_suppress():
+                do_suppress(pname, version, cve)
         return 0
 
 
@@ -339,6 +486,7 @@ def cmd_json(args) -> int:
                 "cve": cve,
                 "desc": ((desc or "").strip().splitlines() or [""])[0][:220],
                 "url": f"https://nvd.nist.gov/vuln/detail/{cve}" if cve else None,
+                "derivation": entry.get("derivation"),
             })
     print(json.dumps({
         "report": True,
@@ -373,6 +521,13 @@ def main() -> int:
     p_json.set_defaults(func=cmd_json)
     p_rescan = sub.add_parser("rescan", help="trigger cve-scan.service")
     p_rescan.set_defaults(func=cmd_rescan)
+    p_fix = sub.add_parser("fix", help="start the global CVE fix (system update)")
+    p_fix.set_defaults(func=cmd_fix)
+    p_suppress = sub.add_parser("suppress", help="hide a false-positive finding")
+    p_suppress.add_argument("--pname", required=True, help="package name")
+    p_suppress.add_argument("--version", default="", help="package version")
+    p_suppress.add_argument("--cve", default=None, help="CVE id (narrow); omit for version-wide")
+    p_suppress.set_defaults(func=cmd_suppress)
     args = parser.parse_args()
     return args.func(args)
 

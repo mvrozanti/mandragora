@@ -1,7 +1,7 @@
 import { Gtk } from "ags/gtk4"
 import { createComputed, createState, For } from "ags"
 import Popup from "../widget/Popup"
-import { Empty, Icon, IconButton, Scroll } from "../widget/parts"
+import { ConfirmButton, Empty, Icon, IconButton, Scroll } from "../widget/parts"
 import { json, quiet, spawn } from "../lib/run"
 import { closeCurrent } from "../lib/popups"
 
@@ -43,6 +43,13 @@ export default function SecurityPopup() {
     json<Data>(["security-menu", "json", ...(suppressed.peek() ? ["--show-suppressed"] : [])])
       .then(setData)
       .catch(console.error)
+
+  const suppress = async (i: Item) => {
+    const args = ["security-menu", "suppress", "--pname", i.pname, "--version", i.version]
+    if (i.cve) args.push("--cve", i.cve)
+    await quiet(args)
+    load()
+  }
 
   const visible = createComputed(() => {
     const f = filter()
@@ -110,35 +117,55 @@ export default function SecurityPopup() {
         class="search"
         placeholderText="Filter by package or CVE"
       />
+      <box class="fix-all" homogeneous>
+        <ConfirmButton
+          icon="upgrade"
+          label="Fix all (system update)"
+          confirm="Again to update now"
+          onConfirm={() => {
+            closeCurrent()
+            spawn(["security-menu", "fix"])
+          }}
+        />
+      </box>
       <Scroll maxHeight={420}>
         <box orientation={Gtk.Orientation.VERTICAL} spacing={2}>
           <box orientation={Gtk.Orientation.VERTICAL} spacing={2}>
-          <For each={visible} id={(i: Item) => `${i.pname}|${i.version}|${i.cve}`}>
-            {(i: Item) => (
-              <button
-                class="row cve"
-                tooltipText={i.desc || i.cve || ""}
-                onClicked={() => {
-                  if (!i.url) return
+          <Gtk.ListBox
+            class="cve-list"
+            selectionMode={Gtk.SelectionMode.NONE}
+            $={(self) => {
+              self.connect("row-activated", (_l, row) => {
+                const item = visible.peek()[row.get_index()]
+                if (item?.url) {
                   closeCurrent()
-                  spawn(["xdg-open", i.url])
-                }}
-              >
-                <box spacing={12}>
-                  <label class={`score ${i.severity}`} valign={Gtk.Align.START} label={i.score != null ? i.score.toFixed(1) : "—"} />
-                  <box orientation={Gtk.Orientation.VERTICAL} hexpand spacing={1}>
-                    <box spacing={6}>
-                      <label class="row-title" xalign={0} ellipsize={3} label={i.pname} />
-                      <label class="row-detail" xalign={0} hexpand ellipsize={3} label={i.version} />
+                  spawn(["xdg-open", item.url])
+                }
+              })
+            }}
+          >
+            <For each={visible} id={(i: Item) => `${i.pname}|${i.version}|${i.cve}`}>
+              {(i: Item) => (
+                <Gtk.ListBoxRow class="row cve" tooltipText={i.desc || i.cve || ""}>
+                  <box spacing={12}>
+                    <label class={`score ${i.severity}`} valign={Gtk.Align.START} label={i.score != null ? i.score.toFixed(1) : "—"} />
+                    <box orientation={Gtk.Orientation.VERTICAL} hexpand spacing={1}>
+                      <box spacing={6}>
+                        <label class="row-title" xalign={0} ellipsize={3} label={i.pname} />
+                        <label class="row-detail" xalign={0} hexpand ellipsize={3} label={i.version} />
+                      </box>
+                      <label class="row-detail mono" xalign={0} label={i.cve ?? "no CVE id"} />
+                      <label class="row-detail desc" xalign={0} wrap lines={2} ellipsize={3} maxWidthChars={58} label={i.desc} />
                     </box>
-                    <label class="row-detail mono" xalign={0} label={i.cve ?? "no CVE id"} />
-                    <label class="row-detail desc" xalign={0} wrap lines={2} ellipsize={3} maxWidthChars={58} label={i.desc} />
+                    <Icon name="open_in_new" class="trail" />
+                    <button class="icon-button trail" valign={Gtk.Align.CENTER} tooltipText="Suppress this finding" onClicked={() => suppress(i)}>
+                      <Icon name="visibility_off" />
+                    </button>
                   </box>
-                  <Icon name="open_in_new" class="trail" />
-                </box>
-              </button>
-            )}
-          </For>
+                </Gtk.ListBoxRow>
+              )}
+            </For>
+          </Gtk.ListBox>
           </box>
           <box visible={visible((v) => v.length === 0)}>
             <Empty
