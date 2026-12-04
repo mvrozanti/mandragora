@@ -309,6 +309,12 @@ non-trivial enough that future-you will benefit from a written trace.
   the existing note it touches. Code is the *what*; the vault is the
   *why*. For commits to this repo it is no longer a judgement call:
   rule 22.
+- **Find a note by meaning, not keywords.** `vault-search "<question>"`
+  ranks the vault semantically (top-N `path / title / snippet`, `--json`
+  for parsing; rebuild with `vault-search --reindex`). `mandragora-vault
+  find` is BM25/FTS5 keyword-only and returns `atlas/By-*.md` index
+  pages for natural-language questions, so prefer `vault-search` when the
+  right term isn't known.
 - **Commit cadence.** One Conventional Commit per coherent unit of
   meaningful change. Don't bundle unrelated fixes; don't split a
   single concern across commits. When a commit relates to a vault
