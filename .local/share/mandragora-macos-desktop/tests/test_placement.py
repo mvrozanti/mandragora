@@ -107,23 +107,23 @@ def setup():
     return scratch
 
 
-def test_dock_app_gets_its_desktop_and_maximizes():
+def test_dock_app_gets_its_desktop():
     scratch = setup()
     state = base_state()
     add_window(state, "101", "3", FIREFOX[0], str(scratch / "Applications/Firefox.app"))
     state = run(scratch, state, ["place"], window_id="101")
     assert state["windows"]["101"]["workspace"] == "1", state["windows"]["101"]
-    assert state["windows"]["101"].get("fullscreen") is True, state["windows"]["101"]
+    assert state["windows"]["101"].get("fullscreen") is not True, state["windows"]["101"]
     shutil.rmtree(scratch)
 
 
-def test_non_dock_stays_on_current_desktop_and_maximizes():
+def test_non_dock_stays_on_current_desktop():
     scratch = setup()
     state = base_state()
     add_window(state, "201", "1", TEAMS[0], str(scratch / "Applications/Teams.app"))
     state = run(scratch, state, ["place"], window_id="201")
     assert state["windows"]["201"]["workspace"] == "1", state["windows"]["201"]
-    assert state["windows"]["201"].get("fullscreen") is True, state["windows"]["201"]
+    assert state["windows"]["201"].get("fullscreen") is not True, state["windows"]["201"]
     shutil.rmtree(scratch)
 
 

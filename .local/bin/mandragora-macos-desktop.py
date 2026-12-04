@@ -136,8 +136,6 @@ def place(startup):
     log(f"window {wid} {me['app-bundle-id']} on {me['workspace']} -> {workspace} first={first} startup={startup} follow={follow}")
     if workspace is not None and workspace != me["workspace"]:
         aero("move-node-to-workspace", "--window-id", wid, workspace)
-    if first:
-        aero("fullscreen", "on", "--window-id", wid)
     if follow:
         if workspace is not None:
             show(workspace)
