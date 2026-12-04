@@ -220,18 +220,23 @@ def search(query, limit, as_json):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="vault-search")
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("reindex", help="rebuild the semantic index incrementally")
-    search_parser = sub.add_parser("search", help="query the index by meaning")
-    search_parser.add_argument("query")
-    search_parser.add_argument("-n", "--limit", type=int, default=10)
-    search_parser.add_argument("--json", action="store_true")
+    parser = argparse.ArgumentParser(
+        prog="vault-search", description="semantic search over the knowledge vault"
+    )
+    parser.add_argument("query", nargs="*", help="search the vault by meaning")
+    parser.add_argument("-n", "--limit", type=int, default=10)
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--reindex", action="store_true", help="rebuild the index")
     args = parser.parse_args()
 
-    if args.command == "reindex":
+    if args.reindex or args.query == ["reindex"]:
         return reindex()
-    return search(args.query, args.limit, args.json)
+
+    query = " ".join(args.query)
+    if not query:
+        parser.print_help()
+        return 2
+    return search(query, args.limit, args.json)
 
 
 if __name__ == "__main__":

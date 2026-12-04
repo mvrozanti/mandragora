@@ -18,7 +18,7 @@ in
     };
     Service = {
       Type = "oneshot";
-      ExecStart = "${vaultSearch}/bin/vault-search reindex";
+      ExecStart = "${vaultSearch}/bin/vault-search --reindex";
       TimeoutStartSec = "45min";
       Nice = 19;
       IOSchedulingClass = "idle";
