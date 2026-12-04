@@ -62,6 +62,10 @@ let
       enabled = false;
     };
   };
+  tridactylExtensionSettings = {
+    installation_mode = "force_installed";
+    install_url = "file://${pkgs.tridactyl}/share/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/${pkgs.tridactyl.addonId}.xpi";
+  };
 in
 {
   imports = [ ../../pkgs/overlays.nix ];
@@ -119,6 +123,10 @@ in
     trackpad.Clicking = true;
     CustomUserPreferences."com.apple.symbolichotkeys".AppleSymbolicHotKeys =
       noDesktopShortcuts // noPreviousInputSourceHotkey;
+    CustomSystemPreferences."/Library/Preferences/org.mozilla.firefox" = {
+      EnterprisePoliciesEnabled = true;
+      ExtensionSettings.${pkgs.tridactyl.addonId} = tridactylExtensionSettings;
+    };
   };
 
   system.keyboard = {
