@@ -87,6 +87,49 @@
   color: @on_error;
 }
 
+.fix-all {
+  margin: 2px 0 10px;
+}
+
+.fix-all .confirm {
+  background: @secondary_container;
+  border-radius: 16px;
+  min-height: 52px;
+  padding: 8px 12px;
+  transition: background 180ms ease, border-radius 220ms ease;
+}
+
+.fix-all .confirm .tile-icon {
+  font-size: 22px;
+  color: @on_secondary_container;
+}
+
+.fix-all .confirm .tile-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: @on_secondary_container;
+}
+
+.fix-all .confirm:hover {
+  background: @primary_container;
+  border-radius: 18px;
+}
+
+.fix-all .confirm:hover .tile-icon,
+.fix-all .confirm:hover .tile-label {
+  color: @on_primary_container;
+}
+
+.fix-all .confirm.armed {
+  background: @error;
+  border-radius: 18px;
+}
+
+.fix-all .confirm.armed .tile-icon,
+.fix-all .confirm.armed .tile-label {
+  color: @on_error;
+}
+
 .footer {
   margin-top: 10px;
 }
