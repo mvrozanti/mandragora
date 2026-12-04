@@ -30,6 +30,8 @@ in
     notifyBin
   ];
 
+  systemd.tmpfiles.rules = [ "d /persistent/mandragora-update 0755 m users - -" ];
+
   systemd.services.mandragora-update-probe = {
     description = "On-demand cache-warm nixpkgs update probe (auto-switch); no timer, manual use only";
     after = [
@@ -41,6 +43,7 @@ in
     environment = {
       MANDRAGORA_REPO = "/etc/nixos/mandragora";
       MANDRAGORA_HOST = "mandragora-desktop";
+      HOME = "/root";
     };
     serviceConfig = {
       Type = "oneshot";

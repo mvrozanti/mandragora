@@ -103,7 +103,7 @@ rev_as_of_days() {
 }
 
 ALLOWLIST="$WT/.local/share/mandragora-update/expected-local-builds.txt"
-TRIVIAL='\.conf\.drv$|\.conf$|X-Restart-Triggers|X-Reload-Triggers|abstractions-|\.patch\.drv$|-fmt(-|\.)|texlive|^hm_|-archive\.tar|-source\.drv$|tmpfiles|^unit-|\.(service|mount|target|timer|socket|slice)\.drv$|^etc-|^[0-9]+-'
+TRIVIAL='\.conf\.drv$|\.conf$|X-Restart-Triggers|X-Reload-Triggers|abstractions-|\.patch\.drv$|-fmt(-|\.)|texlive|^hm_|-archive\.tar|\.tgz$|\.tar\.gz$|\.zip$|-source\.drv$|tmpfiles|^unit-|\.(service|mount|target|timer|socket|slice)\.drv$|^etc-|^[0-9]+-'
 HEAVY='libreoffice|^wine|chromium|webkit|qtwebengine|electron|cuda_(nvcc|cudart|cccl|nvml|libcublas)|^llvm|llvm-|rustc|^gcc-[0-9]|^glibc-2|linux-[0-9].*-modules|nodejs-[0-9]|ollama|open-webui-frontend|firefox-[0-9]|thunderbird|blender|tensorflow|^torch|^ghc-'
 
 heavy_builds() {
