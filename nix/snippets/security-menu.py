@@ -383,7 +383,11 @@ def open_in_tmux(name, cwd, cmd):
 
 
 def do_fix() -> int:
-    open_in_tmux("cve-fix", str(Path.home()), ["mandragora-update", "--auto"])
+    open_in_tmux(
+        "cve-fix",
+        str(Path.home()),
+        ["sh", "-c", 'mandragora-update --auto; rc=$?; echo; echo "mandragora-update exited with $rc"; exec "${SHELL:-sh}"'],
+    )
     return 0
 
 
