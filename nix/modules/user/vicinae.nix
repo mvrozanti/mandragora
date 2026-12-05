@@ -21,6 +21,7 @@ in
 
   xdg.dataFile."vicinae/scripts/claude".source = ../../../.local/share/vicinae/scripts/claude;
   xdg.dataFile."vicinae/scripts/deepseek".source = ../../../.local/share/vicinae/scripts/deepseek;
+  xdg.dataFile."vicinae/scripts/xkill".source = ../../../.local/share/vicinae/scripts/xkill;
 
   home.packages =
     map (name: pkgs.writeShellScriptBin name (builtins.readFile ../../../.local/bin/${name}.sh)) [
