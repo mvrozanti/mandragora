@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # @vicinae.schemaVersion 1
-# @vicinae.title Xkill
-# @vicinae.description Kill a window by clicking it (Esc to cancel)
+# @vicinae.title Kill window
+# @vicinae.description Click a window to close it (Esc to cancel)
 # @vicinae.mode silent
 # @vicinae.icon ☠️
 
