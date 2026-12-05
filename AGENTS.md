@@ -237,6 +237,8 @@ non-trivial enough that future-you will benefit from a written trace.
   find` is BM25/FTS5 keyword-only and returns `atlas/By-*.md` index
   pages for natural-language questions, so prefer `vault-search` when the
   right term isn't known.
+- **Repeat corrections go in `ANTICLAUDE.md`.** When m corrects something
+  an agent already got wrong in an earlier session, add or bump its line there.
 - **Commit cadence.** One Conventional Commit per coherent unit of
   meaningful change. Don't bundle unrelated fixes; don't split a
   single concern across commits. When a commit relates to a vault
@@ -300,6 +302,7 @@ needs sudo; main drive intentionally unencrypted; SSH off by default
 
 CVE scan skill (run scan + triage results): `~/.ai-shared/rules/cve-scan.md`.
 
+@ANTICLAUDE.md
 @RTK.md
 @GEMINI.md
 @CLAUDE.md

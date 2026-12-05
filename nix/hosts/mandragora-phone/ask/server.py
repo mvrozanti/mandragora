@@ -30,6 +30,7 @@ STATE_DIR = Path(os.environ.get("PHONE_ASK_STATE", "~/.local/state/phone-ask")).
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "gpt-oss:20b")
 AGENTS_MD = os.environ.get("PHONE_ASK_AGENTS_MD", "/etc/nixos/mandragora/AGENTS.md")
+ANTICLAUDE_MD = os.environ.get("PHONE_ASK_ANTICLAUDE_MD", "/etc/nixos/mandragora/ANTICLAUDE.md")
 LOCAL_LLM_MD = os.environ.get("PHONE_ASK_LOCAL_LLM_MD", "/etc/nixos/mandragora/docs/local-llm.md")
 LEGACY_DB = Path(os.environ.get("PHONE_ASK_LEGACY_DB", "~/.local/share/llm-via-telegram/data/bot.db")).expanduser()
 VJ_BASE = os.environ.get("PHONE_ASK_VJ", "http://127.0.0.1:8100").rstrip("/")
@@ -178,8 +179,8 @@ def read_text(path: str) -> str | None:
         return None
 
 
-def system_parts() -> tuple[str | None, str | None]:
-    return read_text(AGENTS_MD), read_text(LOCAL_LLM_MD)
+def system_parts() -> tuple[str | None, str | None, str | None]:
+    return read_text(AGENTS_MD), read_text(ANTICLAUDE_MD), read_text(LOCAL_LLM_MD)
 
 
 def system_prompt() -> str | None:
@@ -504,7 +505,7 @@ class Ask:
                 self.query(text)
 
     def context(self) -> str:
-        agents, local = system_parts()
+        agents, anticlaude, local = system_parts()
         prompt = system_prompt() or ""
         with self.cond:
             history = list(self.history)
@@ -515,6 +516,7 @@ class Ask:
             "",
             "**System prompt**",
             f"- AGENTS.md: {len(agents or ''):,} chars",
+            f"- ANTICLAUDE.md: {len(anticlaude or ''):,} chars",
             f"- local-llm.md: {len(local or ''):,} chars",
             f"- combined: {len(prompt):,} chars (~{approx_tokens(prompt):,} tokens)",
             "",

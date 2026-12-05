@@ -112,6 +112,12 @@ in
   systemd.tmpfiles.rules = [
     "d /persist 0755 root root - -"
     "d /persist/npm-global 0755 m users - -"
+    "d /home/m/.claude 0755 m users - -"
+    "d /home/m/.gemini 0755 m users - -"
+    "d /home/m/.qwen 0755 m users - -"
+    "L /home/m/.claude/CLAUDE.md - - - - /etc/nixos/mandragora/ANTICLAUDE.md"
+    "L /home/m/.gemini/GEMINI.md - - - - /etc/nixos/mandragora/ANTICLAUDE.md"
+    "L /home/m/.qwen/QWEN.md - - - - /etc/nixos/mandragora/ANTICLAUDE.md"
   ];
 
   environment.etc."nixos/mandragora".source = ../../..;

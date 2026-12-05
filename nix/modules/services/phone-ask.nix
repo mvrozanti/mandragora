@@ -25,6 +25,7 @@ in
         PHONE_ASK_PORT = toString port;
         PHONE_ASK_STATE = "/home/m/.local/state/phone-ask";
         PHONE_ASK_AGENTS_MD = "${../../../AGENTS.md}";
+        PHONE_ASK_ANTICLAUDE_MD = "${../../../ANTICLAUDE.md}";
         PHONE_ASK_LOCAL_LLM_MD = "${../../../docs/local-llm.md}";
         OLLAMA_MODEL = models.agentic;
         PYTHONPATH = "${gpuLockRoot}";

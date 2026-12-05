@@ -1,6 +1,8 @@
 { pkgs, ... }:
 
 {
+  imports = [ ../../modules/shared/agent-context.nix ];
+
   home.username = "m";
   home.homeDirectory = "/home/m";
   home.stateVersion = "24.05";

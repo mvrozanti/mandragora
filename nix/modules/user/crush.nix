@@ -82,6 +82,7 @@ let
         "CLAUDE.md"
         ".cursorrules"
         "/etc/nixos/mandragora/AGENTS.md"
+        "/etc/nixos/mandragora/ANTICLAUDE.md"
       ];
       initialize_as = "AGENTS.md";
     };

@@ -4,11 +4,13 @@ let
   port = 11435;
   src = ../../../.local/share/ollama-context-proxy/proxy.py;
   pyEnv = pkgs.python3.withPackages (ps: [ ps.aiohttp ]);
-  systemPromptFile = pkgs.writeText "mvr-system-prompt.txt" (builtins.readFile ../../../AGENTS.md);
+  systemPromptFile = pkgs.writeText "mvr-system-prompt.txt" (
+    builtins.readFile ../../../AGENTS.md + "\n\n" + builtins.readFile ../../../ANTICLAUDE.md
+  );
 in
 {
   systemd.services.ollama-context-proxy = {
-    description = "Reverse proxy in front of Ollama that injects AGENTS.md as a default system message";
+    description = "Reverse proxy in front of Ollama that injects AGENTS.md and ANTICLAUDE.md as a default system message";
     after = [ "ollama.service" ];
     wants = [ "ollama.service" ];
     wantedBy = [ "multi-user.target" ];

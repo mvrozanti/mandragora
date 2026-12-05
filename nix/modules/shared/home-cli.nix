@@ -14,6 +14,7 @@
     ../user/skills.nix
     ../user/claude-find.nix
     ../user/claude-settings.nix
+    ./agent-context.nix
   ];
 
   home.packages =

@@ -160,6 +160,7 @@
     $DRY_RUN_CMD install $VERBOSE_ARG -Dm644 ${../../../GEMINI.md} "$HOME/.ai-shared/GEMINI.md"
     $DRY_RUN_CMD install $VERBOSE_ARG -Dm644 ${../../../docs/local-llm.md} "$HOME/.ai-shared/local-llm.md"
     $DRY_RUN_CMD install $VERBOSE_ARG -Dm644 ${../../../RTK.md} "$HOME/.ai-shared/RTK.md"
+    $DRY_RUN_CMD install $VERBOSE_ARG -Dm644 ${../../../ANTICLAUDE.md} "$HOME/.ai-shared/ANTICLAUDE.md"
     $DRY_RUN_CMD rm -rf "$HOME/.ai-shared/rules"
     $DRY_RUN_CMD cp -r ${../../../.ai-shared/rules} "$HOME/.ai-shared/rules"
     $DRY_RUN_CMD chmod -R u+w "$HOME/.ai-shared/rules"
