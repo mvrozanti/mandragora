@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # @vicinae.schemaVersion 1
-# @vicinae.title Kill window
+# @vicinae.title hyprctl kill
 # @vicinae.description Click a window to close it (Esc to cancel)
+# @vicinae.keywords ["xkill"]
 # @vicinae.mode silent
-# @vicinae.icon ☠️
+# @vicinae.icon ⛔
 
 vicinae close >/dev/null 2>&1 || true
 exec hyprctl kill

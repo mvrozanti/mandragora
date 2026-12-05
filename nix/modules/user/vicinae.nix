@@ -21,8 +21,8 @@ in
 
   xdg.dataFile."vicinae/scripts/claude".source = ../../../.local/share/vicinae/scripts/claude;
   xdg.dataFile."vicinae/scripts/deepseek".source = ../../../.local/share/vicinae/scripts/deepseek;
-  xdg.dataFile."vicinae/scripts/kill-window".source =
-    ../../../.local/share/vicinae/scripts/kill-window;
+  xdg.dataFile."vicinae/scripts/hyprctl-kill".source =
+    ../../../.local/share/vicinae/scripts/hyprctl-kill;
 
   home.packages =
     map (name: pkgs.writeShellScriptBin name (builtins.readFile ../../../.local/bin/${name}.sh)) [
