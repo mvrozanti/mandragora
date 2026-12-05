@@ -90,6 +90,9 @@ _:
     };
     keybindings = {
       "ctrl+backspace" = "send_text all \\x1b[127;5u";
+      # Legacy kitty sends Ctrl+Enter as a bare CR, so tmux can't tell it from Enter;
+      # Claude Code's "send queued now" needs it because its ctrl+x chords die on tmux's root C-x (zoom).
+      "ctrl+enter" = "send_text all \\x1b[13;5u";
       "ctrl+shift+c" = "copy_to_clipboard";
       "ctrl+shift+v" = "paste_from_clipboard";
       "ctrl+shift+s" = "paste_from_selection";
