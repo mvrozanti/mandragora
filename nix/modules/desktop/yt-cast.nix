@@ -25,6 +25,11 @@ in
       ExecStart = "${pkgs.yt-cast-mpv}/bin/yt-cast-mpv";
       Restart = "on-failure";
       RestartSec = "10s";
+      # Startup needs to reach YouTube's lounge API once; without internet the
+      # pairing call fails uncaught and the process exits. Back off instead of
+      # crash-looping, and keep retrying so it self-heals when the net returns.
+      RestartSteps = 4;
+      RestartMaxDelaySec = "5min";
       Environment = [
         "YT_CAST_DEVICE_NAME=${deviceName}"
         "YT_CAST_PORT=${toString port}"
