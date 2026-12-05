@@ -5,7 +5,6 @@
   fetchFromGitHub,
   nodejs_22,
   makeWrapper,
-  cacert,
 }:
 
 let
@@ -16,24 +15,10 @@ let
     hash = "sha256-+TYgbjYPbpVOoJvoCxIjfKj1FKWBcn+jU7EGRNriqCs=";
   };
 
-  googleFontsRaw = stdenvNoCC.mkDerivation {
-    pname = "cc-lens-google-fonts-raw";
-    version = "unstable-2026-06-19";
-    nativeBuildInputs = [
-      nodejs_22
-      cacert
-    ];
-    dontUnpack = true;
-    buildPhase = ''
-      runHook preBuild
-      node ${./fetch-google-fonts.js}
-      runHook postBuild
-    '';
-    dontInstall = true;
-    outputHashMode = "recursive";
-    outputHashAlgo = "sha256";
-    outputHash = "sha256-+2bXaKPnBpmX6gwRJKtajjUdUFc9dMLl2+9KYXYO1vQ=";
-  };
+  # Vendored rather than fetched at build time: fonts.googleapis.com serves
+  # files that change over time, so a fixed-output fetch broke its own hash on
+  # 2026-12-05 and blocked the nixpkgs update. Refresh with fetch-google-fonts.js.
+  googleFontsRaw = ./google-fonts;
 
   googleFonts = stdenvNoCC.mkDerivation {
     pname = "cc-lens-google-fonts";
