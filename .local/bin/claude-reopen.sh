@@ -10,4 +10,4 @@ cwd="${2:-$HOME}"
 }
 
 cd "$cwd"
-exec claude --resume "$sid"
+exec "${CLAUDE_REOPEN_LAUNCHER:-deepseek}" --resume "$sid"
