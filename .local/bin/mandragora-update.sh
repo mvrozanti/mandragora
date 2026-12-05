@@ -77,7 +77,16 @@ if pgrep -x nixos-rebuild >/dev/null 2>&1; then
 fi
 
 WT="$RUNBASE/mandragora-update-wt"
+notify() {
+  "${MANDRAGORA_NOTIFY_BIN:-mandragora-notify}" "$1" >/dev/null 2>&1 || true
+}
+
 cleanup() {
+  local rc=$?
+  case "$rc" in
+    0 | 2 | 3) ;;
+    *) [ "$AUTO" -eq 1 ] && notify "mandragora-update stopped with exit $rc before finishing; nothing was switched." ;;
+  esac
   rm -f "${LOCKFILE}.pid"
   if [ -z "$RESUME_WT" ] && [ "$KEEP_WT" != 1 ] && [ -d "$WT" ]; then
     git -C "$FLAKE" worktree remove --force "$WT" 2>/dev/null || rm -rf "$WT"
@@ -90,9 +99,9 @@ phase() { printf '==> %s\n' "$*"; }
 
 notify_pending() {
   local reason="$1"
-  mkdir -p "$STATUSDIR"
-  { echo "pending since: $(date -Is)"; echo "reason: $reason"; } > "$STATUSDIR/pending.txt"
+  { mkdir -p "$STATUSDIR" && { echo "pending since: $(date -Is)"; echo "reason: $reason"; } > "$STATUSDIR/pending.txt"; } 2>/dev/null || true
   echo "==> PENDING: $reason (recorded at $STATUSDIR/pending.txt)" >&2
+  notify "System update not applied: $reason"
 }
 
 rev_as_of_days() {
@@ -103,18 +112,10 @@ rev_as_of_days() {
 }
 
 ALLOWLIST="$WT/.local/share/mandragora-update/expected-local-builds.txt"
-TRIVIAL='\.conf\.drv$|\.conf$|X-Restart-Triggers|X-Reload-Triggers|abstractions-|\.patch\.drv$|-fmt(-|\.)|texlive|^hm_|-archive\.tar|\.tgz$|\.tar\.gz$|\.zip$|-source\.drv$|tmpfiles|^unit-|\.(service|mount|target|timer|socket|slice)\.drv$|^etc-|^[0-9]+-'
-HEAVY='libreoffice|^wine|chromium|webkit|qtwebengine|electron|cuda_(nvcc|cudart|cccl|nvml|libcublas)|^llvm|llvm-|rustc|^gcc-[0-9]|^glibc-2|linux-[0-9].*-modules|nodejs-[0-9]|ollama|open-webui-frontend|firefox-[0-9]|thunderbird|blender|tensorflow|^torch|^ghc-'
 
 heavy_builds() {
-  local logf="$1" built
-  built=$(sed -n '/ will be built:/,/ will be fetched/{/^  \/nix\/store\//p}' "$logf" \
-            | sed -E 's/^ *\/nix\/store\/[a-z0-9]+-//; s/\.drv$//')
-  printf '%s\n' "$built" \
-    | grep -Ev "$TRIVIAL" 2>/dev/null \
-    | grep -Ei "$HEAVY" 2>/dev/null \
-    | { if [ -f "$ALLOWLIST" ]; then grep -Evf "$ALLOWLIST"; else cat; fi; } \
-    | sort -u || true
+  mandragora-heavy-builds "$1" "$ALLOWLIST" \
+    || echo "heavy-build check failed; not treating this as download-only"
 }
 
 GATELOG=$(mktemp /tmp/mandragora-update-gate-XXXXXX)

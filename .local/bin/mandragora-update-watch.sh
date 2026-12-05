@@ -8,8 +8,25 @@ NOTIFY="${MANDRAGORA_NOTIFY_BIN:-mandragora-notify}"
 RUNBASE="${XDG_RUNTIME_DIR:-/tmp}"
 WT="$RUNBASE/mandragora-update-watch-wt"
 
-mkdir -p "$STATUSDIR"
 LOG="$STATUSDIR/watch-build.log"
+
+cannot_run() {
+  "$NOTIFY" "The weekly update check could not run: $1" || true
+  exit 1
+}
+
+report() {
+  local state="$1" detail="$2" message="$3" previous
+  previous=$(cut -f4 "$STATUSDIR/$state.txt" 2>/dev/null) || previous=""
+  rm -f "$STATUSDIR/viable.txt" "$STATUSDIR/blocked.txt"
+  printf '%s\t%s\tnixpkgs %s\t%s\n' "$state" "$(date -Is)" "${rev:0:12}" "$detail" > "$STATUSDIR/$state.txt"
+  [ "$previous" = "$detail" ] || "$NOTIFY" "$message" || true
+  exit 0
+}
+
+if ! { mkdir -p "$STATUSDIR" && : > "$LOG"; } 2>/dev/null; then
+  cannot_run "cannot write $STATUSDIR"
+fi
 
 cleanup() {
   git -C "$FLAKE" worktree remove --force "$WT" 2>/dev/null || rm -rf "$WT"
@@ -21,31 +38,28 @@ git -C "$FLAKE" fetch origin >/dev/null 2>&1 || true
 MASTER=$(git -C "$FLAKE" rev-parse refs/heads/master)
 rm -rf "$WT"
 git -C "$FLAKE" worktree prune 2>/dev/null || true
-git -C "$FLAKE" worktree add --detach "$WT" "$MASTER" >/dev/null 2>&1 || exit 0
-cd "$WT" || exit 0
+git -C "$FLAKE" worktree add --detach "$WT" "$MASTER" >/dev/null 2>&1 || cannot_run "could not create a worktree of $FLAKE"
+cd "$WT" || cannot_run "could not enter $WT"
 
-nix flake update >/dev/null 2>&1 || { echo "flake update failed" >"$LOG"; exit 0; }
-
-sed -i 's/\bsilver-searcher\b/silver-searcher-ng/g' \
-  nix/modules/shared/home-cli.nix nix/modules/user/home.nix 2>/dev/null || true
-printf '_:\n\n{\n  nixpkgs.overlays = [ ];\n}\n' > nix/modules/shared/overlays.nix
+nix flake update >>"$LOG" 2>&1 || cannot_run "nix flake update failed (see $LOG)"
 
 rev=$(nix flake metadata "$WT" --json 2>/dev/null \
   | grep -oE '"nixpkgs"[^}]*"rev":"[0-9a-f]{40}"' | grep -oE '[0-9a-f]{40}' | head -1)
 
-if nix build ".#nixosConfigurations.${HOST}.config.system.build.toplevel" \
-     --no-link --keep-going >"$LOG" 2>&1; then
-  was_blocked=1
-  [ -f "$STATUSDIR/viable.txt" ] && was_blocked=0
-  echo "viable $(date -Is) nixpkgs ${rev}" > "$STATUSDIR/viable.txt"
-  rm -f "$STATUSDIR/blocked.txt" 2>/dev/null || true
-  if [ "$was_blocked" -eq 1 ]; then
-    "$NOTIFY" "Mandragora update is viable again — the nixpkgs window cleared (nixpkgs ${rev:0:12}). It builds clean. Run: mandragora-update"
-  fi
-else
-  reason=$(grep -m1 -iE "of_gpio|bootloader cannot find|has been removed|marked as insecure|error: builder" "$LOG" \
-    | sed -E 's/^\s+//; s/^> //' | cut -c1-120)
-  echo "blocked $(date -Is) nixpkgs ${rev}: ${reason:-see watch-build.log}" > "$STATUSDIR/blocked.txt"
-  rm -f "$STATUSDIR/viable.txt" 2>/dev/null || true
+if ! nix build ".#nixosConfigurations.${HOST}.config.system.build.toplevel" --dry-run >>"$LOG" 2>&1; then
+  reason=$({ grep -m1 -iE "has been removed|no longer has any effect|marked as insecure|does not exist" "$LOG" \
+    || grep -m1 -E "^error: .+" "$LOG"; } | sed -E 's/^\s+//; s/^- //' | cut -c1-160)
+  report blocked "${reason:-evaluation failed, see $LOG}" \
+    "Update check: the newest nixpkgs does not evaluate with this config: ${reason:-see $LOG}"
 fi
-exit 0
+
+heavy=$(mandragora-heavy-builds "$LOG" "$WT/.local/share/mandragora-update/expected-local-builds.txt") \
+  || heavy="heavy-build check failed"
+if [ -n "$heavy" ]; then
+  heavy=$(printf '%s' "$heavy" | tr '\n' ' ')
+  report blocked "would compile: $heavy" \
+    "Update check: the newest nixpkgs would compile heavy packages locally ($heavy). It will be retried next week."
+fi
+
+report viable "download-only" \
+  "Update check: the newest nixpkgs is download-only. Run mandragora-update (or Fix all on the security tile) to apply it."

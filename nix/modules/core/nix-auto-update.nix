@@ -8,7 +8,20 @@ let
     builtins.readFile ../../../.local/bin/mandragora-update-watch.sh
   );
   notifyBin = import ../../pkgs/mandragora-notify.nix { inherit pkgs; };
+  heavyBin = pkgs.writeShellApplication {
+    name = "mandragora-heavy-builds";
+    runtimeInputs = [
+      config.nix.package
+      pkgs.jq
+      pkgs.gnused
+      pkgs.gnugrep
+      pkgs.coreutils
+    ];
+    text = builtins.readFile ../../../.local/bin/mandragora-heavy-builds.sh;
+  };
   buildPath = [
+    heavyBin
+    notifyBin
     config.nix.package
     pkgs.nixos-rebuild
     pkgs.git
@@ -28,6 +41,7 @@ in
     updateBin
     watchBin
     notifyBin
+    heavyBin
   ];
 
   systemd.tmpfiles.rules = [ "d /persistent/mandragora-update 0755 m users - -" ];
@@ -43,6 +57,7 @@ in
     environment = {
       MANDRAGORA_REPO = "/etc/nixos/mandragora";
       MANDRAGORA_HOST = "mandragora-desktop";
+      MANDRAGORA_NOTIFY_BIN = "${notifyBin}/bin/mandragora-notify";
       HOME = "/root";
     };
     serviceConfig = {
@@ -55,7 +70,7 @@ in
   };
 
   systemd.services.mandragora-update-watch = {
-    description = "Weekly build-test of the pending nixpkgs update; pings when it builds clean (never switches)";
+    description = "Weekly dry-run of the pending nixpkgs update; notifies whether it is download-only (never builds, never switches)";
     after = [
       "network-online.target"
       "nix-daemon.service"
