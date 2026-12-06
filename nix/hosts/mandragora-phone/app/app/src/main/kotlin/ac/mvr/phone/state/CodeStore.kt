@@ -12,6 +12,7 @@ import ac.mvr.phone.net.CodeProviders
 import ac.mvr.phone.net.CodeSession
 import ac.mvr.phone.net.CodeStatus
 import ac.mvr.phone.net.CodeTime
+import ac.mvr.phone.net.CodeUsage
 import ac.mvr.phone.net.ScreenAsk
 import ac.mvr.phone.net.SessionSettings
 import ac.mvr.phone.logic.Draft
@@ -339,6 +340,14 @@ class CodeStore(private val store: Store) {
     suspend fun find(query: String): List<CodeSession> {
         val client = client("claude") ?: throw IOException("desktop unreachable")
         return client.find(query, 80).filterNot { hidden(it.directory) }
+    }
+
+    private val usageFlow = MutableStateFlow<CodeUsage?>(null)
+    val usage: StateFlow<CodeUsage?> = usageFlow
+
+    suspend fun refreshUsage() {
+        val client = client("claude") ?: throw IOException("desktop unreachable")
+        usageFlow.value = client.usage()
     }
 
     suspend fun watchList() {

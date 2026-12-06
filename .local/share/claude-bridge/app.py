@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import random
 import re
 import os
 import secrets
@@ -11,6 +12,7 @@ import subprocess
 import textwrap
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from hashlib import sha1
 from dataclasses import dataclass, field
@@ -127,9 +129,16 @@ TAIL_REACH = (65536, 1048576)
 COMMANDS_TTL = 300
 COMMAND_ELSEWHERE = re.compile(r"sessions only\)\s*$")
 tail_models: dict[Path, tuple[tuple[int, int], str | None]] = {}
+CLAUDE_CREDENTIALS = HOME / ".claude" / ".credentials.json"
+CLAUDE_USAGE_URL = os.environ.get("CLAUDE_BRIDGE_CLAUDE_USAGE_URL", "https://api.anthropic.com/api/oauth/usage")
+DEEPSEEK_BALANCE_URL = os.environ.get("CLAUDE_BRIDGE_DEEPSEEK_BALANCE_URL", "https://api.deepseek.com/user/balance")
+USAGE_FRESH_SECONDS = 60
+USAGE_BACKOFF_CAP = 1800
+USAGE_WINDOWS = (("five_hour", "session"), ("seven_day", "week"), ("seven_day_opus", "week · opus"), ("seven_day_sonnet", "week · sonnet"))
 
 PASSWORD = web.AppKey("password", object)
 BRIDGE = web.AppKey("bridge", object)
+USAGE = web.AppKey("usage", object)
 
 
 def now_ms() -> int:
@@ -1322,6 +1331,152 @@ class Bridge:
         return [ask.payload for ask in self.asks.values() if ask.kind == kind]
 
 
+class UsageError(Exception):
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def retry_seconds(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        return None
+
+
+def iso_ms(value: object) -> int | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return int(datetime.fromisoformat(value).timestamp() * 1000)
+    except ValueError:
+        return None
+
+
+def limit_label(item: dict) -> str:
+    group = str(item.get("group") or "")
+    kind = str(item.get("kind") or group)
+    scope = item.get("scope")
+    name = scope.get("display_name") if isinstance(scope, dict) else scope
+    base = {"session": "session", "weekly": "week"}.get(group, group or kind)
+    if isinstance(name, str) and name:
+        return f"{base} · {name.lower()}"
+    if group == "weekly" and kind not in ("weekly", "weekly_all"):
+        return f"week · {kind.removeprefix('weekly_').replace('_', ' ')}"
+    return base
+
+
+def claude_limits(body: dict) -> list[dict]:
+    limits = []
+    for item in body.get("limits") or []:
+        if not isinstance(item, dict):
+            continue
+        percent = item.get("percent_precise")
+        if not isinstance(percent, (int, float)):
+            percent = item.get("percent")
+        if isinstance(percent, (int, float)):
+            limits.append({"label": limit_label(item), "percent": float(percent), "resetsAt": iso_ms(item.get("resets_at"))})
+    if limits:
+        return limits
+    for key, label in USAGE_WINDOWS:
+        window = body.get(key)
+        if not isinstance(window, dict):
+            continue
+        percent = window.get("utilization_precise")
+        if not isinstance(percent, (int, float)):
+            percent = window.get("utilization")
+        if isinstance(percent, (int, float)):
+            limits.append({"label": label, "percent": float(percent), "resetsAt": iso_ms(window.get("resets_at"))})
+    return limits
+
+
+async def fetch_usage_json(http: ClientSession, url: str, headers: dict, who: str) -> dict:
+    async with http.get(url, headers=headers) as response:
+        if response.status in (401, 403):
+            raise UsageError(f"{who} refused the desktop's sign-in")
+        if response.status == 429:
+            raise UsageError(f"{who} asked to slow down", retry_seconds(response.headers.get("Retry-After")))
+        if response.status != 200:
+            raise UsageError(f"{who} answered {response.status}")
+        body = await response.json(content_type=None)
+    if not isinstance(body, dict):
+        raise UsageError(f"{who} answered something unreadable")
+    return body
+
+
+def claude_token() -> str | None:
+    # Read-only on purpose: Claude Code owns the OAuth refresh, and refreshing here
+    # would rotate the refresh token out from under every desktop session.
+    try:
+        oauth = json.loads(CLAUDE_CREDENTIALS.read_text(encoding="utf-8")).get("claudeAiOauth") or {}
+    except (OSError, ValueError, AttributeError):
+        return None
+    return oauth.get("accessToken") or None
+
+
+def deepseek_key() -> str | None:
+    try:
+        return DEEPSEEK_KEY_FILE.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+async def claude_usage(http: ClientSession) -> dict:
+    token = claude_token()
+    if not token:
+        raise UsageError("not signed in on the desktop")
+    headers = {"Authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20", "User-Agent": VERSION}
+    body = await fetch_usage_json(http, CLAUDE_USAGE_URL, headers, "Anthropic")
+    return {"limits": claude_limits(body)}
+
+
+async def deepseek_usage(http: ClientSession) -> dict:
+    key = deepseek_key()
+    if not key:
+        raise UsageError("no DeepSeek key on the desktop")
+    body = await fetch_usage_json(http, DEEPSEEK_BALANCE_URL, {"Authorization": f"Bearer {key}", "Accept": "application/json"}, "DeepSeek")
+    balances = [
+        {"currency": str(info.get("currency") or ""), "total": str(info.get("total_balance") or "0")}
+        for info in body.get("balance_infos") or []
+        if isinstance(info, dict)
+    ]
+    return {"available": bool(body.get("is_available")), "balances": balances}
+
+
+@dataclass
+class UsageSource:
+    fetch: Callable[[ClientSession], Awaitable[dict]]
+    value: dict | None = None
+    at: float = 0.0
+    error: str | None = None
+    misses: int = 0
+    next_try: float = 0.0
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    def failed(self, now: float, message: str, retry_after: float | None) -> None:
+        self.misses += 1
+        self.error = message
+        wait = min(USAGE_FRESH_SECONDS * 2 ** self.misses, USAGE_BACKOFF_CAP) * random.uniform(0.8, 1.2)
+        self.next_try = now + max(wait, retry_after or 0.0)
+
+    async def read(self) -> dict:
+        async with self.lock:
+            now = time.time()
+            if now >= self.next_try:
+                try:
+                    async with ClientSession(timeout=ClientTimeout(total=15)) as http:
+                        self.value = await self.fetch(http)
+                    self.at, self.error, self.misses = now, None, 0
+                    self.next_try = now + USAGE_FRESH_SECONDS
+                except UsageError as err:
+                    self.failed(now, str(err), err.retry_after)
+                except (ClientError, asyncio.TimeoutError, OSError, ValueError):
+                    self.failed(now, "unreachable from the desktop", None)
+            return (self.value or {}) | {"at": int(self.at * 1000) if self.at else None, "error": self.error}
+
+
 def json_error(message: str, status: int) -> web.Response:
     return web.json_response({"error": message}, status=status)
 
@@ -1361,6 +1516,12 @@ async def providers(request: web.Request) -> web.Response:
 
 async def config(request: web.Request) -> web.Response:
     return web.json_response({"model": "claude/default"})
+
+
+async def usage(request: web.Request) -> web.Response:
+    sources = request.app[USAGE]
+    claude, deepseek = await asyncio.gather(sources["claude"].read(), sources["deepseek"].read())
+    return web.json_response({"claude": claude, "deepseek": deepseek})
 
 
 async def projects(request: web.Request) -> web.Response:
@@ -2615,6 +2776,7 @@ def make_app() -> web.Application:
     app = web.Application(middlewares=[auth_middleware], client_max_size=32 * 1024 * 1024)
     app[PASSWORD] = load_password()
     app[BRIDGE] = Bridge()
+    app[USAGE] = {"claude": UsageSource(claude_usage), "deepseek": UsageSource(deepseek_usage)}
     app.on_startup.append(start_watcher)
     app.on_shutdown.append(close_streams)
     app.on_cleanup.append(stop_watcher)
@@ -2623,6 +2785,7 @@ def make_app() -> web.Application:
     app.router.add_get("/global/health", health)
     app.router.add_get("/provider", providers)
     app.router.add_get("/config", config)
+    app.router.add_get("/usage", usage)
     app.router.add_get("/project", projects)
     app.router.add_get("/session", sessions)
     app.router.add_get("/find", find)

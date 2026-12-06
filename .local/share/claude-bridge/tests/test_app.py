@@ -750,3 +750,143 @@ def test_a_rewind_refuses_what_it_cannot_branch(tmp_path, monkeypatch, body, liv
     bridge, calls = rewind_bridge(tmp_path, monkeypatch, live=live)
     assert call_rewind(bridge, "old", body).status == status
     assert calls["forked"] == [] and calls["submitted"] == []
+
+
+USAGE_BODY = {
+    "five_hour": {"utilization": 66.0, "utilization_precise": 65.2, "resets_at": "2026-12-06T21:09:59.973210+00:00"},
+    "seven_day": {"utilization": 35.0, "utilization_precise": 34.7, "resets_at": "2026-12-12T19:59:59.973231+00:00"},
+    "limits": [
+        {"kind": "session", "group": "session", "percent": 66, "percent_precise": 65.2, "resets_at": "2026-12-06T21:09:59.973210+00:00", "scope": None},
+        {"kind": "weekly_all", "group": "weekly", "percent": 35, "percent_precise": None, "resets_at": "2026-12-12T19:59:59.973231+00:00", "scope": None},
+        {"kind": "weekly_scoped", "group": "weekly", "percent": 12, "resets_at": None, "scope": {"display_name": "Opus"}},
+        {"kind": "weekly_sonnet", "group": "weekly", "percent": 4, "resets_at": "not a date"},
+    ],
+}
+
+
+def test_claude_limits_read_the_server_s_own_list():
+    limits = app.claude_limits(USAGE_BODY)
+    assert [item["label"] for item in limits] == ["session", "week", "week · opus", "week · sonnet"]
+    assert [item["percent"] for item in limits] == [65.2, 35.0, 12.0, 4.0]
+    assert limits[0]["resetsAt"] == int(datetime(2026, 12, 6, 21, 9, 59, 973210, tzinfo=timezone.utc).timestamp() * 1000)
+    assert limits[2]["resetsAt"] is None and limits[3]["resetsAt"] is None
+
+
+def test_claude_limits_fall_back_to_the_named_windows():
+    body = {key: value for key, value in USAGE_BODY.items() if key != "limits"} | {"seven_day_opus": None}
+    assert [(item["label"], item["percent"]) for item in app.claude_limits(body)] == [("session", 65.2), ("week", 34.7)]
+    assert app.claude_limits({}) == []
+
+
+def serve_usage(monkeypatch, tmp_path, answers):
+    seen = []
+
+    async def handler(request):
+        seen.append((request.path, dict(request.headers)))
+        status, body, headers = answers[request.path]
+        return app.web.json_response(body, status=status, headers=headers)
+
+    async def run(fetch):
+        server = app.web.Application()
+        server.router.add_get("/usage", handler)
+        server.router.add_get("/balance", handler)
+        runner = app.web.AppRunner(server)
+        await runner.setup()
+        site = app.web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        monkeypatch.setattr(app, "CLAUDE_USAGE_URL", f"http://127.0.0.1:{port}/usage")
+        monkeypatch.setattr(app, "DEEPSEEK_BALANCE_URL", f"http://127.0.0.1:{port}/balance")
+        try:
+            async with app.ClientSession() as http:
+                return await fetch(http)
+        finally:
+            await runner.cleanup()
+
+    creds = tmp_path / "creds.json"
+    creds.write_text(json.dumps({"claudeAiOauth": {"accessToken": "tok", "subscriptionType": "pro"}}))
+    key = tmp_path / "key"
+    key.write_text("sk-test\n")
+    monkeypatch.setattr(app, "CLAUDE_CREDENTIALS", creds)
+    monkeypatch.setattr(app, "DEEPSEEK_KEY_FILE", key)
+    return run, seen
+
+
+def test_claude_usage_asks_with_the_desktop_sign_in(tmp_path, monkeypatch):
+    run, seen = serve_usage(monkeypatch, tmp_path, {"/usage": (200, USAGE_BODY, None)})
+    answer = app.asyncio.run(run(app.claude_usage))
+    assert answer["limits"][0]["label"] == "session"
+    assert seen[0][1]["Authorization"] == "Bearer tok"
+    assert seen[0][1]["anthropic-beta"] == "oauth-2025-04-20"
+
+
+def test_deepseek_usage_reads_every_balance(tmp_path, monkeypatch):
+    body = {"is_available": True, "balance_infos": [{"currency": "USD", "total_balance": "58.51"}, "junk"]}
+    run, seen = serve_usage(monkeypatch, tmp_path, {"/balance": (200, body, None)})
+    assert app.asyncio.run(run(app.deepseek_usage)) == {"available": True, "balances": [{"currency": "USD", "total": "58.51"}]}
+    assert seen[0][1]["Authorization"] == "Bearer sk-test"
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "message", "retry"),
+    [
+        (401, None, "Anthropic refused the desktop's sign-in", None),
+        (429, {"Retry-After": "120"}, "Anthropic asked to slow down", 120.0),
+        (429, {"Retry-After": "soon"}, "Anthropic asked to slow down", None),
+        (500, None, "Anthropic answered 500", None),
+    ],
+)
+def test_claude_usage_names_what_went_wrong(tmp_path, monkeypatch, status, headers, message, retry):
+    run, _ = serve_usage(monkeypatch, tmp_path, {"/usage": (status, {"error": "x"}, headers)})
+    with pytest.raises(app.UsageError) as caught:
+        app.asyncio.run(run(app.claude_usage))
+    assert str(caught.value) == message and caught.value.retry_after == retry
+
+
+def test_usage_without_credentials_says_so(tmp_path, monkeypatch):
+    run, seen = serve_usage(monkeypatch, tmp_path, {})
+    monkeypatch.setattr(app, "CLAUDE_CREDENTIALS", tmp_path / "missing.json")
+    monkeypatch.setattr(app, "DEEPSEEK_KEY_FILE", tmp_path / "missing")
+    for fetch, message in ((app.claude_usage, "not signed in on the desktop"), (app.deepseek_usage, "no DeepSeek key on the desktop")):
+        with pytest.raises(app.UsageError, match=message):
+            app.asyncio.run(run(fetch))
+    assert seen == []
+
+
+def test_a_usage_source_keeps_its_last_answer_and_backs_off(monkeypatch):
+    clock = {"now": 1000.0}
+    answers = [{"limits": [1]}, app.UsageError("Anthropic asked to slow down", 600), {"limits": [2]}]
+    calls = []
+
+    async def fetch(_http):
+        calls.append(clock["now"])
+        answer = answers[len(calls) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(app.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(app.random, "uniform", lambda a, b: 1.0)
+    source = app.UsageSource(fetch)
+    read = lambda: app.asyncio.run(source.read())  # noqa: E731
+    assert read() == {"limits": [1], "at": 1000000, "error": None}
+    clock["now"] += 30
+    assert read()["limits"] == [1] and len(calls) == 1
+    clock["now"] += 31
+    assert read() == {"limits": [1], "at": 1000000, "error": "Anthropic asked to slow down"}
+    assert source.next_try == clock["now"] + 600
+    clock["now"] += 300
+    read()
+    assert len(calls) == 2
+    clock["now"] += 301
+    assert read() == {"limits": [2], "at": int(clock["now"] * 1000), "error": None}
+    assert source.misses == 0
+
+
+def test_a_usage_source_that_never_answered_says_why(monkeypatch):
+    async def fetch(_http):
+        raise app.ClientError("down")
+
+    source = app.UsageSource(fetch)
+    assert app.asyncio.run(source.read()) == {"at": None, "error": "unreachable from the desktop"}
+    assert source.misses == 1

@@ -18,6 +18,11 @@ import ac.mvr.phone.logic.squashCalls
 import ac.mvr.phone.logic.stoppedTurns
 import ac.mvr.phone.logic.before
 import ac.mvr.phone.logic.turnOpeners
+import ac.mvr.phone.logic.deepseekValue
+import ac.mvr.phone.logic.staleLabel
+import ac.mvr.phone.logic.usageShare
+import ac.mvr.phone.logic.usageValue
+import java.time.ZoneId
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -1327,6 +1332,53 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     }
 }
 
+private const val USAGE_POLL_MS = 60_000L
+
+@Composable
+private fun UsagePanel(store: Store) {
+    val scheme = MaterialTheme.colorScheme
+    val usage by store.code.usage.collectAsStateWithLifecycle()
+    var failed by remember { mutableStateOf(false) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            try {
+                store.code.refreshUsage()
+                failed = false
+            } catch (err: CancellationException) {
+                throw err
+            } catch (err: Exception) {
+                failed = true
+            }
+            now = System.currentTimeMillis()
+            delay(USAGE_POLL_MS)
+        }
+    }
+    val zone = remember { ZoneId.systemDefault() }
+    val current = usage
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp)
+            .clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainerLow).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (current == null) {
+            Label(if (failed) "limits · the desktop did not answer" else "limits · asking the desktop")
+            return@Column
+        }
+        current.claude.limits.forEach { limit ->
+            Meter("claude ${limit.label}", usageValue(limit, now, zone), usageShare(limit))
+        }
+        staleLabel(current.claude.error, current.claude.at, zone)?.let { Label("claude · $it", color = scheme.error) }
+        val deepseek = current.deepseek
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Label("deepseek")
+            Label(deepseekValue(deepseek), color = if (deepseek.balances.isEmpty() || !deepseek.available) scheme.error else scheme.outline)
+        }
+        if (deepseek.balances.isNotEmpty()) staleLabel(deepseek.error, deepseek.at, zone)?.let { Label("deepseek · $it", color = scheme.error) }
+        if (failed) Label("the desktop did not answer · showing the last numbers", color = scheme.error)
+    }
+}
+
 @Composable
 fun SessionsScreen(store: Store, onOpenSession: () -> Unit, onCollapse: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -1368,6 +1420,7 @@ fun SessionsScreen(store: Store, onOpenSession: () -> Unit, onCollapse: () -> Un
             }
             Notice(store, Modifier.padding(horizontal = 14.dp))
         }
+        UsagePanel(store)
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },

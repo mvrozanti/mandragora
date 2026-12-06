@@ -195,6 +195,21 @@ data class CodeProviders(
     val default: Map<String, String> = emptyMap(),
 )
 
+@Serializable
+data class UsageLimit(val label: String, val percent: Double = 0.0, val resetsAt: Long? = null)
+
+@Serializable
+data class ClaudeUsage(val limits: List<UsageLimit> = emptyList(), val at: Long? = null, val error: String? = null)
+
+@Serializable
+data class Balance(val currency: String = "", val total: String = "0")
+
+@Serializable
+data class DeepseekUsage(val available: Boolean = true, val balances: List<Balance> = emptyList(), val at: Long? = null, val error: String? = null)
+
+@Serializable
+data class CodeUsage(val claude: ClaudeUsage = ClaudeUsage(), val deepseek: DeepseekUsage = DeepseekUsage())
+
 data class CodeEvent(val type: String, val properties: JsonObject)
 
 class CodeClient(val id: String, private val baseUrl: () -> String, private val access: () -> CodeAccess?) {
@@ -230,6 +245,8 @@ class CodeClient(val id: String, private val baseUrl: () -> String, private val 
         json.decodeFromString(Http.get(url("/command", directory), headers()))
 
     suspend fun providers(): CodeProviders = json.decodeFromString(Http.get(url("/provider"), headers()))
+
+    suspend fun usage(): CodeUsage = json.decodeFromString(Http.get(url("/usage"), headers()))
 
     suspend fun configuredModel(): String? =
         Http.obj(Http.get(url("/config"), headers()))["model"]?.jsonPrimitive?.contentOrNull
