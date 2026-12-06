@@ -312,6 +312,17 @@ else
   git -C "$FLAKE" update-ref refs/heads/master "$NEW_COMMIT"
 fi
 
+# update-ref moves master but not the main checkout, which then holds the old
+# lock as a staged change that the next commit there would land as a revert.
+if git -C "$FLAKE" diff --quiet "$NEW_COMMIT^" -- flake.lock 2>/dev/null \
+   && git -C "$FLAKE" diff --cached --quiet "$NEW_COMMIT^" -- flake.lock 2>/dev/null; then
+  if [ "$(id -u)" -eq 0 ]; then
+    runuser -u "$(stat -c %U "$FLAKE")" -- git -C "$FLAKE" checkout HEAD -- flake.lock
+  else
+    git -C "$FLAKE" checkout HEAD -- flake.lock
+  fi
+fi
+
 cd "$FLAKE"
 ATTEMPTS=${MANDRAGORA_PUSH_ATTEMPTS:-3}
 n=0

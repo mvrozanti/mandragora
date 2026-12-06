@@ -122,6 +122,21 @@ toplevel=$(as_owner env -u XDG_CACHE_HOME -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u
   "$pinned#nixosConfigurations.\"$config\".config.system.build.toplevel")
 printf 'nixos-rebuild guard: built %s as %s in %ss; activating it as root\n' "$toplevel" "$owner" "$(( $(date +%s) - build_started ))" >&2
 
+# A new kernel or kernel module (the NVIDIA driver) cannot load into the running
+# kernel, so activating it live leaves the new userspace driver talking to the old
+# module. On 2026-12-06 one session's live switch onto a staged kernel bump broke
+# nvidia-smi ("Driver/library version mismatch") and restarted audio mid-session.
+if [ "$action" != boot ]; then
+  for part in kernel kernel-modules; do
+    booted_part=$(readlink -f "/run/booted-system/$part") || continue
+    [ "$(readlink -f "$toplevel/$part")" = "$booted_part" ] && continue
+    [ "$action" = switch ] || refuse "this build changes the $part of the running boot, which $action cannot load; use boot and reboot."
+    printf 'nixos-rebuild guard: this build changes the %s of the running boot, so it is staged for the next boot instead of switched live; reboot to apply it\n' "$part" >&2
+    action=boot
+    break
+  done
+fi
+
 rc=0
 "$real" "$action" --no-reexec --store-path "$toplevel" || rc=$?
 exit "$rc"
