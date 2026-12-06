@@ -109,6 +109,8 @@ in
       ];
       "org.freedesktop.impl.portal.Screenshot" = [ "hyprland" ];
       "org.freedesktop.impl.portal.ScreenCast" = [ "hyprland" ];
+      # No idle daemon owns org.freedesktop.ScreenSaver, so the gtk backend fails every call.
+      "org.freedesktop.impl.portal.Inhibit" = [ "none" ];
     };
   };
 
