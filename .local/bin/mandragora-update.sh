@@ -77,6 +77,7 @@ if pgrep -x nixos-rebuild >/dev/null 2>&1; then
 fi
 
 WT="$RUNBASE/mandragora-update-wt"
+NOTIFIED=0
 notify() {
   "${MANDRAGORA_NOTIFY_BIN:-mandragora-notify}" "$1" >/dev/null 2>&1 || true
 }
@@ -85,7 +86,7 @@ cleanup() {
   local rc=$?
   case "$rc" in
     0 | 2 | 3) ;;
-    *) [ "$AUTO" -eq 1 ] && notify "mandragora-update stopped with exit $rc before finishing; nothing was switched." ;;
+    *) [ "$AUTO" -eq 1 ] && [ "$NOTIFIED" -eq 0 ] && notify "mandragora-update stopped with exit $rc before finishing; nothing was switched." ;;
   esac
   rm -f "${LOCKFILE}.pid"
   if [ -z "$RESUME_WT" ] && [ "$KEEP_WT" != 1 ] && [ -d "$WT" ]; then
@@ -102,6 +103,7 @@ notify_pending() {
   { mkdir -p "$STATUSDIR" && { echo "pending since: $(date -Is)"; echo "reason: $reason"; } > "$STATUSDIR/pending.txt"; } 2>/dev/null || true
   echo "==> PENDING: $reason (recorded at $STATUSDIR/pending.txt)" >&2
   notify "System update not applied: $reason"
+  NOTIFIED=1
 }
 
 rev_as_of_days() {
@@ -207,8 +209,9 @@ else
 fi
 
 FETCH_LINE=$(grep -m1 'will be fetched' "$GATELOG" | sed -E 's/^[^(]*\(//; s/\).*//' || true)
-NIXPKGS_REV=$(nix flake metadata "$WT" --json 2>/dev/null \
-  | grep -oE '"nixpkgs"[^}]*"rev":"[0-9a-f]{40}"' | grep -oE '[0-9a-f]{40}' | head -1)
+NIXPKGS_REV=$(nix eval --impure --raw --expr \
+  "let l = builtins.fromJSON (builtins.readFile \"$WT/flake.lock\"); in (builtins.getAttr l.nodes.root.inputs.nixpkgs l.nodes).locked.rev" \
+  2>/dev/null || true)
 
 echo ""
 phase "Update summary:"
@@ -222,7 +225,7 @@ if [ "$DRY" -eq 1 ]; then
 fi
 
 if ! git diff --quiet || ! git diff --cached --quiet || [ -n "$(git status --porcelain)" ]; then
-  git add -A
+  git add -u
   MSG="chore(flake): update nixpkgs to ${NIXPKGS_REV:0:12} (cache-warm, -${CHOSEN_DAYS}d)"
   phase "Committing: $MSG"
   git commit -q -m "$MSG" -m "Vault: none (automated nixpkgs input bump)"

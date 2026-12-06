@@ -43,8 +43,9 @@ cd "$WT" || cannot_run "could not enter $WT"
 
 nix flake update >>"$LOG" 2>&1 || cannot_run "nix flake update failed (see $LOG)"
 
-rev=$(nix flake metadata "$WT" --json 2>/dev/null \
-  | grep -oE '"nixpkgs"[^}]*"rev":"[0-9a-f]{40}"' | grep -oE '[0-9a-f]{40}' | head -1)
+rev=$(nix eval --impure --raw --expr \
+  "let l = builtins.fromJSON (builtins.readFile \"$WT/flake.lock\"); in (builtins.getAttr l.nodes.root.inputs.nixpkgs l.nodes).locked.rev" \
+  2>/dev/null) || rev=""
 
 if ! nix build ".#nixosConfigurations.${HOST}.config.system.build.toplevel" --dry-run >>"$LOG" 2>&1; then
   reason=$({ grep -m1 -iE "has been removed|no longer has any effect|marked as insecure|does not exist" "$LOG" \
