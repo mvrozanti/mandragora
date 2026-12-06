@@ -6,6 +6,7 @@ let
     runtimeInputs = with pkgs; [
       rofi
       procps
+      wl-clipboard
     ];
     text = ''
       export MONEY_XPUB_FILES="${osConfig.sops.secrets."bitcoin/jade_xpub".path}:${

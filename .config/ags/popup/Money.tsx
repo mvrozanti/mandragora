@@ -1,4 +1,6 @@
 import { Gtk } from "ags/gtk4"
+import GLib from "gi://GLib"
+import { execAsync } from "ags/process"
 import { createComputed, createState, For } from "ags"
 import Popup from "../widget/Popup"
 import { Chip, Icon, IconButton, Meter, Scroll, SectionLabel, Segmented } from "../widget/parts"
@@ -17,6 +19,7 @@ type Venue = {
   missing?: boolean
   stale_since?: number
 }
+type Key = { label: string; kind: string; value: string }
 type Basis = { btc: number; usd: number; brl: number; avg_usd: number; avg_brl: number; buys: number; first: number; last: number }
 type Data = {
   total_usd: number | null
@@ -24,6 +27,7 @@ type Data = {
   prices: Record<string, number>
   basis?: Basis | null
   venues: Venue[]
+  keys?: Key[]
   error: string | null
   fetched_at?: number
   unit: Unit
@@ -86,6 +90,8 @@ export default function MoneyPopup() {
   })
   const [busy, setBusy] = createState(false)
   const [hidden, setHidden] = createState(false)
+  const [showKeys, setShowKeys] = createState(false)
+  const [copied, setCopied] = createState("")
 
   const load = () =>
     json<Data>(["money-menu", "json"])
@@ -110,6 +116,46 @@ export default function MoneyPopup() {
       await quiet(["money-menu", "cycle-unit"])
   }
   const mask = (s: string) => (hidden.peek() ? s.replace(/[0-9]/g, "•") : s)
+  const copyKey = async (k: Key) => {
+    try {
+      await execAsync(["money-menu", "copy-key", k.label])
+    } catch (e) {
+      console.error(`money-menu copy-key ${k.label}: ${e}`)
+      return
+    }
+    setCopied(k.label)
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => {
+      if (copied.peek() === k.label) setCopied("")
+      return GLib.SOURCE_REMOVE
+    })
+  }
+
+  const keyRow = (k: Key) => (
+    <box class="row" spacing={12}>
+      <Icon name={k.kind === "EVM address" ? "alternate_email" : "key"} />
+      <box orientation={Gtk.Orientation.VERTICAL} hexpand spacing={4}>
+        <box>
+          <label class="row-title" xalign={0} hexpand label={k.label} />
+          <label class="caption" label={k.kind} />
+        </box>
+        <label
+          class="caption mono"
+          xalign={0}
+          wrap
+          wrapMode={1}
+          maxWidthChars={1}
+          hexpand
+          useMarkup
+          label={hidden((h) => `<span insert_hyphens="false">${h ? "•".repeat(32) : GLib.markup_escape_text(k.value, -1)}</span>`)}
+        />
+      </box>
+      <IconButton
+        icon={copied((c) => (c === k.label ? "check" : "content_copy"))}
+        tooltip={`Copy the ${k.label} ${k.kind === "EVM address" ? "address" : "public key"}`}
+        onClicked={() => copyKey(k)}
+      />
+    </box>
+  )
 
   const holdingRow = (h: Holding) => (
     <box class="row" spacing={12}>
@@ -254,6 +300,21 @@ export default function MoneyPopup() {
           <label class="caption" xalign={0} label="bought on Binance" />
           <label class="caption strong" xalign={0} label={data((d) => mask(d.basis ? `₿ ${btc(d.basis.btc)}` : "—"))} />
           <label class="caption" xalign={0} label={data((d) => (d.basis ? `${d.basis.buys} buys` : ""))} />
+        </box>
+      </box>
+      <box orientation={Gtk.Orientation.VERTICAL} spacing={2} visible={data((d) => (d.keys ?? []).length > 0)}>
+        <button class="row" onClicked={() => setShowKeys(!showKeys.peek())}>
+          <box spacing={12}>
+            <Icon name="key" />
+            <label class="row-title" xalign={0} hexpand label="Public keys" />
+            <label class="caption" label={data((d) => `${(d.keys ?? []).length}`)} />
+            <Icon name={showKeys((s) => (s ? "expand_less" : "expand_more"))} />
+          </box>
+        </button>
+        <box orientation={Gtk.Orientation.VERTICAL} spacing={2} visible={showKeys}>
+          <For each={data((d) => d.keys ?? [])} id={(k: Key) => `${k.label}:${k.value}`}>
+            {keyRow}
+          </For>
         </box>
       </box>
       <box visible={data((d) => !!d.error)} class="error-note" spacing={8}>

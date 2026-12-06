@@ -399,6 +399,20 @@ def read_evm_address():
     return value if re.fullmatch(r"0x[0-9a-fA-F]{40}", value) else None
 
 
+KEY_KINDS = {"zpub": "single-sig zpub", "multisig": "multisig cosigner Zpub"}
+
+
+def public_keys():
+    keys = [
+        {"label": label, "kind": KEY_KINDS.get(classify_key(xpub), "extended public key"), "value": xpub}
+        for label, xpub in read_xpubs()
+    ]
+    address = read_evm_address()
+    if address:
+        keys.append({"label": "evm", "kind": "EVM address", "value": address})
+    return keys
+
+
 def fetch_coingecko_fx():
     try:
         data = http_json(COINGECKO, timeout=15)
@@ -1114,13 +1128,24 @@ def cmd_waybar(_args):
 def cmd_json(_args):
     cache = read_cache()
     if cache is None:
-        print(json.dumps({"total_usd": None, "venues": [], "fx": {}, "prices": {}, "unit": read_unit(), "hidden": read_hidden(), "error": "no cached balance yet"}))
+        print(json.dumps({"total_usd": None, "venues": [], "fx": {}, "prices": {}, "unit": read_unit(), "hidden": read_hidden(), "keys": public_keys(), "error": "no cached balance yet"}))
         return 0
     cache["unit"] = read_unit()
     cache["hidden"] = read_hidden()
     cache["stale"] = time.time() - cache.get("fetched_at", 0) > STALE_AFTER
+    cache["keys"] = public_keys()
     print(json.dumps(cache))
     return 0
+
+
+def cmd_copy_key(args):
+    for key in public_keys():
+        if key["label"] == args.label:
+            # wl-copy forks a server that keeps any inherited pipe open, so a caller reading our stdout would wait for the next copy
+            subprocess.run(["wl-copy"], input=key["value"], text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            return 0
+    print(f"money-menu: no public key labelled {args.label!r}", file=sys.stderr)
+    return 1
 
 
 def cmd_refresh(_args):
@@ -1220,6 +1245,9 @@ def main():
     cycle_parser.set_defaults(func=cmd_cycle_unit)
     hidden_parser = subparsers.add_parser("toggle-hidden", help="hide or reveal the waybar money module")
     hidden_parser.set_defaults(func=cmd_toggle_hidden)
+    copy_key_parser = subparsers.add_parser("copy-key", help="copy one wallet's public key or address to the clipboard")
+    copy_key_parser.add_argument("label")
+    copy_key_parser.set_defaults(func=cmd_copy_key)
     pick_parser = subparsers.add_parser("pick", help="open rofi balance popup")
     pick_parser.set_defaults(func=cmd_pick)
     args = parser.parse_args()
