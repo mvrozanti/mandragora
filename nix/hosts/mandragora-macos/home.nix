@@ -62,7 +62,7 @@ in
     globalExtensions = [ pkgs.tridactyl ];
   };
 
-  programs.zsh.initExtra = builtins.readFile ../../../.config/zsh/zshrc-macos.zsh;
+  programs.zsh.initContent = builtins.readFile ../../../.config/zsh/zshrc-macos.zsh;
 
   programs.kitty = {
     font.size = lib.mkForce 13.5;
