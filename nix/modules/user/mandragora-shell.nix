@@ -54,6 +54,9 @@ in
       Description = "Mandragora shell popups (AGS)";
       PartOf = [ "graphical-session.target" ];
       After = [ "graphical-session.target" ];
+      # D-Bus activation (org.freedesktop.Notifications) can fire at boot under
+      # linger, before Hyprland exports WAYLAND_DISPLAY; skip instead of crash-looping.
+      ConditionEnvironment = "WAYLAND_DISPLAY";
     };
     Service = {
       ExecStart = "${mandragora-shell}/bin/mandragora-shell";

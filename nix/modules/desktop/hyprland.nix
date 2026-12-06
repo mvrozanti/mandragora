@@ -26,6 +26,14 @@ let
     ];
     text = builtins.readFile ../../../.local/bin/x11-workarea-sync.sh;
   };
+  waylandRestartNeeded = pkgs.writeShellApplication {
+    name = "wayland-restart-needed";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.systemd
+    ];
+    text = builtins.readFile ../../../.local/bin/wayland-restart-needed.sh;
+  };
   awwwRestore = pkgs.writeShellApplication {
     name = "awww-restore";
     runtimeInputs = [
@@ -185,6 +193,7 @@ in
         description = "Restart user services holding stale wayland refs after compositor restart";
         serviceConfig = {
           Type = "oneshot";
+          ExecCondition = "${waylandRestartNeeded}/bin/wayland-restart-needed";
           ExecStartPre = "${pkgs.coreutils}/bin/sleep 2";
           ExecStart = [
             "${pkgs.systemd}/bin/systemctl --user try-restart xdg-desktop-portal.service xdg-desktop-portal-hyprland.service monitor-audio-follow.service hyprland-ipc-watch.service usb-watch.service"

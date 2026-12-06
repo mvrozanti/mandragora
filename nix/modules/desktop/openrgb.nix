@@ -62,6 +62,9 @@ let
       fi
       ${pkgs.coreutils}/bin/sleep 0.5
     done
+    # At boot (linger) openrgb starts before login: the mouse hidraw node has no
+    # uaccess ACL yet, and the session applies colours itself once it is up.
+    ${pkgs.systemd}/bin/systemctl --user is-active --quiet graphical-session.target || exit 0
     ${pkgs.systemd}/bin/systemctl --user start rgb-restore.service || true
   '';
 in
