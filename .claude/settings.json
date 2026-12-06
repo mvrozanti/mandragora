@@ -179,7 +179,7 @@
   "skipWorkflowUsageWarning": true,
   "theme": "dark",
   "remoteControlAtStartup": true,
-  "agentPushNotifEnabled": true,
+  "agentPushNotifEnabled": false,
   "skipAutoPermissionPrompt": true,
   "preferredNotifChannel": "notifications_disabled",
   "cleanupPeriodDays": 90
