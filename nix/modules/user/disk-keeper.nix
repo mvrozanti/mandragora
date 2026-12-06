@@ -25,11 +25,28 @@ in
 {
   home.packages = [ diskKeeper ];
 
-  # Hourly: a cheap free-space check that runs the full scan only when free space
-  # dropped 20 GB or the last scan is a day old, so a fast-growing folder is caught
-  # within the hour without walking the whole disk every hour.
+  # The full scan runs nightly at 03:00, when the machine is idle.
+  systemd.user.services.disk-keeper-scan = {
+    Unit.Description = "disk-keeper: nightly scan of the ledger";
+    Service = idle // {
+      ExecStart = "${diskKeeper}/bin/disk-keeper scan";
+    };
+  };
+  systemd.user.timers.disk-keeper-scan = {
+    Unit.Description = "disk-keeper nightly scan";
+    Timer = {
+      OnCalendar = "*-*-* 03:00";
+      RandomizedDelaySec = "15min";
+      Persistent = true;
+    };
+    Install.WantedBy = [ "timers.target" ];
+  };
+
+  # Hourly: a cheap free-space check that runs the full scan early only when free
+  # space dropped 20 GB, so a fast-growing folder is caught within the hour
+  # without walking the whole disk every hour.
   systemd.user.services.disk-keeper-check = {
-    Unit.Description = "disk-keeper: scan when free space drops or daily";
+    Unit.Description = "disk-keeper: scan early when free space drops";
     Service = idle // {
       ExecStart = "${diskKeeper}/bin/disk-keeper check";
     };
