@@ -90,8 +90,7 @@ fun ShareCard(store: Store, onOpen: (String) -> Unit) {
         else -> "${list.size} received"
     }?.let { if (fresh) it else "$it · last known" }
     val now = System.currentTimeMillis()
-    HomeCard {
-        CardHeader("share", subtitle) { onOpen("share") }
+    HomeCard(header = { expanded, onToggle -> CardHeader("share", subtitle, expanded, onToggle) { onOpen("share") } }) {
         sending?.let { SendingLine(it) }
         when {
             list == null -> Label("waiting for the desktop")

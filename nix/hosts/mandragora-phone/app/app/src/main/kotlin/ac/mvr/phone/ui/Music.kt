@@ -128,8 +128,7 @@ fun MusicCard(store: Store, onOpen: (String) -> Unit) {
     val cover by store.cover.collectAsStateWithLifecycle()
     val place = if (now.phoneOwns) "on the phone" else "on the desktop"
     val state = if (now.playing) "playing" else "paused"
-    HomeCard {
-        CardHeader("music", now.next?.let { "next · $it" }) { onOpen("music") }
+    HomeCard(header = { expanded, onToggle -> CardHeader("music", now.next?.let { "next · $it" }, expanded, onToggle) { onOpen("music") } }) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

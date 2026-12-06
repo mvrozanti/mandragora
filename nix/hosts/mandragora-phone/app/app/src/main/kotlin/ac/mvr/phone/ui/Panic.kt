@@ -151,8 +151,16 @@ fun PanicCard(store: Store, onOpen: (String) -> Unit) {
     val lastKill by store.load.lastKill.collectAsStateWithLifecycle()
     val current = state
     val top = current?.hogs?.firstOrNull { it.killable }
-    HomeCard {
-        CardHeader("panic", current?.let { pressureSummary(it) + if (fresh) "" else " · last known" }) { onOpen("panic") }
+    HomeCard(
+        header = { expanded, onToggle ->
+            CardHeader(
+                "panic",
+                current?.let { pressureSummary(it) + if (fresh) "" else " · last known" },
+                expanded,
+                onToggle,
+            ) { onOpen("panic") }
+        },
+    ) {
         if (current == null) {
             Label("waiting for the desktop")
         } else {

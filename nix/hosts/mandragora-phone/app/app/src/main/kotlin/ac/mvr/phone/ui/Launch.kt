@@ -43,8 +43,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun LaunchCard(store: Store, onOpen: (String) -> Unit) {
     val commands by store.launch.commands.collectAsStateWithLifecycle()
     val fresh by store.launch.fresh.collectAsStateWithLifecycle()
-    HomeCard {
-        CardHeader("launch", if (fresh) "${commands.size} commands" else "waiting for the desktop") { onOpen("launch") }
+    HomeCard(
+        header = { expanded, onToggle ->
+            CardHeader(
+                "launch",
+                if (fresh) "${commands.size} commands" else "waiting for the desktop",
+                expanded,
+                onToggle,
+            ) { onOpen("launch") }
+        },
+    ) {
         Text(
             "launch anything on the desktop — apps, scripts, power",
             style = MaterialTheme.typography.bodyMedium,

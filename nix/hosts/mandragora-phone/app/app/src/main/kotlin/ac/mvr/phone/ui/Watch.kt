@@ -130,8 +130,7 @@ fun WatchCard(store: Store, onOpen: (String) -> Unit) {
         open > 0 -> "$open not accepted"
         else -> "all quiet"
     }?.let { if (fresh) it else "$it · last known" }
-    HomeCard {
-        CardHeader("watch", subtitle) { onOpen("watch") }
+    HomeCard(header = { expanded, onToggle -> CardHeader("watch", subtitle, expanded, onToggle) { onOpen("watch") } }) {
         when {
             list == null -> Label("waiting for the desktop")
             newest.isEmpty() -> Label("nothing fired")

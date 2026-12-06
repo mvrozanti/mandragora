@@ -1,5 +1,6 @@
 package ac.mvr.phone.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -10,12 +11,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,11 +30,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,23 +122,54 @@ fun ScreenHeader(title: String, reachable: Boolean, onCollapse: () -> Unit) {
 }
 
 @Composable
-fun CardHeader(name: String, subtitle: String?, onOpen: (() -> Unit)? = null) {
+fun CardHeader(
+    name: String,
+    subtitle: String?,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onOpen: (() -> Unit)? = null,
+) {
     val scheme = MaterialTheme.colorScheme
+    val turn by animateFloatAsState(if (expanded) 180f else 0f, label = "cardChevron")
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = onOpen != null) { onOpen?.invoke() }.padding(vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(name, style = MaterialTheme.typography.titleMedium)
-        Spacer(modifier = Modifier.width(12.dp))
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            if (subtitle != null) Label(subtitle)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClickLabel = if (expanded) "collapse" else "expand", onClick = onToggle)
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(name, style = MaterialTheme.typography.titleMedium)
+            Icon(
+                Icons.Filled.ExpandMore,
+                null,
+                tint = scheme.outline,
+                modifier = Modifier.size(18.dp).rotate(turn),
+            )
         }
-        if (onOpen != null) Icon(Icons.Filled.ChevronRight, null, tint = scheme.outline, modifier = Modifier.size(20.dp))
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = onOpen != null, onClickLabel = "open") { onOpen?.invoke() }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (subtitle != null) Label(subtitle)
+            if (onOpen != null) Icon(Icons.Filled.ChevronRight, null, tint = scheme.outline, modifier = Modifier.size(20.dp))
+        }
     }
 }
 
 @Composable
-fun HomeCard(content: @Composable ColumnScope.() -> Unit) {
+fun HomeCard(
+    header: @Composable (expanded: Boolean, onToggle: () -> Unit) -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var expanded by rememberSaveable { mutableStateOf(true) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -145,8 +177,12 @@ fun HomeCard(content: @Composable ColumnScope.() -> Unit) {
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        content = content,
-    )
+    ) {
+        header(expanded) { expanded = !expanded }
+        AnimatedVisibility(visible = expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        }
+    }
 }
 
 @Composable

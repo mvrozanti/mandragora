@@ -378,8 +378,7 @@ fun CodeCard(store: Store, onOpen: (String) -> Unit) {
         else -> "idle"
     }
     val shown = sessions.filter { active(it, statuses[it.id]) }
-    HomeCard {
-        CardHeader("code", subtitle) { onOpen("sessions") }
+    HomeCard(header = { expanded, onToggle -> CardHeader("code", subtitle, expanded, onToggle) { onOpen("sessions") } }) {
         if (fresh && shown.isEmpty()) Label("nothing open on the desktop")
         shown.forEach { session ->
             key(session.id) {

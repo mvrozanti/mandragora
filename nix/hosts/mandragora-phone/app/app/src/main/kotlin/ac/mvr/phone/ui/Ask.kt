@@ -48,8 +48,7 @@ fun AskCard(store: Store, onOpen: (String) -> Unit) {
         state.busy -> state.activity ?: "working"
         else -> state.model.ifBlank { "idle" }
     }
-    HomeCard {
-        CardHeader("ask", subtitle) { onOpen("ask") }
+    HomeCard(header = { expanded, onToggle -> CardHeader("ask", subtitle, expanded, onToggle) { onOpen("ask") } }) {
         val reply = entries.lastOrNull { it.role == "assistant" }
         Text(
             reply?.text?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: "ask the local model anything, or /help",
