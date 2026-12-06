@@ -1337,7 +1337,7 @@ fun SessionsScreen(store: Store, onOpenSession: () -> Unit, onCollapse: () -> Un
     val shared by store.code.shared.collectAsStateWithLifecycle()
     val uploading by store.code.uploading.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    var showClosed by remember { mutableStateOf(true) }
+    var showClosed by remember { mutableStateOf(!store.prefs.hideClosed.value) }
     var found by remember { mutableStateOf<List<CodeSession>?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(query, closed) {

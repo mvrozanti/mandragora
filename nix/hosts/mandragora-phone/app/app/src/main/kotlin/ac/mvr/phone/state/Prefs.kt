@@ -27,6 +27,9 @@ class Prefs(context: Context) {
     private val squashFlow = MutableStateFlow(sp.getBoolean("squashCalls", true))
     val squashCalls: StateFlow<Boolean> = squashFlow
 
+    private val hideClosedFlow = MutableStateFlow(sp.getBoolean("hideClosed", true))
+    val hideClosed: StateFlow<Boolean> = hideClosedFlow
+
     private val clicksFlow = MutableStateFlow(readClicks())
     val hubClicks: StateFlow<Map<String, Int>> = clicksFlow
 
@@ -79,6 +82,11 @@ class Prefs(context: Context) {
     fun setSquashCalls(value: Boolean) {
         squashFlow.value = value
         sp.edit().putBoolean("squashCalls", value).apply()
+    }
+
+    fun setHideClosed(value: Boolean) {
+        hideClosedFlow.value = value
+        sp.edit().putBoolean("hideClosed", value).apply()
     }
 
     fun setCardOrder(value: List<String>) {

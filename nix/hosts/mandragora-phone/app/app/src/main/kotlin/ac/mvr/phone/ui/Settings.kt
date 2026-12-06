@@ -58,6 +58,7 @@ fun SettingsScreen(store: Store, onCollapse: () -> Unit) {
     val order by store.prefs.cardOrder.collectAsStateWithLifecycle()
     val autoplay by store.prefs.autoplaySkip.collectAsStateWithLifecycle()
     val squash by store.prefs.squashCalls.collectAsStateWithLifecycle()
+    val hideClosed by store.prefs.hideClosed.collectAsStateWithLifecycle()
     val listen by store.prefs.inboxListen.collectAsStateWithLifecycle()
     val forward by store.inbox.forward.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -134,6 +135,13 @@ fun SettingsScreen(store: Store, onCollapse: () -> Unit) {
                         Label(if (squash) "two or more calls in a row show as one line; tap it to open" else "every command, skill and edit gets its own line")
                     }
                     Switch(checked = squash, onCheckedChange = { store.prefs.setSquashCalls(it) })
+                }
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("hide closed sessions", style = MaterialTheme.typography.bodyLarge)
+                        Label(if (hideClosed) "the sessions screen opens on the open ones" else "the sessions screen opens on every session")
+                    }
+                    Switch(checked = hideClosed, onCheckedChange = { store.prefs.setHideClosed(it) })
                 }
             }
             PhotosSection(store)
