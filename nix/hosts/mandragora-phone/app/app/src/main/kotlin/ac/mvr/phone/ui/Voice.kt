@@ -160,7 +160,10 @@ fun VoiceCard(store: Store, onOpen: (String) -> Unit) {
     val status by store.voice.status.collectAsStateWithLifecycle()
     val history by store.voice.history.collectAsStateWithLifecycle()
     val tap = rememberMicTap(store)
-    HomeCard(header = { expanded, onToggle -> CardHeader("voice", statusLine(status), expanded, onToggle) { onOpen("voice") } }) {
+    HomeCard(
+        key = "voice", store = store,
+        header = { expanded, onToggle -> CardHeader("voice", statusLine(status), expanded, onToggle) { onOpen("voice") } },
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             MicButton(phase, 52, tap)
             Column(modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { onOpen("voice") }, verticalArrangement = Arrangement.spacedBy(2.dp)) {

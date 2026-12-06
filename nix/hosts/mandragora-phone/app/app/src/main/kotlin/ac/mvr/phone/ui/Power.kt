@@ -61,7 +61,10 @@ fun PowerCard(store: Store) {
         else -> current.uptime?.let(::uptimeLabel)
     }
     val enabled = reachable && current != null && !current.switching && sent == null
-    HomeCard(header = { expanded, onToggle -> CardHeader("power", subtitle, expanded, onToggle) }) {
+    HomeCard(
+        key = "power", store = store,
+        header = { expanded, onToggle -> CardHeader("power", subtitle, expanded, onToggle) },
+    ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PowerButton("reboot", armed == "reboot", enabled, Modifier.weight(1f)) { store.power.tap("reboot") }
             PowerButton("power off", armed == "poweroff", enabled, Modifier.weight(1f)) { store.power.tap("poweroff") }

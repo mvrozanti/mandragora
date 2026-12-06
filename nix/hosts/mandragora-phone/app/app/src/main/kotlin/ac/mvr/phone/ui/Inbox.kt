@@ -84,7 +84,10 @@ fun InboxCard(store: Store, onOpen: (String) -> Unit) {
         live -> "listening"
         else -> "not listening"
     }
-    HomeCard(header = { expanded, onToggle -> CardHeader("inbox", subtitle, expanded, onToggle) { onOpen("inbox") } }) {
+    HomeCard(
+        key = "inbox", store = store,
+        header = { expanded, onToggle -> CardHeader("inbox", subtitle, expanded, onToggle) { onOpen("inbox") } },
+    ) {
         val newest = items.takeLast(2).reversed()
         if (newest.isEmpty()) Label("nothing from the desktop yet")
         newest.forEach { item ->

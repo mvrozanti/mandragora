@@ -44,6 +44,7 @@ fun LaunchCard(store: Store, onOpen: (String) -> Unit) {
     val commands by store.launch.commands.collectAsStateWithLifecycle()
     val fresh by store.launch.fresh.collectAsStateWithLifecycle()
     HomeCard(
+        key = "launch", store = store,
         header = { expanded, onToggle ->
             CardHeader(
                 "launch",

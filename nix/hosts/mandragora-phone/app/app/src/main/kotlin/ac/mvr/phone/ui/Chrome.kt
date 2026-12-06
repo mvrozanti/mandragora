@@ -30,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -166,10 +165,13 @@ fun CardHeader(
 
 @Composable
 fun HomeCard(
+    key: String,
+    store: Store,
     header: @Composable (expanded: Boolean, onToggle: () -> Unit) -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(true) }
+    val collapsed by store.prefs.collapsedCards.collectAsStateWithLifecycle()
+    val expanded = key !in collapsed
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -178,7 +180,7 @@ fun HomeCard(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        header(expanded) { expanded = !expanded }
+        header(expanded) { store.prefs.setCardCollapsed(key, expanded) }
         AnimatedVisibility(visible = expanded) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         }

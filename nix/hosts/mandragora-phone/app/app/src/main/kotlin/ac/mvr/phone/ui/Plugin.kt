@@ -25,7 +25,10 @@ private const val UNNAMED = "plugin"
 fun PluginCard(store: Store, onOpen: (String) -> Unit) {
     val manifest by store.plugin.manifest.collectAsStateWithLifecycle()
     val subtitle = manifest?.subtitle?.ifBlank { null } ?: if (manifest == null) "waiting for the desktop" else "idle"
-    HomeCard(header = { expanded, onToggle -> CardHeader(manifest?.title ?: UNNAMED, subtitle, expanded, onToggle) { onOpen("plugin") } }) {
+    HomeCard(
+        key = "plugin", store = store,
+        header = { expanded, onToggle -> CardHeader(manifest?.title ?: UNNAMED, subtitle, expanded, onToggle) { onOpen("plugin") } },
+    ) {
         Text(
             "open the conversation",
             style = MaterialTheme.typography.bodyMedium,

@@ -31,7 +31,10 @@ fun BluetoothCard(store: Store) {
         else -> "off"
     }
     val enabled = reachable && on != null
-    HomeCard(header = { expanded, onToggle -> CardHeader("bluetooth", subtitle, expanded, onToggle) }) {
+    HomeCard(
+        key = "bluetooth", store = store,
+        header = { expanded, onToggle -> CardHeader("bluetooth", subtitle, expanded, onToggle) },
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()

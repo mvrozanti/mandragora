@@ -152,6 +152,7 @@ fun PanicCard(store: Store, onOpen: (String) -> Unit) {
     val current = state
     val top = current?.hogs?.firstOrNull { it.killable }
     HomeCard(
+        key = "panic", store = store,
         header = { expanded, onToggle ->
             CardHeader(
                 "panic",

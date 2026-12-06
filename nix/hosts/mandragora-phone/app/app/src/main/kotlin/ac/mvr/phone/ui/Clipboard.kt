@@ -39,7 +39,10 @@ fun ClipboardCard(store: Store, onOpen: (String) -> Unit) {
         mirror -> "mirroring the desktop"
         else -> "on the desktop"
     }
-    HomeCard(header = { expanded, onToggle -> CardHeader("clipboard", subtitle, expanded, onToggle) { onOpen("clipboard") } }) {
+    HomeCard(
+        key = "clipboard", store = store,
+        header = { expanded, onToggle -> CardHeader("clipboard", subtitle, expanded, onToggle) { onOpen("clipboard") } },
+    ) {
         val text = state?.text.orEmpty()
         Text(
             text.ifBlank { "nothing on the desktop clipboard" },

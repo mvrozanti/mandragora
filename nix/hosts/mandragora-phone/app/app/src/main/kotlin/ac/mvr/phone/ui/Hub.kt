@@ -84,7 +84,10 @@ private fun rememberHubView(store: Store): HubView? {
 @Composable
 fun HubCard(store: Store, onOpen: (String) -> Unit) {
     val view = rememberHubView(store)
-    HomeCard(header = { expanded, onToggle -> CardHeader("hub", view?.let { "${it.count} services" }, expanded, onToggle) { onOpen("hub") } }) {
+    HomeCard(
+        key = "hub", store = store,
+        header = { expanded, onToggle -> CardHeader("hub", view?.let { "${it.count} services" }, expanded, onToggle) { onOpen("hub") } },
+    ) {
         Column(
             modifier = Modifier.fillMaxWidth().clickable { onOpen("hub") },
             verticalArrangement = Arrangement.spacedBy(6.dp),

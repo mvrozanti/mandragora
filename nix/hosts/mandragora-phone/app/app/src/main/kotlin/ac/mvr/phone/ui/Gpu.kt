@@ -89,7 +89,10 @@ fun GpuCard(store: Store, onOpen: (String) -> Unit) {
     val freeing by store.gpu.freeing.collectAsStateWithLifecycle()
     val current = state
     val info = current?.gpu
-    HomeCard(header = { expanded, onToggle -> CardHeader("gpu", gpuSubtitle(info)?.let { it + if (fresh) "" else " · last known" }, expanded, onToggle) { onOpen("gpu") } }) {
+    HomeCard(
+        key = "gpu", store = store,
+        header = { expanded, onToggle -> CardHeader("gpu", gpuSubtitle(info)?.let { it + if (fresh) "" else " · last known" }, expanded, onToggle) { onOpen("gpu") } },
+    ) {
         when {
             current == null -> Label("waiting for the desktop")
             info == null -> Label("nvidia-smi did not answer")

@@ -123,7 +123,10 @@ fun MoneyCard(store: Store, onOpen: (String) -> Unit) {
     val unit = MoneyFormat.unitOf(unitPref)
     val cache = data
     val total = cache?.totalUsd
-    HomeCard(header = { expanded, onToggle -> CardHeader("money", cardSubtitle(cache, reachable, nowMs), expanded, onToggle) { onOpen("money") } }) {
+    HomeCard(
+        key = "money", store = store,
+        header = { expanded, onToggle -> CardHeader("money", cardSubtitle(cache, reachable, nowMs), expanded, onToggle) { onOpen("money") } },
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
