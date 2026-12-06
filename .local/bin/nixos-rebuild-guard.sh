@@ -137,15 +137,28 @@ printf 'nixos-rebuild guard: built %s as %s in %ss; activating it as root\n' "$t
 # kernel, so activating it live leaves the new userspace driver talking to the old
 # module. On 2026-12-06 one session's live switch onto a staged kernel bump broke
 # nvidia-smi ("Driver/library version mismatch") and restarted audio mid-session.
+# A new nixpkgs restarts most services live; the same switch cut audio. The
+# operator's rule since then: an update, and every change landed after it,
+# waits for the reboot, so nothing restarts under a running session.
 if [ "$action" != boot ]; then
+  reason=""
   for part in kernel kernel-modules; do
     booted_part=$(readlink -f "/run/booted-system/$part") || continue
-    [ "$(readlink -f "$toplevel/$part")" = "$booted_part" ] && continue
-    [ "$action" = switch ] || refuse "this build changes the $part of the running boot, which $action cannot load; use boot and reboot."
-    printf 'nixos-rebuild guard: this build changes the %s of the running boot, so it is staged for the next boot instead of switched live; reboot to apply it\n' "$part" >&2
-    action=boot
-    break
+    if [ "$(readlink -f "$toplevel/$part")" != "$booted_part" ]; then
+      reason="changes the $part of the running boot"
+      break
+    fi
   done
+  if [ -z "$reason" ] && booted_version=$(cat /run/booted-system/nixos-version 2>/dev/null); then
+    new_version=$(cat "$toplevel/nixos-version" 2>/dev/null) || new_version="unknown"
+    [ "$new_version" = "$booted_version" ] \
+      || reason="moves nixpkgs from the running boot's $booted_version to $new_version"
+  fi
+  if [ -n "$reason" ]; then
+    [ "$action" = switch ] || refuse "this build $reason, which $action cannot apply live; use boot and reboot."
+    printf 'nixos-rebuild guard: this build %s, so it is staged for the next boot instead of switched live; reboot to apply it\n' "$reason" >&2
+    action=boot
+  fi
 fi
 
 rc=0

@@ -8,7 +8,7 @@ SETTLE_DAYS=14
 HEAD_ONLY=0
 DRY=0
 AUTO=0
-ACTION="switch"
+ACTION="boot"
 RESUME_WT=""
 KEEP_WT=0
 STATUSDIR="/persistent/mandragora-update"
@@ -21,7 +21,8 @@ Runs flake update in a throwaway worktree, dry-runs the desktop toplevel to
 split build-from-source vs fetch-from-cache, and refuses to switch onto a lock
 that would compile a heavy uncached package (the Rule-19 oomd trap). If HEAD is
 not cache-warm it settles back to the newest nixos-unstable rev that is
-download-only, then commits the lock bump, switches, promotes to master, pushes.
+download-only, then commits the lock bump, stages it for the next boot,
+promotes to master, pushes.
 
 Usage: mandragora-update [flags]
   --settle-days N   oldest rev settle-back may reach (default 14)
@@ -29,7 +30,7 @@ Usage: mandragora-update [flags]
   --dry             gate + report only; do not commit or switch
   --auto            unattended: switch only if a warm rev is found, else record
                     a pending notice; no editor, no prompts
-  --boot            stage with `nixos-rebuild boot` instead of live `switch`
+  --boot            (default) stage for the next boot; updates never switch live
   --resume DIR      resume in an existing worktree after a manual eval fix
   -h, --help        this text
 EOF
@@ -288,20 +289,6 @@ if [ "$BRC" -ne 0 ]; then
   exit 1
 fi
 
-NEW_TOPLEVEL=$(nix build --no-link --print-out-paths "${WT}#nixosConfigurations.${HOST}.config.system.build.toplevel" 2>/dev/null) || NEW_TOPLEVEL=""
-REBOOT_NEEDED=0
-if [ "$ACTION" = switch ] && [ -n "$NEW_TOPLEVEL" ]; then
-  for part in kernel kernel-modules; do
-    if [ "$(readlink -f "$NEW_TOPLEVEL/$part")" != "$(readlink -f "/run/booted-system/$part")" ]; then
-      REBOOT_NEEDED=1
-    fi
-  done
-  if [ "$REBOOT_NEEDED" -eq 1 ]; then
-    phase "The kernel or its modules (NVIDIA driver) change: staging with boot, not switch."
-    ACTION=boot
-  fi
-fi
-
 echo ""
 phase "Switching ($ACTION) — capped in heavy.slice so a runaway build can't OOM the session..."
 set +e
@@ -324,9 +311,9 @@ else
   [ "$AUTO" -eq 1 ] && notify_pending "rebuild failed rc=$RC"
   exit 1
 fi
-if [ "$REBOOT_NEEDED" -eq 1 ]; then
-  phase "Staged for the next boot. Reboot to finish the update; until then the old system keeps running."
-  notify "System update staged: reboot to finish (new kernel or NVIDIA driver)."
+if [ "$ACTION" = boot ]; then
+  phase "Staged for the next boot. Reboot to finish the update; until then nothing restarts and the current system keeps running."
+  notify "System update staged: reboot to finish it."
 fi
 
 if git -C "$WT" merge-base --is-ancestor "$MASTER_HEAD" "$NEW_COMMIT" 2>/dev/null \
