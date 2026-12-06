@@ -1,5 +1,15 @@
-_: {
+{ inputs, ... }:
+{
   nixpkgs.overlays = [
+    (
+      _: prev:
+      let
+        frozen = import inputs.nixpkgs-frozen { inherit (prev.stdenv.hostPlatform) system; };
+      in
+      {
+        inherit (frozen) waybar vicinae hyprland;
+      }
+    )
     (final: prev: {
       autoclaude = prev.callPackage ./autoclaude/default.nix { };
       axon = prev.callPackage ./axon/default.nix { };
@@ -8,15 +18,21 @@ _: {
       cc-pocket-bridge = prev.callPackage ./cc-pocket-bridge/default.nix { };
       claude-code = prev.callPackage ./claude-code/default.nix { };
       cursor = prev.callPackage ./cursor/default.nix { };
-      electrum = prev.electrum.overrideAttrs (old: rec {
-        version = "4.8.3";
-        src = prev.fetchurl {
-          url = "https://download.electrum.org/${version}/Electrum-${version}.tar.gz";
-          hash = "sha256-30H6guV59yCjhZv/neCd2Yu5MHmwH6KXO3P9vb/ecog=";
-        };
-        postPatch = "";
-        pythonRelaxDeps = old.pythonRelaxDeps ++ [ "certifi" ];
-      });
+      # Pinned on 2026-10-24 for a security advisory fixed in 4.8.3; nixpkgs
+      # ships 4.8.4 from December 2026 on, where the pinned build fails.
+      electrum =
+        if prev.lib.versionOlder prev.electrum.version "4.8.3" then
+          prev.electrum.overrideAttrs (old: rec {
+            version = "4.8.3";
+            src = prev.fetchurl {
+              url = "https://download.electrum.org/${version}/Electrum-${version}.tar.gz";
+              hash = "sha256-30H6guV59yCjhZv/neCd2Yu5MHmwH6KXO3P9vb/ecog=";
+            };
+            postPatch = "";
+            pythonRelaxDeps = old.pythonRelaxDeps ++ [ "certifi" ];
+          })
+        else
+          prev.electrum;
       hypr-live-instance = final.writeShellApplication {
         name = "hypr-live-instance";
         runtimeInputs = [

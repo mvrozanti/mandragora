@@ -266,6 +266,20 @@ if [ "$BRC" -ne 0 ]; then
   exit 1
 fi
 
+NEW_TOPLEVEL=$(nix build --no-link --print-out-paths "${WT}#nixosConfigurations.${HOST}.config.system.build.toplevel" 2>/dev/null) || NEW_TOPLEVEL=""
+REBOOT_NEEDED=0
+if [ "$ACTION" = switch ] && [ -n "$NEW_TOPLEVEL" ]; then
+  for part in kernel kernel-modules; do
+    if [ "$(readlink -f "$NEW_TOPLEVEL/$part")" != "$(readlink -f "/run/booted-system/$part")" ]; then
+      REBOOT_NEEDED=1
+    fi
+  done
+  if [ "$REBOOT_NEEDED" -eq 1 ]; then
+    phase "The kernel or its modules (NVIDIA driver) change: staging with boot, not switch."
+    ACTION=boot
+  fi
+fi
+
 echo ""
 phase "Switching ($ACTION) — capped in heavy.slice so a runaway build can't OOM the session..."
 set +e
@@ -281,6 +295,10 @@ if [ "$RC" -ne 0 ] && ! grep -q "^Done\. The new configuration is " /tmp/mandrag
   exit "$RC"
 fi
 phase "Switch ok (rc=$RC)."
+if [ "$REBOOT_NEEDED" -eq 1 ]; then
+  phase "Staged for the next boot. Reboot to finish the update; until then the old system keeps running."
+  notify "System update staged: reboot to finish (new kernel or NVIDIA driver)."
+fi
 
 if git -C "$WT" merge-base --is-ancestor "$MASTER_HEAD" "$NEW_COMMIT" 2>/dev/null \
    && git -C "$FLAKE" update-ref -m "mandragora-update: promote $NEW_COMMIT" \
