@@ -149,6 +149,11 @@
     config.lib.file.mkOutOfStoreSymlink "/etc/nixos/mandragora/GEMINI.md";
   home.file.".gemini/AGENTS.md".source =
     config.lib.file.mkOutOfStoreSymlink "/etc/nixos/mandragora/AGENTS.md";
+  # Gemini and Qwen resolve @imports from the linked file's own directory, not its target's.
+  home.file.".gemini/ANTICLAUDE.md".source =
+    config.lib.file.mkOutOfStoreSymlink "/etc/nixos/mandragora/ANTICLAUDE.md";
+  home.file.".qwen/ANTICLAUDE.md".source =
+    config.lib.file.mkOutOfStoreSymlink "/etc/nixos/mandragora/ANTICLAUDE.md";
   home.file.".claude/CLAUDE.md".source =
     config.lib.file.mkOutOfStoreSymlink "/home/m/.ai-shared/AGENTS.md";
   home.file.".qwen/QWEN.md".source =
