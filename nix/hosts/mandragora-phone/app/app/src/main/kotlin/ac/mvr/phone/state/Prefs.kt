@@ -21,6 +21,9 @@ class Prefs(context: Context) {
     private val orderFlow = MutableStateFlow(readOrder())
     val cardOrder: StateFlow<List<String>> = orderFlow
 
+    private val disabledFlow = MutableStateFlow(readDisabled())
+    val disabledCards: StateFlow<Set<String>> = disabledFlow
+
     private val autoplayFlow = MutableStateFlow(sp.getBoolean("autoplaySkip", true))
     val autoplaySkip: StateFlow<Boolean> = autoplayFlow
 
@@ -110,6 +113,15 @@ class Prefs(context: Context) {
         orderFlow.value = next
         sp.edit().putString("cardOrder", next.joinToString(",")).apply()
     }
+
+    fun setCardDisabled(card: String, disabled: Boolean) {
+        val next = disabledFlow.value.toMutableSet().apply { if (disabled) add(card) else remove(card) }
+        disabledFlow.value = next
+        sp.edit().putString("disabledCards", next.joinToString(",")).apply()
+    }
+
+    private fun readDisabled(): Set<String> =
+        sp.getString("disabledCards", null)?.split(',')?.filter { it in CARDS }?.toSet() ?: emptySet()
 
     private fun readOrder(): List<String> = normalizeOrder(sp.getString("cardOrder", null)?.split(',') ?: emptyList())
 

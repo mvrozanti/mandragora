@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
     val reachable by store.reachable.collectAsStateWithLifecycle()
     val order by store.prefs.cardOrder.collectAsStateWithLifecycle()
+    val disabled by store.prefs.disabledCards.collectAsStateWithLifecycle()
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
@@ -52,7 +53,7 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
         ) {
             UpdateCard(store)
             AuditLine(store, onOpen)
-            order.forEach { card -> CardFor(store, card, onOpen) }
+            order.filter { it !in disabled }.forEach { card -> CardFor(store, card, onOpen) }
         }
         Notice(store, Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
     }

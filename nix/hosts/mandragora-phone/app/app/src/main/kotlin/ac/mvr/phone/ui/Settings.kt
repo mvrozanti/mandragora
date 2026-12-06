@@ -57,6 +57,7 @@ fun SettingsScreen(store: Store, onCollapse: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val reachable by store.reachable.collectAsStateWithLifecycle()
     val order by store.prefs.cardOrder.collectAsStateWithLifecycle()
+    val disabled by store.prefs.disabledCards.collectAsStateWithLifecycle()
     val autoplay by store.prefs.autoplaySkip.collectAsStateWithLifecycle()
     val squash by store.prefs.squashCalls.collectAsStateWithLifecycle()
     val hideClosed by store.prefs.hideClosed.collectAsStateWithLifecycle()
@@ -77,17 +78,24 @@ fun SettingsScreen(store: Store, onCollapse: () -> Unit) {
             ) {
                 Label("home cards · in this order")
                 order.forEachIndexed { index, card ->
+                    val on = card !in disabled
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(CARD_NAMES[card] ?: card, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Text(
+                            CARD_NAMES[card] ?: card,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f),
+                            color = if (on) scheme.onSurface else scheme.outline,
+                        )
                         IconButton(onClick = { store.prefs.setCardOrder(moved(order, index, -1)) }, enabled = index > 0, modifier = Modifier.size(40.dp)) {
                             Icon(Icons.Filled.KeyboardArrowUp, "move $card up", tint = if (index > 0) scheme.onSurface else scheme.outlineVariant)
                         }
                         IconButton(onClick = { store.prefs.setCardOrder(moved(order, index, 1)) }, enabled = index < order.lastIndex, modifier = Modifier.size(40.dp)) {
                             Icon(Icons.Filled.KeyboardArrowDown, "move $card down", tint = if (index < order.lastIndex) scheme.onSurface else scheme.outlineVariant)
                         }
+                        Switch(checked = on, onCheckedChange = { store.prefs.setCardDisabled(card, !it) })
                     }
                 }
-                Label("the update line always comes first")
+                Label("off hides the card; the update line always comes first")
             }
             Column(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerLow).padding(horizontal = 16.dp, vertical = 14.dp),
