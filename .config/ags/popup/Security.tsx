@@ -15,6 +15,8 @@ type Item = {
   desc: string
   url: string | null
 }
+const itemKey = (i: Item) => `${i.pname}|${i.version}|${i.cve}`
+
 type Data = {
   report: boolean
   running: boolean
@@ -54,7 +56,16 @@ export default function SecurityPopup() {
   const visible = createComputed(() => {
     const f = filter()
     const q = query().toLowerCase()
+    // The scanner reports one row per derivation; two builds of the same
+    // package version give identical rows (and duplicate <For> keys).
+    const seen = new Set<string>()
     return (data().items ?? [])
+      .filter((i) => {
+        const k = itemKey(i)
+        if (seen.has(k)) return false
+        seen.add(k)
+        return true
+      })
       .filter((i) => f === "all" || i.severity === f)
       .filter((i) => !q || i.pname.toLowerCase().includes(q) || (i.cve ?? "").toLowerCase().includes(q))
       .slice(0, LIMIT)
@@ -144,7 +155,7 @@ export default function SecurityPopup() {
               })
             }}
           >
-            <For each={visible} id={(i: Item) => `${i.pname}|${i.version}|${i.cve}`}>
+            <For each={visible} id={itemKey}>
               {(i: Item) => (
                 <Gtk.ListBoxRow class="row cve" tooltipText={i.desc || i.cve || ""}>
                   <box spacing={12}>
