@@ -206,7 +206,7 @@ in
 
     gptfdisk
     gparted
-    nvtopPackages.nvidia
+    nvtop
     pass
     macchanger
     gnuplot
