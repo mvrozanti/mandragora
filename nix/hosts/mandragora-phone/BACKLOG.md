@@ -7,6 +7,11 @@ bottom are the ones that decide which.
 
 ## Shipped
 
+- The clipboard card and screen (2026-12-06): the phone reads the desktop's
+  clipboard (`GET /api/clipboard`) and sets it (`POST /api/clipboard`) through
+  the bridge, which speaks Wayland's `wl-paste`/`wl-copy`; a settings switch
+  mirrors the desktop's clipboard into the phone's, desktop to phone only,
+  while the app is open.
 - Sync-Fork and Syncthing retired (2026-11-22): the app keeps the desktop's
   music in the phone's `Music/` by itself, from `/api/music/index` and
   `/api/file`, on unmetered networks, deleting only what it placed. Notes

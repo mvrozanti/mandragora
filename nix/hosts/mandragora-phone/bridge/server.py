@@ -42,6 +42,9 @@ MEDIA_ACTIONS = ("play-pause", "play", "pause", "next", "previous", "seek")
 MEDIA_HIDDEN = re.compile(r"(mpd|playerctld)(\.|$)")
 MEDIA_ART_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MEDIA_ART_MAX = 5 * 1024 * 1024
+WL_PASTE = os.environ.get("PHONE_BRIDGE_WL_PASTE", "wl-paste")
+WL_COPY = os.environ.get("PHONE_BRIDGE_WL_COPY", "wl-copy")
+CLIP_MAX = 1024 * 1024
 STT_URL = os.environ.get("PHONE_BRIDGE_STT_URL", "http://127.0.0.1:8091/transcribe")
 STT_MAX = 25 * 1024 * 1024
 STT_BASE = STT_URL.rsplit("/", 1)[0]
@@ -1917,6 +1920,28 @@ def media_release(body: dict) -> dict:
     return {"released": released}
 
 
+def clipboard_state() -> dict:
+    try:
+        proc = subprocess.run([WL_PASTE, "--no-newline"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError) as err:
+        raise OSError("clipboard unreadable") from err
+    text = proc.stdout
+    return {"text": text, "rev": hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]}
+
+
+def set_clipboard(body: dict) -> dict:
+    text = (body or {}).get("text")
+    if not isinstance(text, str):
+        raise ValueError("text required")
+    if len(text.encode("utf-8", "replace")) > CLIP_MAX:
+        raise ValueError("clipboard too large")
+    try:
+        subprocess.run([WL_COPY], input=text.encode("utf-8", "replace"), timeout=5, check=True)
+    except (OSError, subprocess.SubprocessError) as err:
+        raise OSError("clipboard unwritable") from err
+    return {"ok": True}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "phone-bridge/1"
 
@@ -2090,6 +2115,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(power_state())
             elif url.path == "/api/bluetooth":
                 self.send_json(bluetooth_state())
+            elif url.path == "/api/clipboard":
+                self.send_json(clipboard_state())
             elif url.path == "/api/load":
                 self.send_json(load_state())
             elif url.path == "/api/gpu":
@@ -2239,6 +2266,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(power(body))
             elif url.path == "/api/bluetooth":
                 self.send_json(bluetooth_set(body))
+            elif url.path == "/api/clipboard":
+                self.send_json(set_clipboard(body))
             elif url.path == "/api/media":
                 self.send_json(media_action(body))
             else:

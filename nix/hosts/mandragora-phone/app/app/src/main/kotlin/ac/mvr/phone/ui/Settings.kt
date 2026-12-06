@@ -46,6 +46,7 @@ private val CARD_NAMES = mapOf(
     "plugin" to "plugin · the private service on the desktop",
     "watch" to "watch",
     "share" to "share · share.mvr.ac",
+    "clipboard" to "clipboard",
     "panic" to "panic",
     "gpu" to "gpu · vram and who holds it",
     "power" to "power · reboot or power off the desktop",
@@ -61,6 +62,7 @@ fun SettingsScreen(store: Store, onCollapse: () -> Unit) {
     val hideClosed by store.prefs.hideClosed.collectAsStateWithLifecycle()
     val listen by store.prefs.inboxListen.collectAsStateWithLifecycle()
     val forward by store.inbox.forward.collectAsStateWithLifecycle()
+    val mirror by store.prefs.clipboardMirror.collectAsStateWithLifecycle()
     val context = LocalContext.current
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader("settings", reachable, onCollapse)
@@ -146,6 +148,19 @@ fun SettingsScreen(store: Store, onCollapse: () -> Unit) {
             }
             PhotosSection(store)
             MusicSection(store)
+            Column(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerLow).padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Label("clipboard")
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("mirror the desktop into this phone", style = MaterialTheme.typography.bodyLarge)
+                        Label(if (mirror) "the phone's clipboard follows the desktop's while the app is open" else "off · the clipboard screen still reads and sets it by hand")
+                    }
+                    Switch(checked = mirror, onCheckedChange = { store.prefs.setClipboardMirror(it) })
+                }
+            }
         }
         Notice(store, Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
     }

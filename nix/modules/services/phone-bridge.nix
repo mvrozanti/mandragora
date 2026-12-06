@@ -74,6 +74,7 @@ in
         pkgs.wireplumber
         pkgs.playerctl
         pkgs.libnotify
+        pkgs.wl-clipboard
         "/run/current-system/sw"
         "/etc/profiles/per-user/m"
       ];

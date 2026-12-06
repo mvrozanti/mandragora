@@ -121,6 +121,7 @@ class Store(private val app: Application) {
     val gpu = GpuStore(this)
     val power = PowerStore(this)
     val bluetooth = BluetoothStore(this)
+    val clipboard = ClipboardStore(this)
     val find = FindStore(this)
     val code = CodeStore(this)
     val photos = PhoneMediaStore(app, PhoneMediaApi { "http://$desktopIp:${port({ it.bridge }, BuildConfig.BRIDGE_PORT)}" })
@@ -297,6 +298,7 @@ class Store(private val app: Application) {
         scope.launch { loopWhileForeground(60_000) { audit.refresh() } }
         scope.launch { loopWhileForeground(30_000) { power.refresh() } }
         scope.launch { loopWhileForeground(10_000) { bluetooth.refresh() } }
+        scope.launch { loopClipboardMirror() }
         scope.launch { loopWhileForeground(5_000) { code.refresh() } }
         scope.launch { loopWhileForeground(10_000) { if (photos.refreshAllowed()) PhoneMediaJob.schedule(app).also { photos.sync() } } }
         scope.launch { loopWhileForeground(15 * 60_000) { syncMusic() } }
@@ -358,6 +360,15 @@ class Store(private val app: Application) {
         while (scope.isActive) {
             if (foreground.value) runCatching { block() }
             delay(intervalMs)
+        }
+    }
+
+    private suspend fun loopClipboardMirror() {
+        while (scope.isActive) {
+            if (foreground.value && prefs.clipboardMirror.value && reachable.value) {
+                runCatching { clipboard.mirrorTick() }
+            }
+            delay(2_000)
         }
     }
 

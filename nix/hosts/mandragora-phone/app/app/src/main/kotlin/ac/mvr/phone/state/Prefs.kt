@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.util.UUID
 
-val CARDS = listOf("music", "inbox", "money", "hub", "code", "ask", "launch", "voice", "plugin", "watch", "share", "panic", "gpu", "power", "bluetooth")
+val CARDS = listOf("music", "inbox", "money", "hub", "code", "ask", "launch", "voice", "plugin", "watch", "share", "clipboard", "panic", "gpu", "power", "bluetooth")
 
 class Prefs(context: Context) {
     private val sp: SharedPreferences = context.getSharedPreferences("mandragora", Context.MODE_PRIVATE)
@@ -36,6 +36,9 @@ class Prefs(context: Context) {
     private val listenFlow = MutableStateFlow(sp.getBoolean("inboxListen", true))
     val inboxListen: StateFlow<Boolean> = listenFlow
 
+    private val clipboardMirrorFlow = MutableStateFlow(sp.getBoolean("clipboardMirror", false))
+    val clipboardMirror: StateFlow<Boolean> = clipboardMirrorFlow
+
     private val voiceTaskFlow = MutableStateFlow(sp.getString("voiceTask", "transcribe") ?: "transcribe")
     val voiceTask: StateFlow<String> = voiceTaskFlow
 
@@ -45,6 +48,11 @@ class Prefs(context: Context) {
     fun setInboxListen(value: Boolean) {
         listenFlow.value = value
         sp.edit().putBoolean("inboxListen", value).apply()
+    }
+
+    fun setClipboardMirror(value: Boolean) {
+        clipboardMirrorFlow.value = value
+        sp.edit().putBoolean("clipboardMirror", value).apply()
     }
 
     fun setVoiceTask(value: String) {

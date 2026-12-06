@@ -71,6 +71,7 @@ private val CARD_VIEWS: Map<String, @Composable (Store, (String) -> Unit) -> Uni
     "voice" to { store, onOpen -> VoiceCard(store, onOpen) },
     "watch" to { store, onOpen -> WatchCard(store, onOpen) },
     "share" to { store, onOpen -> ShareCard(store, onOpen) },
+    "clipboard" to { store, onOpen -> ClipboardCard(store, onOpen) },
     "ask" to { store, onOpen -> AskCard(store, onOpen) },
     "launch" to { store, onOpen -> LaunchCard(store, onOpen) },
     "plugin" to { store, onOpen -> PluginCard(store, onOpen) },
