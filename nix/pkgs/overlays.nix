@@ -25,14 +25,20 @@ _: {
         ];
         text = builtins.readFile ../../.local/bin/hypr-live-instance.sh;
       };
-      hyprland = prev.hyprland.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [
-          (prev.fetchurl {
-            url = "https://github.com/hyprwm/Hyprland/commit/d8504461f0e9f95a5df9a0cdc0723d0ca6332888.patch";
-            hash = "sha256-cZ8LzzU7fUzV7C2VOqFUOs4IOuqDHFtBQmGGgbTRjhw=";
+      # The zero-monitor Xwayland crash fix (PR #15890) shipped in 0.57.2, where the
+      # patch no longer applies. Leaving newer versions untouched keeps them cached.
+      hyprland =
+        if prev.lib.versionOlder prev.hyprland.version "0.57.2" then
+          prev.hyprland.overrideAttrs (old: {
+            patches = (old.patches or [ ]) ++ [
+              (prev.fetchurl {
+                url = "https://github.com/hyprwm/Hyprland/commit/d8504461f0e9f95a5df9a0cdc0723d0ca6332888.patch";
+                hash = "sha256-cZ8LzzU7fUzV7C2VOqFUOs4IOuqDHFtBQmGGgbTRjhw=";
+              })
+            ];
           })
-        ];
-      });
+        else
+          prev.hyprland;
       materia-theme-transparent = prev.callPackage ./materia-theme-transparent/default.nix { };
       rtk = prev.callPackage ./rtk/default.nix { };
       tridactyl = prev.callPackage ./tridactyl/default.nix { };

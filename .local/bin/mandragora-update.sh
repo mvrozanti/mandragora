@@ -236,9 +236,6 @@ fi
 
 NEW_COMMIT=$(git -C "$WT" rev-parse HEAD)
 
-echo ""
-phase "Building ($ACTION) — capped in heavy.slice so a runaway build can't OOM the session..."
-set +e
 if [ "$(id -u)" -eq 0 ]; then
   CAP=(systemd-run --scope --collect --quiet -p MemoryMax=22G -p MemorySwapMax=4G --)
 elif command -v cage >/dev/null 2>&1; then
@@ -246,6 +243,32 @@ elif command -v cage >/dev/null 2>&1; then
 else
   CAP=()
 fi
+
+root_failures() {
+  awk '/^error: hash mismatch/ { print; next }
+       /^error: Cannot build/ { d = $0; getline r; if (r !~ /dependenc/) print d }' "$1"
+}
+
+echo ""
+phase "Building every derivation first, so all failures show in one run..."
+set +e
+"${CAP[@]}" nix build --keep-going --no-link "${WT}#nixosConfigurations.${HOST}.config.system.build.toplevel" 2>&1 \
+  | tee /tmp/mandragora-update-build.log \
+  | grep --line-buffered -E "^(error:|building)"
+BRC=${PIPESTATUS[0]}
+set -e
+if [ "$BRC" -ne 0 ]; then
+  FAILURES=$(root_failures /tmp/mandragora-update-build.log)
+  echo "==> BUILD FAILED; everything else that failed depends on these:" >&2
+  printf '%s\n' "${FAILURES:-(no error lines found)}" | sed 's/^/      /' >&2
+  echo "==> Full log: /tmp/mandragora-update-build.log" >&2
+  [ "$AUTO" -eq 1 ] && notify_pending "build failed: $(printf '%s' "$FAILURES" | head -3 | tr '\n' ' ')"
+  exit 1
+fi
+
+echo ""
+phase "Switching ($ACTION) — capped in heavy.slice so a runaway build can't OOM the session..."
+set +e
 "${CAP[@]}" $SUDO nixos-rebuild "$ACTION" --flake "${WT}#${HOST}" 2>&1 \
   | tee /tmp/mandragora-update-rebuild.log \
   | grep --line-buffered -E "^(error:|building|activating|warning:|Failed|Done\.)"
