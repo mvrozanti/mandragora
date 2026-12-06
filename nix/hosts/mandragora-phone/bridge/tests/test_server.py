@@ -527,6 +527,47 @@ def test_media_peers_default_to_the_phone_on_the_tailnet(tmp_path, monkeypatch):
     assert server.media_from_phone("/api/phone/media/index", "POST", "100.64.0.5")
 
 
+@pytest.fixture
+def money_menu(tmp_path, monkeypatch) -> Path:
+    output = tmp_path / "keys.json"
+    script = tmp_path / "money-menu"
+    script.write_text(f'#!/bin/sh\n[ "$1" = keys ] || exit 2\ncat {output}\n')
+    script.chmod(0o755)
+    monkeypatch.setattr(server, "MONEY_MENU", str(script))
+    return output
+
+
+def test_only_the_phone_reads_the_wallet_keys(bridge, money_menu, monkeypatch):
+    money_menu.write_text(json.dumps([
+        {"label": "jade", "kind": "single-sig zpub", "value": "zpub-fake", "extra": 1},
+        {"label": "evm", "kind": "EVM address", "value": "0x" + "ab" * 20},
+        {"label": "broken", "kind": "EVM address", "value": None},
+        "junk",
+    ]))
+    monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "127.0.0.1")
+    status, body = fetch(f"{bridge}/api/money/keys")
+    assert status == 200
+    assert body == {"keys": [
+        {"label": "jade", "kind": "single-sig zpub", "value": "zpub-fake"},
+        {"label": "evm", "kind": "EVM address", "value": "0x" + "ab" * 20},
+    ]}
+    monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "100.64.0.9")
+    status, body = fetch(f"{bridge}/api/money/keys")
+    assert (status, body) == (403, {"error": "only the phone reads the wallet keys"})
+    status, _ = fetch(f"{bridge}/healthz")
+    assert status == 200
+
+
+def test_wallet_keys_say_so_when_the_desktop_cannot_read_them(bridge, money_menu, monkeypatch):
+    monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "127.0.0.1")
+    money_menu.write_text("not json")
+    status, body = fetch(f"{bridge}/api/money/keys")
+    assert (status, body["keys"]) == (503, [])
+    monkeypatch.setattr(server, "MONEY_MENU", str(money_menu.parent / "missing"))
+    status, body = fetch(f"{bridge}/api/money/keys")
+    assert (status, body["error"]) == (503, "the desktop could not read the wallet keys")
+
+
 def test_stt_proxy_passes_only_status_and_warmup(bridge, stt, monkeypatch):
     monkeypatch.setattr(server, "STT_BASE", f"http://127.0.0.1:{stt.server_port}")
     status, body = fetch(f"{bridge}/api/stt/status")

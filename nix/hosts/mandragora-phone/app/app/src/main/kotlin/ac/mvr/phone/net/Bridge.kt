@@ -181,6 +181,8 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
 
     suspend fun money(): String = Http.get("${baseUrl()}/api/money")
 
+    suspend fun moneyKeys(): MoneyKeys = parseMoneyKeys(Http.get("${baseUrl()}/api/money/keys"))
+
     suspend fun refreshMoney() { Http.post("${baseUrl()}/api/money/refresh", buildJsonObject { }) }
 
     suspend fun hub(): String = Http.get("${baseUrl()}/api/hub")

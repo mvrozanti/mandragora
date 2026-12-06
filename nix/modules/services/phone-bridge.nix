@@ -75,6 +75,7 @@ in
         pkgs.playerctl
         pkgs.libnotify
         "/run/current-system/sw"
+        "/etc/profiles/per-user/m"
       ];
       environment = {
         PHONE_BRIDGE_HOST = "0.0.0.0";

@@ -73,9 +73,24 @@ data class MoneyCache(
     val hasCache: Boolean get() = fetchedAt > 0.0
 }
 
+@Serializable
+data class MoneyKey(
+    val label: String = "",
+    val kind: String = "",
+    val value: String = "",
+)
+
+@Serializable
+data class MoneyKeys(
+    val keys: List<MoneyKey> = emptyList(),
+    val error: String? = null,
+)
+
 private val moneyJson = Json(from = json) { coerceInputValues = true }
 
 fun parseMoney(text: String): MoneyCache = moneyJson.decodeFromString(text)
+
+fun parseMoneyKeys(text: String): MoneyKeys = moneyJson.decodeFromString(text)
 
 object MoneyFormat {
     const val ICON = "₿"

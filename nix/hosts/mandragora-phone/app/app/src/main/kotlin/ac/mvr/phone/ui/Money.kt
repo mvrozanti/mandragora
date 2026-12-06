@@ -1,5 +1,9 @@
 package ac.mvr.phone.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.PersistableBundle
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -24,6 +28,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -34,8 +44,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -45,6 +58,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -60,7 +74,10 @@ import ac.mvr.phone.net.MoneyCache
 import ac.mvr.phone.net.MoneyFormat
 import ac.mvr.phone.net.MoneyFx
 import ac.mvr.phone.net.MoneyHolding
+import ac.mvr.phone.net.MoneyKey
 import ac.mvr.phone.net.MoneyVenue
+import ac.mvr.phone.logic.isAddress
+import ac.mvr.phone.logic.shownKey
 import ac.mvr.phone.state.Store
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
@@ -150,8 +167,13 @@ fun MoneyScreen(store: Store, onCollapse: () -> Unit) {
     val unit = MoneyFormat.unitOf(unitPref)
     val cache = data
     val fx = cache?.fx ?: MoneyFx()
+    val keys by store.money.keys.collectAsStateWithLifecycle()
     val desktopRefreshing = reachable && cache?.refreshing == true
     val busy = refreshing || desktopRefreshing
+
+    LaunchedEffect(reachable) {
+        if (reachable) runCatching { store.money.loadKeys() }
+    }
 
     LaunchedEffect(desktopRefreshing, refreshing) {
         while (desktopRefreshing && !refreshing) {
@@ -190,6 +212,7 @@ fun MoneyScreen(store: Store, onCollapse: () -> Unit) {
                 WhatItIs(statement, columns, readout)
                 WhereItSits(statement, columns, readout)
             }
+            if (keys.isNotEmpty()) PublicKeys(keys, hidden)
             val error = cache?.error
             if (cache != null && cache.hasCache && error != null) {
                 Text(error, style = NoteText, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 4.dp))
@@ -200,6 +223,8 @@ fun MoneyScreen(store: Store, onCollapse: () -> Unit) {
 }
 
 private const val SMALL_SHARE = 0.01
+
+private const val COPIED_FOR_MS = 1_500L
 
 private val GridGap = 10.dp
 
@@ -216,6 +241,8 @@ private val ShareText = TextStyle(fontSize = 12.5.sp, fontFeatureSettings = "tnu
 private val NoteText = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
 
 private val TagText = TextStyle(fontSize = 11.sp, lineHeight = 16.sp)
+
+private val KeyText = TextStyle(fontFamily = Mono, fontSize = 12.5.sp, lineHeight = 18.sp)
 
 private data class Line(
     val asset: String,
@@ -607,5 +634,97 @@ private fun LineEntry(columns: Columns, line: Line, readout: Readout) {
         GridRow(columns, line.name, quantity, readout.money(line.usd), "", quiet = true)
         line.detail?.let { GridNote(columns, it) }
         line.note?.let { GridNote(columns, it) }
+    }
+}
+
+private fun copyKey(context: Context, key: MoneyKey) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    val clip = ClipData.newPlainText(key.label, key.value)
+    // Android 13 and later leave a sensitive clip out of the preview they show after a copy; older ones ignore the extra
+    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    clipboard.setPrimaryClip(clip)
+}
+
+@Composable
+private fun PublicKeys(keys: List<MoneyKey>, hidden: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    var copied by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(copied) {
+        if (copied != null) {
+            delay(COPIED_FOR_MS)
+            copied = null
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(scheme.surfaceContainerLow)
+            .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = if (open) 10.dp else 4.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { open = !open }
+                .padding(vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Heading("public keys", Modifier.weight(1f))
+            Text("${keys.size}", style = TagText, color = scheme.outline, maxLines = 1)
+            Icon(
+                if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                if (open) "hide public keys" else "show public keys",
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 10.dp).size(20.dp),
+            )
+        }
+        if (open) {
+            keys.forEach { key ->
+                KeyRow(key, hidden, copied == key.label) {
+                    copyKey(context, key)
+                    copied = key.label
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyRow(key: MoneyKey, hidden: Boolean, copied: Boolean, onCopy: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+            .topRule(scheme.outlineVariant)
+            .padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            if (isAddress(key.kind)) Icons.Outlined.AlternateEmail else Icons.Outlined.Key,
+            null,
+            tint = scheme.outline,
+            modifier = Modifier.padding(top = 2.dp).size(18.dp),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(key.label, style = StrongText, color = scheme.onSurface, maxLines = 1, modifier = Modifier.alignByBaseline())
+                Text(key.kind, style = NoteText, color = scheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.alignByBaseline())
+            }
+            Text(shownKey(key.value, hidden), style = KeyText, color = scheme.onSurfaceVariant)
+        }
+        IconButton(onClick = onCopy, modifier = Modifier.size(42.dp)) {
+            Icon(
+                if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                if (copied) "copied ${key.label}" else "copy ${key.label}",
+                tint = if (copied) GainUp else scheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }

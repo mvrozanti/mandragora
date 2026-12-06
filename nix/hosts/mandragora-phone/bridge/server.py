@@ -63,6 +63,8 @@ MONEY_CACHE = Path(os.environ.get("PHONE_BRIDGE_MONEY_CACHE", "~/.local/state/mo
 MONEY_CACHE_VERSION = 2
 MONEY_STALE_AFTER = 20 * 60
 MONEY_REFRESH_UNIT = "money-menu-refresh.service"
+MONEY_MENU = os.environ.get("PHONE_BRIDGE_MONEY_MENU", "money-menu")
+MONEY_KEY_FIELDS = ("label", "kind", "value")
 STATUS_PROBES_URL = os.environ.get("PHONE_BRIDGE_STATUS_PROBES", "https://status.mvr.ac/api/status-probes")
 STATUS_VPS_URL = os.environ.get("PHONE_BRIDGE_STATUS_VPS", "https://status.mvr.ac/api/vps")
 GPU_STATUS_URL = os.environ.get("PHONE_BRIDGE_GPU_STATUS", "http://127.0.0.1:6684/api/gpu")
@@ -94,6 +96,8 @@ PHONE_MEDIA_PEERS = os.environ.get("PHONE_BRIDGE_MEDIA_PEERS")
 PHONE_MEDIA_PHONE_PATHS = ("/api/phone/media/index", "/api/phone/media/jobs", "/api/phone/media/thumb", "/api/phone/media/file", "/api/phone/media/report")
 PHONE_AUDIT_FILE = STATE_DIR / "phone-audit.json"
 PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward"}
+# an extended public key reveals every address the wallet ever used, so only the phone may read them, not every node on the tailnet
+PHONE_ONLY_GETS = {"/api/money/keys": "only the phone reads the wallet keys"}
 NOTIFY_SEND = os.environ.get("PHONE_BRIDGE_NOTIFY_SEND", "notify-send")
 FORWARD_FILE = Path(os.environ.get("PHONE_BRIDGE_FORWARD_FILE") or STATE_DIR / "forward.json")
 FORWARD_CHANGED = ["pkill", "-RTMIN+16", "-x", r"(\.waybar-wrapped|waybar)"]
@@ -904,6 +908,17 @@ def money_state() -> dict:
     return payload
 
 
+def money_keys() -> tuple[dict, int]:
+    try:
+        done = subprocess.run([MONEY_MENU, "keys"], capture_output=True, text=True, timeout=10)
+        keys = json.loads(done.stdout) if done.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        keys = None
+    if not isinstance(keys, list):
+        return {"keys": [], "error": "the desktop could not read the wallet keys"}, 503
+    return {"keys": [{field: key[field] for field in MONEY_KEY_FIELDS} for key in keys if isinstance(key, dict) and all(isinstance(key.get(field), str) for field in MONEY_KEY_FIELDS)]}, 200
+
+
 def start_money_refresh() -> dict:
     subprocess.run(["systemctl", "--user", "start", "--no-block", MONEY_REFRESH_UNIT], check=True, timeout=5)
     return {"started": True}
@@ -1599,6 +1614,8 @@ def media_peers() -> set[str]:
 def phone_only(path: str, method: str) -> bool:
     if method == "POST" and path in PHONE_ONLY_POSTS:
         return True
+    if method == "GET" and path in PHONE_ONLY_GETS:
+        return True
     return path in PHONE_MEDIA_PHONE_PATHS and not (method == "GET" and path == "/api/phone/media/thumb")
 
 
@@ -2042,7 +2059,7 @@ class Handler(BaseHTTPRequestHandler):
         if media_from_phone(path, method, self.client_address[0]):
             return False
         self.close_connection = True
-        self.send_json({"error": PHONE_ONLY_POSTS.get(path, "only the phone sends its media")}, 403)
+        self.send_json({"error": (PHONE_ONLY_GETS if method == "GET" else PHONE_ONLY_POSTS).get(path, "only the phone sends its media")}, 403)
         return True
 
     def do_GET(self):
@@ -2063,6 +2080,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(mpd_now())
             elif url.path == "/api/money":
                 self.send_json(money_state())
+            elif url.path == "/api/money/keys":
+                self.send_json(*money_keys())
             elif url.path == "/api/hub":
                 self.send_json(hub_state())
             elif url.path == "/api/app":

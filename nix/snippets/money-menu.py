@@ -1138,6 +1138,11 @@ def cmd_json(_args):
     return 0
 
 
+def cmd_keys(_args):
+    print(json.dumps(public_keys()))
+    return 0
+
+
 def cmd_copy_key(args):
     for key in public_keys():
         if key["label"] == args.label:
@@ -1245,6 +1250,8 @@ def main():
     cycle_parser.set_defaults(func=cmd_cycle_unit)
     hidden_parser = subparsers.add_parser("toggle-hidden", help="hide or reveal the waybar money module")
     hidden_parser.set_defaults(func=cmd_toggle_hidden)
+    keys_parser = subparsers.add_parser("keys", help="emit the wallets' public keys and addresses as JSON")
+    keys_parser.set_defaults(func=cmd_keys)
     copy_key_parser = subparsers.add_parser("copy-key", help="copy one wallet's public key or address to the clipboard")
     copy_key_parser.add_argument("label")
     copy_key_parser.set_defaults(func=cmd_copy_key)

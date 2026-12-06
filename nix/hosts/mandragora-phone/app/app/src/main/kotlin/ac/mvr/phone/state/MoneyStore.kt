@@ -1,6 +1,7 @@
 package ac.mvr.phone.state
 
 import ac.mvr.phone.net.MoneyCache
+import ac.mvr.phone.net.MoneyKey
 import ac.mvr.phone.net.parseMoney
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,8 +17,16 @@ class MoneyStore(private val store: Store) {
     private val refreshingFlow = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = refreshingFlow
 
+    // held in memory only: unlike the balances, the keys are never written to the phone's preferences
+    private val keysFlow = MutableStateFlow<List<MoneyKey>>(emptyList())
+    val keys: StateFlow<List<MoneyKey>> = keysFlow
+
     suspend fun refresh() {
         adopt(store.bridge.money())
+    }
+
+    suspend fun loadKeys() {
+        keysFlow.value = store.bridge.moneyKeys().keys.filter { it.label.isNotEmpty() && it.value.isNotEmpty() }
     }
 
     private fun adopt(text: String): MoneyCache {
