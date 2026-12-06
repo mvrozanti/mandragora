@@ -227,6 +227,10 @@ in
       ExecStart = "${
         pkgs.writeShellApplication {
           name = "webhook-notifier";
+          bashOptions = [
+            "nounset"
+            "pipefail"
+          ];
           runtimeInputs = with pkgs; [
             curl
             jq
