@@ -84,6 +84,10 @@ in
         owner = "m";
         mode = "0400";
       };
+      "civitai/key" = {
+        owner = "m";
+        mode = "0400";
+      };
       "bitcoin/rpc_password" = {
         owner = "m";
         mode = "0400";
