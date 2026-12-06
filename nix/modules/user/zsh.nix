@@ -127,7 +127,9 @@ in
     initContent =
       builtins.readFile ../../../.config/zsh/zshrc.zsh
       + "\n"
-      + builtins.readFile ../../snippets/aliases.zsh;
+      + builtins.readFile ../../snippets/aliases.zsh
+      + "\n"
+      + builtins.readFile ../../snippets/alias-tools.zsh;
 
     plugins = [
       {

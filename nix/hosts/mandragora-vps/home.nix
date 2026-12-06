@@ -47,7 +47,10 @@
       tsip = "tailscale ip -4";
       neofetch = "fastfetch";
     };
-    initContent = builtins.readFile ../../snippets/vps-zsh-path.zsh;
+    initContent =
+      builtins.readFile ../../snippets/vps-zsh-path.zsh
+      + "\n"
+      + builtins.readFile ../../snippets/alias-tools.zsh;
   };
 
   programs.git = {
