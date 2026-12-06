@@ -30,6 +30,9 @@ class Prefs(context: Context) {
     private val hideClosedFlow = MutableStateFlow(sp.getBoolean("hideClosed", true))
     val hideClosed: StateFlow<Boolean> = hideClosedFlow
 
+    private val usageExactFlow = MutableStateFlow(sp.getBoolean("usageExact", false))
+    val usageExact: StateFlow<Boolean> = usageExactFlow
+
     private val clicksFlow = MutableStateFlow(readClicks())
     val hubClicks: StateFlow<Map<String, Int>> = clicksFlow
 
@@ -95,6 +98,11 @@ class Prefs(context: Context) {
     fun setHideClosed(value: Boolean) {
         hideClosedFlow.value = value
         sp.edit().putBoolean("hideClosed", value).apply()
+    }
+
+    fun setUsageExact(value: Boolean) {
+        usageExactFlow.value = value
+        sp.edit().putBoolean("usageExact", value).apply()
     }
 
     fun setCardOrder(value: List<String>) {

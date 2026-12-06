@@ -44,9 +44,10 @@ import kotlinx.coroutines.flow.collectLatest
 import java.util.Locale
 
 @Composable
-fun Meter(name: String, value: String, share: Float, modifier: Modifier = Modifier) {
+fun Meter(name: String, value: String, share: Float, modifier: Modifier = Modifier, critical: Boolean? = null) {
     val scheme = MaterialTheme.colorScheme
     val tone = when {
+        critical != null -> if (critical) scheme.error else scheme.primary
         share >= 0.9f -> scheme.error
         share >= 0.7f -> scheme.tertiary
         else -> scheme.primary

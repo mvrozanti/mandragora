@@ -170,7 +170,8 @@ full-text search):
 | Tap | Does | Lands |
 |---|---|---|
 | empty box | every session, latest activity first, with its dot and title | sessions |
-| the limits panel (above the box) | nothing, display: one bar per Claude plan limit, "claude session" and "claude week" (and any per-model week the plan has), each with how much is used and when it resets (minutes or hours when under a day, otherwise the weekday and time), amber from 70% and red from 90%, then the DeepSeek balance; read from `claude-bridge`'s `/usage` when the screen opens and every minute while it stays open. A source that fails says why in red with the time of its last numbers, which stay | sessions |
+| the limits panel (above the box) | display: one bar per Claude plan limit, "claude session" and "claude week" (and any per-model week the plan has), each with how much is used and when it resets, red once it reads 90% or more, then the DeepSeek balance; read from `claude-bridge`'s `/usage` when the screen opens and every minute while it stays open. A source that fails says why in red with the time of its last numbers, which stay | sessions |
+| the limits panel, tapped | switches every reset between the time left ("4 h 41 min", "5 d 23 h") and the clock time it happens ("today 21:09", "sat 16:59"); the choice is remembered, time left the first time | sessions |
 | "hide closed" / "+n closed" (right of the count) | hides or shows again the sessions that are neither open on the desktop, working nor waiting for you; the screen opens with them hidden while the "hide closed sessions" setting is on (the default) and shown while it is off; the chip flips it for this visit only, and it applies to search results too | sessions |
 | type | full-text search over every session's turns, a phrase or subject; each row shows the matching passage | sessions |
 | a session | opens it on the code screen | code |

@@ -22,6 +22,7 @@ import ac.mvr.phone.logic.deepseekValue
 import ac.mvr.phone.logic.staleLabel
 import ac.mvr.phone.logic.usageShare
 import ac.mvr.phone.logic.usageValue
+import ac.mvr.phone.logic.usageCritical
 import java.time.ZoneId
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.KeyboardActions
@@ -1354,11 +1355,17 @@ private fun UsagePanel(store: Store) {
             delay(USAGE_POLL_MS)
         }
     }
+    val exact by store.prefs.usageExact.collectAsStateWithLifecycle()
     val zone = remember { ZoneId.systemDefault() }
     val current = usage
     Column(
         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp)
-            .clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainerLow).padding(horizontal = 14.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainerLow)
+            .clickable {
+                now = System.currentTimeMillis()
+                store.prefs.setUsageExact(!exact)
+            }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (current == null) {
@@ -1366,7 +1373,7 @@ private fun UsagePanel(store: Store) {
             return@Column
         }
         current.claude.limits.forEach { limit ->
-            Meter("claude ${limit.label}", usageValue(limit, now, zone), usageShare(limit))
+            Meter("claude ${limit.label}", usageValue(limit, now, zone, exact), usageShare(limit), critical = usageCritical(limit))
         }
         staleLabel(current.claude.error, current.claude.at, zone)?.let { Label("claude · $it", color = scheme.error) }
         val deepseek = current.deepseek

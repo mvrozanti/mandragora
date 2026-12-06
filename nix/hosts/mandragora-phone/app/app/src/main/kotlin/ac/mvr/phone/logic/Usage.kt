@@ -13,26 +13,35 @@ private const val MINUTE_MS = 60_000L
 private const val HOUR_MS = 60 * MINUTE_MS
 private const val DAY_MS = 24 * HOUR_MS
 
+private const val CRITICAL_PERCENT = 90
+
 fun usageShare(limit: UsageLimit): Float = (limit.percent / 100).toFloat().coerceIn(0f, 1f)
 
-fun resetLabel(resetsAt: Long?, now: Long, zone: ZoneId): String? {
-    resetsAt ?: return null
-    val left = resetsAt - now
-    return when {
-        left <= 0 -> "resetting"
-        left < HOUR_MS -> "${(left + MINUTE_MS - 1) / MINUTE_MS} min"
-        left < DAY_MS -> "${left / HOUR_MS} h ${(left % HOUR_MS) / MINUTE_MS} min"
-        else -> {
-            val at = Instant.ofEpochMilli(resetsAt).atZone(zone)
-            val day = at.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH).lowercase(Locale.ROOT)
-            "%s %02d:%02d".format(Locale.ROOT, day, at.hour, at.minute)
-        }
-    }
+fun usageCritical(limit: UsageLimit): Boolean = ceil(limit.percent).toInt() >= CRITICAL_PERCENT
+
+private fun timeLeft(left: Long): String = when {
+    left < HOUR_MS -> "${(left + MINUTE_MS - 1) / MINUTE_MS} min"
+    left < DAY_MS -> "${left / HOUR_MS} h ${(left % HOUR_MS) / MINUTE_MS} min"
+    else -> "${left / DAY_MS} d" + ((left % DAY_MS) / HOUR_MS).let { if (it > 0) " $it h" else "" }
 }
 
-fun usageValue(limit: UsageLimit, now: Long, zone: ZoneId): String {
+private fun clockTime(resetsAt: Long, now: Long, zone: ZoneId): String {
+    val at = Instant.ofEpochMilli(resetsAt).atZone(zone)
+    val day = if (at.toLocalDate() == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) "today"
+    else at.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH).lowercase(Locale.ROOT)
+    return "%s %02d:%02d".format(Locale.ROOT, day, at.hour, at.minute)
+}
+
+fun resetLabel(resetsAt: Long?, now: Long, zone: ZoneId, exact: Boolean = false): String? = when {
+    resetsAt == null -> null
+    resetsAt <= now -> "resetting"
+    exact -> clockTime(resetsAt, now, zone)
+    else -> timeLeft(resetsAt - now)
+}
+
+fun usageValue(limit: UsageLimit, now: Long, zone: ZoneId, exact: Boolean = false): String {
     val percent = "${ceil(limit.percent).toInt()}%"
-    return resetLabel(limit.resetsAt, now, zone)?.let { "$percent · $it" } ?: percent
+    return resetLabel(limit.resetsAt, now, zone, exact)?.let { "$percent · $it" } ?: percent
 }
 
 fun balanceLabel(balances: List<Balance>): String? =
