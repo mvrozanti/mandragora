@@ -253,7 +253,7 @@ class CodeStore(private val store: Store) {
         attachInto(SHARED_DRAFT, uris)
     }
 
-    private suspend fun uploader(): CodeClient {
+    private suspend fun claudeClient(): CodeClient {
         client("claude")?.let { return it }
         kotlinx.coroutines.withTimeoutOrNull(15_000) { store.config.first { config -> config?.code?.backends?.any { it.id == "claude" } == true } }
         return client("claude") ?: throw IOException("desktop unreachable")
@@ -278,7 +278,7 @@ class CodeStore(private val store: Store) {
         val type = resolver.getType(uri) ?: "application/octet-stream"
         val name = nameOf(uri, type)
         val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readCapped(uri, name) }
-        val client = uploader()
+        val client = claudeClient()
         val shrunk = if (type.startsWith("image/")) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ac.mvr.phone.play.Artwork.shrink(raw, 2048) } else null
         if (shrunk == null) return Attachment(client.upload(raw, type, name), null, picture = false)
         val path = client.upload(shrunk)
@@ -338,7 +338,7 @@ class CodeStore(private val store: Store) {
     private fun hidden(directory: String): Boolean = privateFolder(directory, store.prefs.pluginFolder)
 
     suspend fun find(query: String): List<CodeSession> {
-        val client = client("claude") ?: throw IOException("desktop unreachable")
+        val client = claudeClient()
         return client.find(query, 80).filterNot { hidden(it.directory) }
     }
 
@@ -346,7 +346,7 @@ class CodeStore(private val store: Store) {
     val usage: StateFlow<CodeUsage?> = usageFlow
 
     suspend fun refreshUsage() {
-        val client = client("claude") ?: throw IOException("desktop unreachable")
+        val client = claudeClient()
         usageFlow.value = client.usage()
     }
 
