@@ -82,6 +82,17 @@ new=$(as_owner git -C "$dir" rev-parse HEAD)
 activating=0
 case "$action" in switch | boot | test) activating=1 ;; esac
 
+# Two activations at once make the second fail inside switch-to-configuration
+# ("Could not acquire lock", exit 11) after the profile has already moved, so
+# queue here. Taken before the forward-only check so it judges the latest state.
+if [ "$activating" -eq 1 ] && [ "$(id -u)" -eq 0 ]; then
+  exec 8>/run/nixos-rebuild-guard.lock
+  if ! flock -n 8; then
+    printf 'nixos-rebuild guard: another activation is running; waiting for it to finish\n' >&2
+    flock -w 3600 8 || refuse "another activation has held /run/nixos-rebuild-guard.lock for an hour."
+  fi
+fi
+
 if [ "$activating" -eq 1 ]; then
   for gen in /run/current-system /nix/var/nix/profiles/system; do
     live=$(cat "$gen/git-revision" 2>/dev/null || true)
@@ -139,4 +150,35 @@ fi
 
 rc=0
 "$real" "$action" --no-reexec --store-path "$toplevel" || rc=$?
+
+# Check the outcome instead of trusting the exit code: on 2026-12-06 a failed
+# boot staging moved the profile but not the boot entry and looked like success.
+problems=()
+[ "$rc" -eq 0 ] || problems+=("nixos-rebuild exited $rc")
+if [ "$action" != test ]; then
+  profile=$(readlink -f /nix/var/nix/profiles/system)
+  [ "$profile" = "$toplevel" ] || problems+=("the system profile is $profile")
+fi
+if [ "$action" != boot ]; then
+  running=$(readlink -f /run/current-system)
+  [ "$running" = "$toplevel" ] || problems+=("the running system is $running")
+fi
+if [ "$action" != test ] && [ -n "${MANDRAGORA_BOOT_CHECK:-}" ]; then
+  if ! entries=$(bootctl list --json=short 2>/dev/null); then
+    problems+=("bootctl could not list the boot entries")
+  elif ! jq -e --arg want "init=$toplevel/init" \
+    '[.[] | select(.isDefault == true)] | length == 1 and (.[0] | tostring | contains($want))' \
+    <<<"$entries" >/dev/null; then
+    problems+=("the default boot entry does not start this build")
+  fi
+fi
+
+if [ "${#problems[@]}" -eq 0 ]; then
+  printf 'nixos-rebuild guard: verified %s of %s\n' "$action" "$toplevel" >&2
+  exit 0
+fi
+for p in "${problems[@]}"; do
+  printf 'nixos-rebuild guard: NOT VERIFIED %s of %s: %s\n' "$action" "$toplevel" "$p" >&2
+done
+[ "$rc" -ne 0 ] || rc=4
 exit "$rc"

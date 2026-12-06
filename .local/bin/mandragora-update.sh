@@ -208,6 +208,28 @@ else
   phase "HEAD is cache-warm — download-only."
 fi
 
+# The same hosts mandragora-switch evaluates before every push (PEER_TARGETS
+# there): a lock that breaks one blocks every later switch, as 40fa3bd7b did
+# for macOS when home-manager removed programs.zsh.initExtra.
+PEER_TARGETS=(
+  "nixosConfigurations.mandragora-wsl.config.system.build.toplevel"
+  "darwinConfigurations.mandragora-macos.system"
+)
+PEERLOG=$(mktemp /tmp/mandragora-update-peers-XXXXXX)
+phase "Pre-flight: the other hosts evaluate on this lock..."
+for target in "${PEER_TARGETS[@]}"; do
+  host=${target#*.}
+  host=${host%%.*}
+  if ! nix build --dry-run "${WT}#${target}" >"$PEERLOG" 2>&1; then
+    KEEP_WT=1
+    echo "==> EVAL BROKE on the new lock for $host:" >&2
+    grep -v '^\s*$' "$PEERLOG" | tail -n 8 | sed 's/^/    /' >&2
+    echo "==> Fix it in $WT, then resume: mandragora-update --resume $WT" >&2
+    [ "$AUTO" -eq 1 ] && notify_pending "the new lock breaks $host (manual fix needed)"
+    exit 2
+  fi
+done
+
 FETCH_LINE=$(grep -m1 'will be fetched' "$GATELOG" | sed -E 's/^[^(]*\(//; s/\).*//' || true)
 NIXPKGS_REV=$(nix eval --impure --raw --expr \
   "let l = builtins.fromJSON (builtins.readFile \"$WT/flake.lock\"); in (builtins.getAttr l.nodes.root.inputs.nixpkgs l.nodes).locked.rev" \
@@ -285,16 +307,23 @@ phase "Switching ($ACTION) — capped in heavy.slice so a runaway build can't OO
 set +e
 "${CAP[@]}" $SUDO nixos-rebuild "$ACTION" --flake "${WT}#${HOST}" 2>&1 \
   | tee /tmp/mandragora-update-rebuild.log \
-  | grep --line-buffered -E "^(error:|building|activating|warning:|Failed|Done\.)"
+  | grep --line-buffered -E "^(error:|building|activating|warning:|Failed|Done\.|nixos-rebuild guard)"
 RC=${PIPESTATUS[0]}
 set -e
 
-if [ "$RC" -ne 0 ] && ! grep -q "^Done\. The new configuration is " /tmp/mandragora-update-rebuild.log; then
-  echo "==> FAILED before activation (rc=$RC). Log: /tmp/mandragora-update-rebuild.log" >&2
+REBUILD_LOG=/tmp/mandragora-update-rebuild.log
+if grep -q "^nixos-rebuild guard: verified " "$REBUILD_LOG"; then
+  phase "The guard verified the $ACTION (rc=$RC)."
+elif grep -q "^Done\. The new configuration is " "$REBUILD_LOG"; then
+  PROBLEMS=$(sed -n 's/^nixos-rebuild guard: NOT VERIFIED [^:]*: //p' "$REBUILD_LOG" | head -5 | paste -sd ';' -)
+  echo "==> The $ACTION ran but the guard did NOT verify it: ${PROBLEMS:-no detail} (rc=$RC)" >&2
+  notify "System update applied but not verified: ${PROBLEMS:-see $REBUILD_LOG}"
+  NOTIFIED=1
+else
+  echo "==> FAILED before activation (rc=$RC). Log: $REBUILD_LOG" >&2
   [ "$AUTO" -eq 1 ] && notify_pending "rebuild failed rc=$RC"
-  exit "$RC"
+  exit 1
 fi
-phase "Switch ok (rc=$RC)."
 if [ "$REBOOT_NEEDED" -eq 1 ]; then
   phase "Staged for the next boot. Reboot to finish the update; until then the old system keeps running."
   notify "System update staged: reboot to finish (new kernel or NVIDIA driver)."
