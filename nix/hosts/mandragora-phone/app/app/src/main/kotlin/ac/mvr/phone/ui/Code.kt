@@ -398,10 +398,9 @@ fun CodeCard(store: Store, onOpen: (String) -> Unit) {
     }
 }
 
-private val MODES = listOf("auto" to "auto", "default" to "ask", "acceptEdits" to "accept edits", "plan" to "plan")
+private val MODES = listOf("default" to "ask", "acceptEdits" to "accept edits", "plan" to "plan")
 private val EFFORTS = listOf(null, "low", "medium", "high", "xhigh", "max")
 private val MODE_NOTES = mapOf(
-    "auto" to "a classifier approves or refuses each tool call; asks only when it cannot tell",
     "default" to "asks before every edit and command",
     "acceptEdits" to "edits files without asking; asks before commands",
     "plan" to "reads and plans; changes nothing until you approve the plan",
