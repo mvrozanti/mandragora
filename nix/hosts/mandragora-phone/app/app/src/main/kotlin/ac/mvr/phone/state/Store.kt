@@ -310,6 +310,8 @@ class Store(private val app: Application) {
         scope.launch { loopWhileForeground(60_000) { share.refresh() } }
         scope.launch { loopWhileForeground(30_000) { ask.refresh() } }
         scope.launch { loopWhileForeground(30_000) { plugin.refresh() } }
+        scope.launch { loopWhileForeground(30_000) { launch.refresh() } }
+        scope.launch { loopWhileForeground(30_000) { clipboard.refresh() } }
         scope.launch {
             lease.map { it.owner == "phone" }.distinctUntilChanged().collectLatest { mine ->
                 while (mine) {
