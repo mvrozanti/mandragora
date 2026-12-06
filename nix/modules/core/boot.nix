@@ -3,6 +3,8 @@
 {
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
+  # Menu hidden; hold Space at power-on or `systemctl reboot --boot-loader-menu=30`.
+  boot.loader.timeout = 0;
 
   boot.loader.systemd-boot.extraInstallCommands =
     builtins.replaceStrings [ "@coreutils@" "@gnused@" ] [ "${pkgs.coreutils}" "${pkgs.gnused}" ]

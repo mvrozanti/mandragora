@@ -156,8 +156,9 @@ in
     "${pkgs.util-linux}/bin/mount"
     "${pkgs.util-linux}/bin/umount"
     "${pkgs.btrfs-progs}/bin/btrfs"
-    "${pkgs.gawk}/bin/awk"
     "${pkgs.coreutils}/bin/mkdir"
+    "${pkgs.coreutils}/bin/mv"
+    "${pkgs.coreutils}/bin/date"
   ];
 
   boot.initrd.systemd.services.rollback = {
@@ -169,14 +170,37 @@ in
     serviceConfig.Type = "oneshot";
     script =
       builtins.replaceStrings
-        [ "@mkdir@" "@mount@" "@umount@" "@btrfs@" "@awk@" ]
+        [ "@mkdir@" "@mv@" "@date@" "@mount@" "@umount@" "@btrfs@" ]
         [
           "${pkgs.coreutils}/bin/mkdir"
+          "${pkgs.coreutils}/bin/mv"
+          "${pkgs.coreutils}/bin/date"
           "${pkgs.util-linux}/bin/mount"
           "${pkgs.util-linux}/bin/umount"
           "${pkgs.btrfs-progs}/bin/btrfs"
-          "${pkgs.gawk}/bin/awk"
         ]
         (builtins.readFile ./initrd-rollback.sh);
+  };
+
+  systemd.services.rollback-gc = {
+    description = "Delete root subvolumes the initrd rollback set aside";
+    path = [
+      pkgs.btrfs-progs
+      pkgs.coreutils
+      pkgs.util-linux
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${pkgs.writeShellScript "rollback-gc" (builtins.readFile ./rollback-gc.sh)}";
+      PrivateMounts = true;
+      Nice = 19;
+      IOSchedulingClass = "idle";
+    };
+  };
+
+  systemd.timers.rollback-gc = {
+    description = "Delete set-aside root subvolumes once the desktop is up";
+    wantedBy = [ "timers.target" ];
+    timerConfig.OnBootSec = "5min";
   };
 }

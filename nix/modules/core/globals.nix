@@ -63,6 +63,8 @@
   programs.gpu-screen-recorder.enable = true;
 
   systemd.settings.Manager.DefaultTimeoutStopSec = "20s";
+  # A Steam scope ignored SIGTERM and held a reboot for the 90 s default.
+  systemd.user.settings.Manager.DefaultTimeoutStopSec = "10s";
 
   environment.systemPackages = with pkgs; [
     gemini-cli
