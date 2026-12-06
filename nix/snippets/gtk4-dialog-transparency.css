@@ -22,6 +22,6 @@ filechooser placessidebar listview,
 filechooser placessidebar listview row,
 filechooser listview,
 filechooser pathbar {
-  background-color: rgba(0, 0, 0, 0.4) !important;
-  background-image: none !important;
+  background-color: rgba(0, 0, 0, 0.4);
+  background-image: none;
 }
