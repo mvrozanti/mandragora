@@ -1,6 +1,6 @@
 # `manifold.mvr.ac` — public maps from `manifold-2`
 
-Static-site slot mirroring the `rule110` stack. Single nginx serves
+Static-site slot mirroring the `demo` stack. Single nginx serves
 whatever sits in `./static/` to `https://manifold.${MVR_AC:-mvr.ac}`.
 **No Authelia forward-auth** — public on purpose. Caddy on the
 docker-proxy terminates TLS.

@@ -1,6 +1,6 @@
 # `lenia.mvr.ac` — GPU Lenia, public
 
-Static-site slot mirroring the `rule110` stack. One nginx serves `./static/`
+Static-site slot mirroring the `demo` stack. One nginx serves `./static/`
 to `https://lenia.${MVR_AC:-mvr.ac}`. **No Authelia forward-auth** — public on
 purpose. Caddy on the docker-proxy terminates TLS.
 

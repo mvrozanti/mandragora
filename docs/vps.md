@@ -20,7 +20,7 @@ the user's own stacks. Routine operations that do not require asking first:
 
 ## Adding a new public subdomain
 
-The pattern is fully captured by the `demo` and `rule110` stacks in
+The pattern is fully captured by the `demo` stack in
 `nix/hosts/mandragora-vps/compose/`: mirror the compose YAML (caddy labels
 handle TLS via the docker-proxy, `seafile-net` is the shared network), commit
 it with its hub tile, and land it with `mandragora-switch`: a stack with no

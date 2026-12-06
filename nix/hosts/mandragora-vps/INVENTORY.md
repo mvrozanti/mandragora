@@ -46,7 +46,7 @@ The generic sync keeps the original safety: remote `.env`/`*.env` are never
 sent or deleted, each stack's `.gitignore` protects remote-only runtime state
 from `--delete`. A `.no-deploy` marker or `RETIRED.md` keeps a stack out of the
 driver entirely: `cv`, `fin`, `ofin` build from external repos and are deployed
-by running their guarded `deploy.sh`; `loki`, `rule110`, `manifold`, `seafile`
+by running their guarded `deploy.sh`; `loki`, `manifold`, `seafile`
 hold live-only state; `music` publishes renders, not repository files.
 
 Enrolled 2026-10-12 (live verified equal to master): axon, demo, filebrowser,
@@ -79,7 +79,6 @@ Several stacks are thin **reverse-proxy shims**: an `alpine` container that only
 | `demo` | `demo.mvr.ac` | Public vault knowledge-graph viewer + gource render UI | none | uses `gource` |
 | `cv` | `cv.mvr.ac` | Public static CV download page | none | local (static) |
 | `status` | `status.mvr.ac` | Public read-only status page: the desktop writes `status.json` every 60 s, `status-puller` fetches it and the palette over the tailnet into `data/`, `/api/status-probes` + `/api/vps` go to `host-stats` | none | desktop `:6684` (pulled, never proxied) |
-| `rule110` | `rule110.mvr.ac` | Rule-110 compiler visualization (static) | none | local (static) |
 | `jade` | `jade.mvr.ac` | Self-hosted Jade QR PIN oracle frontend (replaces `blkstrm.com/pn`); `/api/pin/*` → `pinserver` | none | uses `pinserver` |
 | `gpg` | `gpg.mvr.ac` | PGP public key (content-negotiated) + encrypted mail drop | partial (gated inbox) | local |
 | `mvr-api` | `api.mvr.ac` | GitHub-contributions API backing the `mvr.ac` landing page | none | local |

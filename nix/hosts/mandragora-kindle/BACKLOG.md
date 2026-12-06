@@ -154,8 +154,8 @@ window. Prefer the cheapest tier that works.
 - **Browser** — the stock WebKit browser already exists and is what Véra exploited.
   A launcher tile pointed at `hub.mvr.ac` is trivial; anything better means fighting
   a very old engine. Low effort, low ceiling.
-- **Cellular automata (Lenia, rule 110)** — `lenia.mvr.ac` and `rule110.mvr.ac` already
-  exist. On e-ink the interesting version is *not* animation but a single beautifully
+- **Cellular automata (Lenia)** — `lenia.mvr.ac` already
+  exists. On e-ink the interesting version is *not* animation but a single beautifully
   rendered generation, or a slow evolve-one-step-per-refresh mode that is closer to a
   meditation than a simulation. Same server-side render path as dashboards, or a native
   binary if stepping on-device is the point.
