@@ -39,6 +39,10 @@ let
       s = ../../../agent-skills/elicit;
     }
     {
+      n = "disk-keeper";
+      s = ../../../agent-skills/disk-keeper;
+    }
+    {
       n = "approach-review";
       s = ../../../agent-skills/approach-review;
     }

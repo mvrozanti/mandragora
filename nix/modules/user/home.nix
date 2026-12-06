@@ -49,6 +49,7 @@ in
     ./mail-menu.nix
     ./calibre-reaper.nix
     ./security-menu.nix
+    ./disk-keeper.nix
     ./weather-menu.nix
     ./monitor-menu.nix
     ./devices-menu.nix
