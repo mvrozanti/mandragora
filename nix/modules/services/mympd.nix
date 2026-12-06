@@ -16,6 +16,15 @@ in
   };
   users.groups.mympd = { };
 
+  environment.persistence."/persistent".directories = [
+    {
+      directory = workdir;
+      user = "mympd";
+      group = "mympd";
+      mode = "0750";
+    }
+  ];
+
   systemd.tmpfiles.rules = [
     "d ${workdir}  0750 mympd mympd - -"
     "d ${cachedir} 0750 mympd mympd - -"
