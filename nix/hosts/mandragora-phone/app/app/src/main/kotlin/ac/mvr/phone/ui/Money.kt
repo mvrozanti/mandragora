@@ -131,7 +131,16 @@ fun MoneyCard(store: Store, onOpen: (String) -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .clickable { store.prefs.setUnit(MoneyFormat.nextUnit(unit)) },
+                .clickable {
+                    if (hidden) {
+                        store.prefs.setHiddenAmounts(false)
+                        store.prefs.setUnit(MoneyFormat.units.first())
+                    } else if (unit == MoneyFormat.units.last()) {
+                        store.prefs.setHiddenAmounts(true)
+                    } else {
+                        store.prefs.setUnit(MoneyFormat.nextUnit(unit))
+                    }
+                },
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -144,7 +153,7 @@ fun MoneyCard(store: Store, onOpen: (String) -> Unit) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            Label(unit.uppercase())
+            Label(if (hidden) "hidden" else unit.uppercase())
         }
         if (cache != null && cache.hasCache && (total ?: 0.0) == 0.0) {
             Text(
