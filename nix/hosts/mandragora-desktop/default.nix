@@ -1,4 +1,4 @@
-_:
+{ config, ... }:
 
 let
   models = builtins.fromJSON (builtins.readFile ../../snippets/local-llm-models.json);
@@ -136,6 +136,11 @@ in
   nix.settings.auto-optimise-store = true;
   services.dbus.implementation = "broker";
   services.irqbalance.enable = true;
+  # NVMe queue IRQs are kernel-managed; irqbalance can't move them and retries forever.
+  systemd.services.irqbalance.serviceConfig.ExecStart = [
+    ""
+    "${config.services.irqbalance.package}/bin/irqbalance --journal --banmod=nvme"
+  ];
   powerManagement.cpuFreqGovernor = "powersave";
   systemd.tmpfiles.rules = [
     "w /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference - - - - performance"
