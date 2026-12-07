@@ -37,6 +37,7 @@
     { "name": "semantic", "host": "semantic.mvr.ac", "group": "ai", "desc": "analogy + semantic arithmetic", "access": "priv", "where": "vps" },
     { "name": "tts", "host": "tts.mvr.ac", "group": "ai", "desc": "piper · text → speech", "access": "priv", "where": "vps" },
     { "name": "stt", "host": "stt.mvr.ac", "group": "ai", "desc": "whisper · speech → text", "access": "priv", "where": "vps" },
+    { "name": "ocr", "host": "ocr.mvr.ac", "group": "ai", "desc": "screenshot → text · reads error images", "access": "priv", "where": "desk" },
 
     { "name": "forgejo", "host": "git.mvr.ac", "group": "dev", "desc": "self-hosted git forge", "access": "priv", "where": "vps" },
     { "name": "axon", "host": "axon.mvr.ac", "group": "dev", "desc": "code dep graph · capsules · dialogue", "access": "priv", "where": "vps" },

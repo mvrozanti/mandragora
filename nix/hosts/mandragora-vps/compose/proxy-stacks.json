@@ -95,6 +95,16 @@
       "logging": false
     },
     {
+      "name": "ocr",
+      "kind": "authelia-simple",
+      "host": "ocr",
+      "upstream_var": "OCR_UPSTREAM",
+      "upstream_host": "desktop",
+      "upstream_port": 8090,
+      "request_body_max_size": "25MB",
+      "logging": false
+    },
+    {
       "name": "vj",
       "kind": "authelia-simple",
       "host": "vj",
