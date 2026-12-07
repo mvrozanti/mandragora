@@ -1572,6 +1572,69 @@ async def commands(request: web.Request) -> web.Response:
     return web.json_response(listed)
 
 
+DIR_EXCLUDE = {".git", "node_modules", "__pycache__", ".venv", ".direnv", ".cache", ".tmp"}
+
+
+def resolve_dir(raw: str | None) -> Path:
+    if raw is None or raw == "":
+        return HOME
+    raw = raw.strip()
+    if raw == "~":
+        return HOME
+    if raw.startswith("~/"):
+        return (HOME / raw[2:]).resolve()
+    return Path(raw).expanduser().resolve()
+
+
+def list_dirs(p: Path) -> list[dict]:
+    with os.scandir(p) as it:
+        names = []
+        for e in it:
+            if e.name in DIR_EXCLUDE or e.name.startswith(".cache"):
+                continue
+            try:
+                if e.is_dir():
+                    names.append(e.name)
+            except OSError:
+                continue
+    return [{"name": n} for n in sorted(names, key=str.lower)]
+
+
+async def dir_list(request: web.Request) -> web.Response:
+    p = resolve_dir(request.query.get("path", ""))
+    if not await asyncio.to_thread(p.is_dir):
+        return json_error(f"not a directory: {p}", 400)
+    try:
+        entries = await asyncio.to_thread(list_dirs, p)
+    except PermissionError as exc:
+        return json_error(str(exc), 403)
+    parent = str(p.parent) if p != p.parent else None
+    return web.json_response({"ok": True, "path": str(p), "parent": parent, "entries": entries})
+
+
+async def zoxide_list(request: web.Request) -> web.Response:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "zoxide", "query", "--list", "--score", "--all",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+    except OSError as exc:
+        return json_error(str(exc), 503)
+    out, _ = await proc.communicate()
+    entries = []
+    for line in out.decode(errors="replace").splitlines():
+        score_str, _, path_str = line.strip().partition(" ")
+        path_str = path_str.strip()
+        if not path_str:
+            continue
+        try:
+            score = float(score_str)
+        except ValueError:
+            continue
+        entries.append({"score": score, "path": path_str})
+    return web.json_response({"ok": True, "home": str(HOME), "entries": entries})
+
+
 def existing_dirs(paths: list) -> set[str]:
     return {path for path in paths if path and Path(path).is_dir()}
 
@@ -2790,6 +2853,8 @@ def make_app() -> web.Application:
     app.router.add_get("/session", sessions)
     app.router.add_get("/find", find)
     app.router.add_get("/command", commands)
+    app.router.add_get("/dir", dir_list)
+    app.router.add_get("/zoxide", zoxide_list)
     app.router.add_post("/upload", upload)
     app.router.add_post("/session", create_session)
     app.router.add_get("/session/status", session_status)

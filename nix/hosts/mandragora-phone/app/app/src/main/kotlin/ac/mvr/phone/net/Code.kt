@@ -183,6 +183,18 @@ data class Rewound(val session: CodeSession, val kept: List<String> = emptyList(
 data class CodeCommand(val name: String, val description: String = "", val argumentHint: String = "")
 
 @Serializable
+data class DirEntry(val name: String)
+
+@Serializable
+data class DirList(val ok: Boolean = false, val path: String = "", val parent: String? = null, val entries: List<DirEntry> = emptyList())
+
+@Serializable
+data class ZoxideEntry(val score: Double = 0.0, val path: String = "")
+
+@Serializable
+data class ZoxideList(val ok: Boolean = false, val home: String = "", val entries: List<ZoxideEntry> = emptyList())
+
+@Serializable
 data class CodeProvider(val id: String, val name: String = id, val models: Map<String, JsonObject> = emptyMap())
 
 @Serializable
@@ -243,6 +255,12 @@ class CodeClient(val id: String, private val baseUrl: () -> String, private val 
 
     suspend fun commands(directory: String): List<CodeCommand> =
         json.decodeFromString(Http.get(url("/command", directory), headers()))
+
+    suspend fun directories(path: String): DirList =
+        json.decodeFromString(Http.get(url("/dir") + "?path=" + enc(path), headers()))
+
+    suspend fun zoxide(): ZoxideList =
+        json.decodeFromString(Http.get(url("/zoxide"), headers()))
 
     suspend fun providers(): CodeProviders = json.decodeFromString(Http.get(url("/provider"), headers()))
 

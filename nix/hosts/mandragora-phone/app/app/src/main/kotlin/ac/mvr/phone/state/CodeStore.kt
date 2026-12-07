@@ -13,6 +13,8 @@ import ac.mvr.phone.net.CodeSession
 import ac.mvr.phone.net.CodeStatus
 import ac.mvr.phone.net.CodeTime
 import ac.mvr.phone.net.CodeUsage
+import ac.mvr.phone.net.DirList
+import ac.mvr.phone.net.ZoxideList
 import ac.mvr.phone.net.ScreenAsk
 import ac.mvr.phone.net.SessionSettings
 import ac.mvr.phone.logic.Draft
@@ -661,6 +663,15 @@ class CodeStore(private val store: Store) {
         if (providersFlow.value.isEmpty()) runCatching { loadProviders() }
         startNew(directory)
         if (modelFlow.value?.backend != backend) modelFlow.value = choices().firstOrNull { it.backend == backend }
+    }
+
+    suspend fun directories(path: String): DirList? = attempt { claudeClient().directories(path) }.getOrNull()
+
+    suspend fun zoxideDirs(): ZoxideList? = attempt { claudeClient().zoxide() }.getOrNull()
+
+    fun changeDir(dir: String) = run {
+        val backend = currentFlow.value?.backend?.ifEmpty { null } ?: modelFlow.value?.backend ?: "claude"
+        openIn(backend, dir)
     }
 
     private fun humanize(err: Throwable): Throwable {

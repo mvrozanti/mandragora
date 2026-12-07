@@ -13,6 +13,8 @@ import ac.mvr.phone.logic.said
 import ac.mvr.phone.logic.slashMatches
 import ac.mvr.phone.logic.slashPicked
 import ac.mvr.phone.logic.slashQuery
+import ac.mvr.phone.logic.dirMatches
+import ac.mvr.phone.logic.tilde
 import ac.mvr.phone.logic.replyPin
 import ac.mvr.phone.logic.squashCalls
 import ac.mvr.phone.logic.stoppedTurns
@@ -39,6 +41,7 @@ import java.io.File
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.Orientation
@@ -89,6 +92,10 @@ import ac.mvr.phone.net.CodePart
 import ac.mvr.phone.net.CodeProject
 import ac.mvr.phone.net.CodeSession
 import ac.mvr.phone.net.CodeStatus
+import ac.mvr.phone.net.DirEntry
+import ac.mvr.phone.net.DirList
+import ac.mvr.phone.net.ZoxideEntry
+import ac.mvr.phone.net.ZoxideList
 import ac.mvr.phone.net.MessageError
 import ac.mvr.phone.net.PermissionAsk
 import ac.mvr.phone.net.QuestionAsk
@@ -428,17 +435,37 @@ private fun TuneSheet(
     model: CodeModel?,
     settings: SessionSettings,
     tunable: Boolean,
-    desk: String?,
+    directory: String?,
     onModel: (CodeModel) -> Unit,
     onEffort: (String?) -> Unit,
     onMode: (String) -> Unit,
+    onPickDir: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = scheme.surfaceContainer) {
         Column(modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (desk != null) Text("runs in a desktop terminal as $desk; changes go to that terminal, for this session only. Another kind of model restarts it with the conversation kept: claude and deepseek in a new desktop window, a local model in the background on the desktop", style = MaterialTheme.typography.bodySmall, color = scheme.outline)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(scheme.surfaceContainerHigh)
+                    .clickable(onClick = onPickDir)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    directory ?: "choose a folder",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(Icons.Filled.ChevronRight, "change folder", tint = scheme.outline, modifier = Modifier.size(18.dp))
+            }
             Label("model")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 models.forEach { option ->
@@ -468,6 +495,121 @@ private fun TuneSheet(
                 MODE_NOTES[settings.mode]?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.outline) }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DirPickerSheet(store: Store, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var query by remember { mutableStateOf("") }
+    var recent by remember { mutableStateOf<ZoxideList?>(null) }
+    var browse by remember { mutableStateOf<DirList?>(null) }
+    var mode by remember { mutableStateOf("recent") }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+
+    fun loadRecent() {
+        busy = true; failed = false
+        store.act {
+            recent = store.code.zoxideDirs()
+            recent?.let { if (browse == null) browse = store.code.directories(it.home.ifEmpty { "/home/m" }) }
+            failed = recent == null
+            busy = false
+        }
+    }
+
+    fun browseTo(path: String) {
+        busy = true; failed = false
+        store.act {
+            val listed = store.code.directories(path)
+            failed = listed == null
+            if (listed != null) browse = listed
+            busy = false
+        }
+    }
+
+    LaunchedEffect(Unit) { loadRecent() }
+
+    val home = recent?.home ?: "/home/m"
+    val recentRows = remember(recent, query, home) {
+        recent?.entries.orEmpty().filter { dirMatches(tilde(it.path, home), query) }
+    }
+    val subdirs = remember(browse, query) {
+        browse?.entries.orEmpty().filter { dirMatches(it.name, query) }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = scheme.surfaceContainer) {
+        Column(modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("recent" to "recent", "browse" to "browse").forEach { (id, name) ->
+                    val on = mode == id
+                    Chip(name, if (on) scheme.primary else scheme.surfaceContainerHigh, if (on) scheme.onPrimary else scheme.onSurface) { mode = id; query = "" }
+                }
+            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text(if (mode == "recent") "fuzzy-match your directories" else "filter this folder") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                textStyle = MaterialTheme.typography.bodyLarge,
+                trailingIcon = {
+                    if (query.isNotEmpty()) Icon(Icons.Filled.Close, "clear", tint = scheme.outline, modifier = Modifier.clickable { query = "" })
+                },
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = scheme.primary, unfocusedBorderColor = scheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (mode == "recent") {
+                RecentPane(busy, failed, recentRows, home, onPick)
+            } else {
+                BrowsePane(busy, failed, browse, home, subdirs, onPick, ::browseTo)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentPane(busy: Boolean, failed: Boolean, rows: List<ZoxideEntry>, home: String, onPick: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Label(if (busy) "reading the directories…" else "${rows.size} known · tap to open there", color = scheme.onSurfaceVariant)
+    if (failed) Label("the desktop did not answer", color = scheme.error)
+    LazyColumn(modifier = Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        items(rows, key = { it.path }) { entry ->
+            DirRow(tilde(entry.path, home), entry.score.takeIf { it > 0 }?.let { "%.0f".format(it) }, scheme) { onPick(entry.path) }
+        }
+    }
+}
+
+@Composable
+private fun BrowsePane(busy: Boolean, failed: Boolean, browse: DirList?, home: String, subdirs: List<DirEntry>, onPick: (String) -> Unit, onBrowseTo: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val currentPath = browse?.path
+    Label(if (busy) "reading…" else "in ${tilde(currentPath ?: "…", home)}", color = scheme.onSurfaceVariant)
+    if (failed) Label("the desktop did not answer", color = scheme.error)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (currentPath != null) Chip("use this folder", scheme.primary, scheme.onPrimary) { onPick(currentPath) }
+        browse?.parent?.let { Chip("..", scheme.surfaceContainerHigh, scheme.onSurface) { onBrowseTo(it) } }
+    }
+    LazyColumn(modifier = Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        items(subdirs, key = { it.name }) { entry ->
+            val child = (if (currentPath == "/" || currentPath == null) "" else currentPath) + "/" + entry.name
+            DirRow(entry.name, null, scheme) { onBrowseTo(child) }
+        }
+    }
+}
+
+@Composable
+private fun DirRow(name: String, tail: String?, scheme: ColorScheme, onTap: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onTap).padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(name, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (tail != null) Text(tail, style = MaterialTheme.typography.labelMedium, color = scheme.outline)
+        Icon(Icons.Filled.ChevronRight, null, tint = scheme.outline, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -1150,6 +1292,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     val closing by code.closing.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
     var tuning by remember { mutableStateOf(false) }
+    var dirPicking by remember { mutableStateOf(false) }
     var hearing by remember { mutableStateOf(false) }
     val settings by code.settings.collectAsStateWithLifecycle()
     val providers by code.providers.collectAsStateWithLifecycle()
@@ -1315,11 +1458,19 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
         val models = remember(providers, current?.backend, current?.live != null, settings.providerID) { code.modelChoices() }
         TuneSheet(
             models, model, settings, tunable = backend == "claude",
-            desk = current?.live?.let { it.name ?: "an open session" },
+            directory = directory,
             onModel = { code.pickModel(it) },
             onEffort = { code.pickEffort(it) },
             onMode = { code.pickMode(it) },
+            onPickDir = { tuning = false; dirPicking = true },
             onDismiss = { tuning = false },
+        )
+    }
+    if (dirPicking) {
+        DirPickerSheet(
+            store = store,
+            onPick = { dir -> dirPicking = false; code.changeDir(dir) },
+            onDismiss = { dirPicking = false },
         )
     }
     if (picking) {
