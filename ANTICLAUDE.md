@@ -108,6 +108,7 @@ antipattern; the story lives in memory or the vault.
 ## Git and landing
 
 - **Don't** leave work uncommitted, unpushed or undeployed — **do** commit per unit, land, deploy, confirm it survived the switch, then remove the merged worktree. ×19 (feedback_merged_worktrees_get_removed)
+- **Don't** call pushed work done while its remote CI is still running or red — **do** watch the run for the pushed commit (`gh run watch <id> --exit-status`), fix red and push again, or say plainly it is red and why. Claude Code enforces it: the `ci-gate` Stop hook blocks the turn's end. ×1
 - **Don't** edit the shared checkout — **do** use a worktree (R10); isolate with path-scoped `git commit <files>`, never `git reset HEAD -- .`. ×3 (feedback_isolate_via_commit_paths)
 - **Don't** leave clutter (stray dirs, backups, scratch files, caches in git, orphan processes) — **do** clean up and `.gitignore` caches before the first commit. ×12
 

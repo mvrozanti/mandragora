@@ -74,6 +74,11 @@
           {
             "type": "command",
             "command": "~/.claude/hooks/tmux-state.sh idle"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/ci-gate.py",
+            "timeout": 30
           }
         ]
       }
@@ -115,6 +120,16 @@
           {
             "type": "command",
             "command": "~/.claude/hooks/tmux-state.sh run"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/ci-gate.py",
+            "timeout": 30
           }
         ]
       }

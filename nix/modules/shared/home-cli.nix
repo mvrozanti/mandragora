@@ -118,5 +118,7 @@
     config.lib.file.mkOutOfStoreSymlink "/etc/nixos/mandragora/.claude/hooks/pgrep-self-match-guard.py";
   home.file.".claude/hooks/tmux-state.sh".source =
     config.lib.file.mkOutOfStoreSymlink "/etc/nixos/mandragora/.claude/hooks/tmux-state.sh";
+  home.file.".claude/hooks/ci-gate.py".source =
+    config.lib.file.mkOutOfStoreSymlink "/etc/nixos/mandragora/.claude/hooks/ci-gate.py";
   home.file.".local/share/claude-progressbar".source = inputs.claude-progressbar;
 }
