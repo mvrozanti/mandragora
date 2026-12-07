@@ -67,11 +67,11 @@
     "claude-progressbar": {
       "flake": false,
       "locked": {
-        "lastModified": 1791855328,
-        "narHash": "sha256-YBOydu7wzuiXZ9knIHUx3BzT5LhwbpSIWO/4jKE8ZCc=",
+        "lastModified": 1796640474,
+        "narHash": "sha256-v+1gx5zMWzgmRcDUu6d1H3tmFB93mokH2hPw3OX/EaU=",
         "owner": "mvrozanti",
         "repo": "claude-progressbar",
-        "rev": "1510845e63ab0b1faef41bb8545b7f54b964cb07",
+        "rev": "753e73b2a9ff6885319ca0738ba1d3fb13257246",
         "type": "github"
       },
       "original": {
