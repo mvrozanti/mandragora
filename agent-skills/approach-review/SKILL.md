@@ -187,6 +187,9 @@ Rules for the report:
 
 ## Interaction with the other skills
 
+* `sanity` — the operator's explicit version (`/sanity`): wider, it also
+  questions the goal, the framing, claims already made, and what would
+  delight. When the operator calls it, don't also run this skill.
 * `confused` — the CLARIFY hand-off. Use it whenever the ambiguity is about
   the objective. This skill reviews the route; `confused` resolves the goal.
 * `elicit-ui` — if the fork under review is visual, options must be shown,

@@ -66,6 +66,10 @@ let
       n = "convince";
       s = ../../../agent-skills/convince;
     }
+    {
+      n = "sanity";
+      s = ../../../agent-skills/sanity;
+    }
   ];
 
   mkEntries =
