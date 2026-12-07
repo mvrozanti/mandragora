@@ -97,6 +97,20 @@ data class MessageError(val name: String = "", val data: JsonObject? = null) {
 }
 
 @Serializable
+data class TokenCache(val read: Double = 0.0, val write: Double = 0.0)
+
+@Serializable
+data class TokenUsage(
+    val input: Double = 0.0,
+    val output: Double = 0.0,
+    val reasoning: Double = 0.0,
+    val cache: TokenCache = TokenCache(),
+) {
+    /** Tokens currently in the context window: fresh input plus cached reads and thinking. */
+    val context: Double get() = input + reasoning + cache.read
+}
+
+@Serializable
 data class CodeMessage(
     val id: String,
     val sessionID: String = "",
@@ -107,6 +121,7 @@ data class CodeMessage(
     val agent: String? = null,
     val error: MessageError? = null,
     val finish: String? = null,
+    val tokens: TokenUsage? = null,
 )
 
 @Serializable

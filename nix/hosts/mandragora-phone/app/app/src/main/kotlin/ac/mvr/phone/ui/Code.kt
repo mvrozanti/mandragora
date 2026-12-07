@@ -101,6 +101,7 @@ import ac.mvr.phone.net.PermissionAsk
 import ac.mvr.phone.net.QuestionAsk
 import ac.mvr.phone.net.ScreenAsk
 import ac.mvr.phone.net.SessionSettings
+import ac.mvr.phone.net.TokenUsage
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.text.font.FontFamily
@@ -183,6 +184,12 @@ import kotlinx.serialization.json.jsonPrimitive
 private fun JsonObject.str(key: String): String? = runCatching { this[key]?.jsonPrimitive?.contentOrNull }.getOrNull()
 
 private fun folderOf(path: String?): String = path?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { path } ?: "home"
+
+private fun compactTokens(n: Double): String = when {
+    n >= 1_000_000 -> "${(n / 1_000_000).roundToInt()}m"
+    n >= 10_000 -> "${(n / 1_000).roundToInt()}k"
+    else -> n.toLong().toString()
+}
 
 @Composable
 private fun Chip(text: String, tone: Color, onTone: Color, enabled: Boolean = true, lead: (@Composable () -> Unit)? = null, onTap: () -> Unit) {
@@ -415,12 +422,6 @@ fun CodeCard(store: Store, onOpen: (String) -> Unit) {
 
 private val MODES = listOf("auto" to "auto", "default" to "ask", "acceptEdits" to "accept edits", "plan" to "plan")
 private val EFFORTS = listOf(null, "low", "medium", "high", "xhigh", "max")
-private val MODE_NOTES = mapOf(
-    "auto" to "acts without asking; no permission prompts",
-    "default" to "asks before every edit and command",
-    "acceptEdits" to "edits files without asking; asks before commands",
-    "plan" to "reads and plans; changes nothing until you approve the plan",
-)
 
 private fun chipText(model: CodeModel?, settings: SessionSettings, tunable: Boolean): String {
     val base = model?.label ?: "model"
@@ -436,6 +437,7 @@ private fun TuneSheet(
     settings: SessionSettings,
     tunable: Boolean,
     directory: String?,
+    tokens: TokenUsage?,
     onModel: (CodeModel) -> Unit,
     onEffort: (String?) -> Unit,
     onMode: (String) -> Unit,
@@ -477,6 +479,11 @@ private fun TuneSheet(
                     ) { onModel(option) }
                 }
             }
+            val limit = model?.contextLimit
+            if (limit != null && limit > 0 && tokens != null) {
+                val used = tokens.context
+                Meter("context window", "${compactTokens(used)} / ${compactTokens(limit.toDouble())}", (used / limit).toFloat())
+            }
             if (tunable) {
                 Label("effort")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -492,7 +499,6 @@ private fun TuneSheet(
                         Chip(name, if (on) scheme.primary else scheme.surfaceContainerHigh, if (on) scheme.onPrimary else scheme.onSurface) { onMode(id) }
                     }
                 }
-                MODE_NOTES[settings.mode]?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.outline) }
             }
         }
     }
@@ -1459,6 +1465,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
         TuneSheet(
             models, model, settings, tunable = backend == "claude",
             directory = directory,
+            tokens = entries.lastOrNull { it.info.role == "assistant" && it.info.tokens != null }?.info?.tokens,
             onModel = { code.pickModel(it) },
             onEffort = { code.pickEffort(it) },
             onMode = { code.pickMode(it) },

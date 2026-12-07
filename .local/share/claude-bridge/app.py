@@ -344,6 +344,34 @@ def entry_for(message_id: str, sid: str, role: str, model: str | None = None, cr
     return {"info": info, "parts": []}
 
 
+def usage_tokens(usage: dict | None) -> dict | None:
+    """Claude Code's per-message `usage` into opencode's `tokens` shape.
+
+    opencode's `input` is the non-cached input, so `input + cache.read` equals
+    the total prompt tokens — the size of the context window for that turn.
+    """
+    if not usage:
+        return None
+    read = int(usage.get("cache_read_input_tokens") or 0)
+    write = int(usage.get("cache_creation_input_tokens") or 0)
+    input_tokens = int(usage.get("input_tokens") or 0)
+    return {
+        "input": max(0, input_tokens - read),
+        "output": int(usage.get("output_tokens") or 0),
+        "reasoning": 0,
+        "cache": {"read": read, "write": write},
+    }
+
+
+def context_limit(provider: str, model: str) -> int:
+    """The model's context window in tokens, for the load meter's denominator."""
+    if provider == "local":
+        return int(LOCAL_MODELS.get(model, {}).get("num_ctx") or 200_000)
+    if provider == "deepseek":
+        return 128_000
+    return 200_000
+
+
 STOPPED = "[Request interrupted by user"
 PASTE_OPEN = "<pasted_content"
 PASTED = re.compile(r'<pasted_content(?: [^>]*)?>\n?|\n?</pasted_content(?: [^>]*)?>')
@@ -540,6 +568,9 @@ def convert_records(sid: str, records) -> list[dict]:
                 entry = entry_for(message_id, sid, "assistant", message.get("model"))
                 by_id[message_id] = entry
                 entries.append(entry)
+            tokens = usage_tokens(message.get("usage"))
+            if tokens is not None:
+                entry["info"]["tokens"] = tokens
             for block in blocks_of(content):
                 kind = block.get("type")
                 index = len(entry["parts"])
@@ -1508,7 +1539,14 @@ async def health(request: web.Request) -> web.Response:
 
 async def providers(request: web.Request) -> web.Response:
     return web.json_response({
-        "all": [{"id": pid, "name": p["name"], "models": {m: {"id": m, "name": m} for m in p["models"]}} for pid, p in PROVIDERS.items()],
+        "all": [
+            {
+                "id": pid,
+                "name": p["name"],
+                "models": {m: {"id": m, "name": m, "limit": {"context": context_limit(pid, m)}} for m in p["models"]},
+            }
+            for pid, p in PROVIDERS.items()
+        ],
         "connected": list(PROVIDERS),
         "default": {pid: p["default"] for pid, p in PROVIDERS.items()},
     })

@@ -7,6 +7,7 @@ import ac.mvr.phone.net.CodeEntry
 import ac.mvr.phone.net.CodeEvent
 import ac.mvr.phone.net.CodeMessage
 import ac.mvr.phone.net.CodePart
+import ac.mvr.phone.net.CodeProvider
 import ac.mvr.phone.net.CodeProject
 import ac.mvr.phone.net.CodeProviders
 import ac.mvr.phone.net.CodeSession
@@ -53,10 +54,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 
-data class CodeModel(val backend: String, val providerID: String, val modelID: String) {
+data class CodeModel(val backend: String, val providerID: String, val modelID: String, val contextLimit: Int? = null) {
     val label: String
         get() = when {
             backend == "claude" && providerID == "claude" -> if (modelID == "default") "claude" else modelID
@@ -72,6 +75,9 @@ fun parseModel(value: String?): CodeModel? {
     if (parts.size != 3 || parts.any { it.isEmpty() }) return null
     return CodeModel(parts[0], parts[1], parts[2])
 }
+
+private fun contextLimitOf(provider: CodeProvider?, modelID: String): Int? =
+    provider?.models?.get(modelID)?.get("limit")?.jsonObject?.get("context")?.jsonPrimitive?.intOrNull
 
 const val CLOSE_GRACE_MS = 5_000L
 const val TRANSCRIPT_PAGE = 80
@@ -488,8 +494,11 @@ class CodeStore(private val store: Store) {
             val p = providersFlow.value[access.id] ?: return@flatMap emptyList()
             val ids = p.connected.filter { it != "opencode" }.ifEmpty { p.connected }
             ids.flatMap { id ->
-                val listed = if (access.id == "claude") p.all.firstOrNull { it.id == id }?.models?.keys?.toList().orEmpty() else emptyList()
-                listed.ifEmpty { listOfNotNull(p.default[id]) }.map { CodeModel(access.id, id, it) }
+                val provider = p.all.firstOrNull { it.id == id }
+                val listed = if (access.id == "claude") provider?.models?.keys?.toList().orEmpty() else emptyList()
+                listed.ifEmpty { listOfNotNull(p.default[id]) }.map { modelID ->
+                    CodeModel(access.id, id, modelID, contextLimitOf(provider, modelID))
+                }
             }
         }
     }
