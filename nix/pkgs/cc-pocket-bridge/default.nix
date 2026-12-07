@@ -46,7 +46,7 @@ buildNpmPackage {
   pname = "cc-pocket-bridge";
   inherit version src;
 
-  npmDepsHash = "sha256-fJuK7uQjIUjh6F+EQpYnrrf0DfzXSp49ENrM60vT2Zo=";
+  npmDepsHash = "sha256-KyVH3SfZqh1NYXfoDf16Nw7p6jqVT9+6tXJn3U/kwF8=";
 
   nodejs = nodejs_22;
 
