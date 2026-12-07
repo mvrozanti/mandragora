@@ -33,12 +33,8 @@ MAX_BODY = int(os.environ.get("OCR_MAX_BODY", str(25 * 1024 * 1024)))
 OLLAMA_TIMEOUT = int(os.environ.get("OCR_OLLAMA_TIMEOUT", "300"))
 
 DEFAULT_PROMPT = (
-    "Read this screenshot. Transcribe every piece of text verbatim, preserving "
-    "line breaks. If it is an error message or stack trace, include the full "
-    "error text and any file/line references. Then add a blank line, a line "
-    "containing only '---', a blank line, and a 1-3 sentence plain-English "
-    "explanation of what went wrong and the most likely fix. If there is no "
-    "text, briefly describe what the image shows instead."
+    "Transcribe all text in this screenshot verbatim, preserving line breaks. "
+    "Output only the transcribed text, nothing else."
 )
 
 PAGE = """<!doctype html>
