@@ -348,8 +348,8 @@ def usage_tokens(usage: dict | None) -> dict | None:
     """Claude Code's per-message `usage` into opencode's `tokens` shape.
 
     Anthropic's `input_tokens` is already the non-cached input, so
-    `input + cache.read` equals the total prompt tokens — the size of the
-    context window for that turn.
+    `input + cache.read + cache.write` equals the total prompt tokens — the
+    size of the context window for that turn.
     """
     if not usage:
         return None
@@ -365,12 +365,14 @@ def usage_tokens(usage: dict | None) -> dict | None:
 
 
 def context_limit(provider: str, model: str) -> int:
-    """The model's context window in tokens, for the load meter's denominator."""
+    """The model's context window in tokens, for the load meter's denominator.
+
+    Claude and DeepSeek run through Claude Code with a 1M ceiling (see
+    `env_for`), so their limit is 1,000,000; local Ollama models use `num_ctx`.
+    """
     if provider == "local":
         return int(LOCAL_MODELS.get(model, {}).get("num_ctx") or 200_000)
-    if provider == "deepseek":
-        return 128_000
-    return 200_000
+    return 1_000_000
 
 
 STOPPED = "[Request interrupted by user"

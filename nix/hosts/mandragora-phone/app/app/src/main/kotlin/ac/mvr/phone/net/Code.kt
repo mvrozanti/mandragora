@@ -106,8 +106,8 @@ data class TokenUsage(
     val reasoning: Double = 0.0,
     val cache: TokenCache = TokenCache(),
 ) {
-    /** Tokens currently in the context window: fresh input plus cached reads and thinking. */
-    val context: Double get() = input + reasoning + cache.read
+    /** Tokens currently in the context window: the full input side (fresh input plus cached reads and writes). */
+    val context: Double get() = input + cache.read + cache.write
 }
 
 @Serializable
