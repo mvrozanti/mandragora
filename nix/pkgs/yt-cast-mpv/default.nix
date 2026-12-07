@@ -24,7 +24,7 @@ buildNpmPackage {
     ];
   };
 
-  npmDepsHash = "sha256-1ouFpakFEz+npzmYzcvL9GMinx1XKjDdRfKIPc8AGkE=";
+  npmDepsHash = "sha256-GEn9gW/z0MzuT+VyZs/yctMpT3w/UuTWUVhDmfe+uas=";
 
   nodejs = nodejs_22;
 
