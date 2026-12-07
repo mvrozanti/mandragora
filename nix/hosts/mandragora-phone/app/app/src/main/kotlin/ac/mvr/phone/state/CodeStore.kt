@@ -68,6 +68,13 @@ data class CodeModel(val backend: String, val providerID: String, val modelID: S
         }
 
     val key: String get() = "$backend/$providerID/$modelID"
+
+    // `contextLimit` is derived metadata, not identity: two models are the same
+    // model regardless of whether the limit was resolved for one of them.
+    override fun equals(other: Any?): Boolean =
+        other is CodeModel && other.backend == backend && other.providerID == providerID && other.modelID == modelID
+
+    override fun hashCode(): Int = key.hashCode()
 }
 
 fun parseModel(value: String?): CodeModel? {

@@ -486,7 +486,7 @@ private fun TuneSheet(
                     ) { onModel(option) }
                 }
             }
-            ContextMeter(tokens, model?.contextLimit)
+            ContextMeter(tokens, models.firstOrNull { it == model }?.contextLimit)
             if (tunable) {
                 Label("effort")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

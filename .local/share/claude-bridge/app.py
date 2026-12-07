@@ -347,18 +347,19 @@ def entry_for(message_id: str, sid: str, role: str, model: str | None = None, cr
 def usage_tokens(usage: dict | None) -> dict | None:
     """Claude Code's per-message `usage` into opencode's `tokens` shape.
 
-    opencode's `input` is the non-cached input, so `input + cache.read` equals
-    the total prompt tokens — the size of the context window for that turn.
+    Anthropic's `input_tokens` is already the non-cached input, so
+    `input + cache.read` equals the total prompt tokens — the size of the
+    context window for that turn.
     """
     if not usage:
         return None
     read = int(usage.get("cache_read_input_tokens") or 0)
     write = int(usage.get("cache_creation_input_tokens") or 0)
-    input_tokens = int(usage.get("input_tokens") or 0)
+    details = usage.get("output_tokens_details") or {}
     return {
-        "input": max(0, input_tokens - read),
+        "input": int(usage.get("input_tokens") or 0),
         "output": int(usage.get("output_tokens") or 0),
-        "reasoning": 0,
+        "reasoning": int(details.get("thinking_tokens") or 0),
         "cache": {"read": read, "write": write},
     }
 
