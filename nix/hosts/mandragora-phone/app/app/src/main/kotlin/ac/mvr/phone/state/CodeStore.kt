@@ -796,6 +796,17 @@ class CodeStore(private val store: Store) {
         if (was.sessionId == currentFlow.value?.id) fill(was.before, focus = false)
     }
 
+    // Removes the queued entry and hands its text back to the composer. The
+    // message was already sent to the backend (prompt_async queues it while the
+    // session is busy), and neither opencode nor claude-bridge exposes a way to
+    // drop a single queued prompt, so this only unqueues locally.
+    fun unqueue(id: Long) {
+        val sent = pending.value.firstOrNull { it.id == id } ?: return
+        pending.value = pending.value.filter { it.id != id }
+        val (words, attached) = split(sent.text)
+        fill(drafts.putBack(sent.sessionId, words, attached, box()))
+    }
+
     private suspend fun deliver(out: Outgoing, early: Pending?) {
         val body = out.body
         var session = out.target

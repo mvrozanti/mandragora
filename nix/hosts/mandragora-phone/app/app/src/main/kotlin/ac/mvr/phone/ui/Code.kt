@@ -1020,9 +1020,9 @@ private fun FileChip(name: String, modifier: Modifier = Modifier, end: Dp = 12.d
 }
 
 @Composable
-private fun PendingBubble(text: String, queued: Boolean) {
+private fun PendingBubble(text: String, queued: Boolean, onUnqueue: () -> Unit) {
     if (queued) {
-        QueuedLine(text)
+        QueuedLine(text, onUnqueue)
         return
     }
     val scheme = MaterialTheme.colorScheme
@@ -1033,12 +1033,12 @@ private fun PendingBubble(text: String, queued: Boolean) {
 }
 
 @Composable
-private fun QueuedLine(text: String) {
+private fun QueuedLine(text: String, onUnqueue: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val (words, attached) = CodeStore.split(text)
     val gist = words.ifBlank { attached.joinToString(", ") { it.name } }.replace(Regex("\\s+"), " ").trim()
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 40.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onUnqueue).padding(start = 40.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1379,7 +1379,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
             items(screens, key = { "x" + it.sessionID }) { ask -> ScreenCard(ask) { key, text -> code.press(ask, key, text) } }
             items(questions, key = { "q" + it.id }) { ask -> QuestionCard(ask, onAnswer = { code.answer(ask, it) }, onReject = { code.rejectQuestion(ask) }) }
             items(asks, key = { "p" + it.id }) { ask -> PermissionCard(ask) { code.allow(ask, it) } }
-            items(pendingHere.asReversed(), key = { "s" + it.id }) { PendingBubble(it.text, it.queued) }
+            items(pendingHere.asReversed(), key = { "s" + it.id }) { p -> PendingBubble(p.text, p.queued) { code.unqueue(p.id) } }
             if (busy) item(key = "busy") { WorkingLine(brandOf(model?.maker()) ?: scheme.primary) }
             val onResend: (String) -> Unit = { follow = true; pin = true; code.resend(it) }
             val onEdit: (String, String) -> Unit = { id, text -> code.edit(id, text) }
