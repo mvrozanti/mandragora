@@ -192,6 +192,13 @@ private fun compactTokens(n: Double): String = when {
 }
 
 @Composable
+private fun ContextMeter(tokens: TokenUsage?, limit: Int?) {
+    if (limit == null || limit <= 0 || tokens == null) return
+    val used = tokens.context
+    Meter("context window", "${compactTokens(used)} / ${compactTokens(limit.toDouble())}", (used / limit).toFloat())
+}
+
+@Composable
 private fun Chip(text: String, tone: Color, onTone: Color, enabled: Boolean = true, lead: (@Composable () -> Unit)? = null, onTap: () -> Unit) {
     Row(
         modifier = Modifier
@@ -479,11 +486,7 @@ private fun TuneSheet(
                     ) { onModel(option) }
                 }
             }
-            val limit = model?.contextLimit
-            if (limit != null && limit > 0 && tokens != null) {
-                val used = tokens.context
-                Meter("context window", "${compactTokens(used)} / ${compactTokens(limit.toDouble())}", (used / limit).toFloat())
-            }
+            ContextMeter(tokens, model?.contextLimit)
             if (tunable) {
                 Label("effort")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
