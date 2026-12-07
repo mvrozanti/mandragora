@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -52,17 +51,11 @@ private fun chartScale(series: List<MetricSeries>): ChartScale? {
     )
 }
 
-private fun xAt(index: Int, count: Int, width: Float): Float =
-    if (count <= 1) width / 2f else index.toFloat() / (count - 1) * width
-
-private fun yAt(value: Double, scale: ChartScale, height: Float): Float =
-    (height - ((value - scale.lo) / (scale.hi - scale.lo) * height).toFloat()).toFloat()
-
 private fun linePath(s: MetricSeries, scale: ChartScale, width: Float, height: Float): Path {
     val path = Path()
     for (i in 0 until s.size) {
-        val x = xAt(i, scale.n, width)
-        val y = yAt(s.value(i), scale, height)
+        val x = if (scale.n <= 1) width / 2f else i.toFloat() / (scale.n - 1) * width
+        val y = (height - ((s.value(i) - scale.lo) / (scale.hi - scale.lo) * height).toFloat()).toFloat()
         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
     return path
@@ -70,9 +63,14 @@ private fun linePath(s: MetricSeries, scale: ChartScale, width: Float, height: F
 
 private fun areaPath(s: MetricSeries, scale: ChartScale, width: Float, height: Float): Path {
     val path = Path()
-    path.moveTo(xAt(0, scale.n, width), height)
-    for (i in 0 until s.size) path.lineTo(xAt(i, scale.n, width), yAt(s.value(i), scale, height))
-    path.lineTo(xAt(s.size - 1, scale.n, width), height)
+    val lastX = if (scale.n <= 1) width / 2f else (s.size - 1).toFloat() / (scale.n - 1) * width
+    path.moveTo(if (scale.n <= 1) width / 2f else 0f, height)
+    for (i in 0 until s.size) {
+        val x = if (scale.n <= 1) width / 2f else i.toFloat() / (scale.n - 1) * width
+        val y = (height - ((s.value(i) - scale.lo) / (scale.hi - scale.lo) * height).toFloat()).toFloat()
+        path.lineTo(x, y)
+    }
+    path.lineTo(lastX, height)
     path.close()
     return path
 }
@@ -87,10 +85,6 @@ private fun DrawScope.drawChartSeries(s: MetricSeries, index: Int, scale: ChartS
     drawPath(areaPath(s, scale, width, height), color.copy(alpha = 0.12f))
 }
 
-private fun DrawScope.drawChart(series: List<MetricSeries>, scale: ChartScale, palette: List<Color>) {
-    series.forEachIndexed { index, s -> drawChartSeries(s, index, scale, palette) }
-}
-
 @Composable
 private fun seriesPalette(): List<Color> {
     val s = MaterialTheme.colorScheme
@@ -98,22 +92,19 @@ private fun seriesPalette(): List<Color> {
 }
 
 @Composable
-private fun BoxScope.AxisLabels(unit: String, scale: ChartScale, range: String) {
-    val scheme = MaterialTheme.colorScheme
-    Text(metricLabel(scale.hi, unit), style = MaterialTheme.typography.labelSmall, color = scheme.outline, modifier = Modifier.align(Alignment.TopStart).padding(4.dp))
-    Text(metricLabel(scale.lo, unit), style = MaterialTheme.typography.labelSmall, color = scheme.outline, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
-    val left = scale.firstTs?.let { metricTimeLabel(it, range) }
-    val right = scale.lastTs?.let { metricTimeLabel(it, range) }
-    if (left != null && right != null) {
-        Text("$left – $right", style = MaterialTheme.typography.labelSmall, color = scheme.outline, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp))
-    }
-}
-
-@Composable
 private fun ChartCanvas(series: List<MetricSeries>, unit: String, scale: ChartScale, palette: List<Color>, compact: Boolean, range: String) {
+    val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().height(if (compact) 72.dp else 120.dp)) {
-        Canvas(Modifier.fillMaxSize()) { drawChart(series, scale, palette) }
-        if (!compact) AxisLabels(unit, scale, range)
+        Canvas(Modifier.fillMaxSize()) { series.forEachIndexed { index, s -> drawChartSeries(s, index, scale, palette) } }
+        if (!compact) {
+            Text(metricLabel(scale.hi, unit), style = MaterialTheme.typography.labelSmall, color = scheme.outline, modifier = Modifier.align(Alignment.TopStart).padding(4.dp))
+            Text(metricLabel(scale.lo, unit), style = MaterialTheme.typography.labelSmall, color = scheme.outline, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
+            val left = scale.firstTs?.let { metricTimeLabel(it, range) }
+            val right = scale.lastTs?.let { metricTimeLabel(it, range) }
+            if (left != null && right != null) {
+                Text("$left – $right", style = MaterialTheme.typography.labelSmall, color = scheme.outline, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp))
+            }
+        }
     }
 }
 
