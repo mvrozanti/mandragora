@@ -25,7 +25,7 @@ The only writer of served content on mandragora-vps. Every deploy:
 
 A stack with its own deploy.sh (that sources deploy-guard.sh) is deployed by
 that script; any other stack is rsynced whole (.env- and .gitignore-safe) and
-brought up with 'docker compose up -d'. Stacks marked $MARKER or RETIRED.md are
+brought up with 'docker compose up -d --build'. Stacks marked $MARKER or RETIRED.md are
 never deployed by this driver.
 
 Modes:
@@ -38,7 +38,7 @@ Modes:
              after every landed commit; nobody needs to deploy by hand.
 Options:
   --force    override the master, clean-tree and forward-only gates (says what it overwrites)
-  --no-up    sync files, skip 'docker compose up -d'
+  --no-up    sync files, skip 'docker compose up -d --build'
   --all      every stack (with --check or --adopt)
 EOF
 }
@@ -141,7 +141,9 @@ deploy_generic() {
   deploy_begin "$name" "$dir"
   deploy_mkdir
   deploy_rsync --delete "${filters[@]}" "$dir/" ":"
-  deploy_up
+  # Without --build a stack with a build: section keeps its old image, so a
+  # bumped requirements.txt or Dockerfile syncs but never reaches the container.
+  deploy_up --build
   deploy_end
 }
 

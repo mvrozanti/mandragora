@@ -40,7 +40,7 @@ checkout). `--force` overrides the master, clean-tree and forward-only gates and
 says what it overwrites; use it only to put master back over content that never
 landed. A stack with its own `deploy.sh` (sourcing `deploy-guard.sh`) is
 deployed by that script with its own sync rules; any other stack is rsynced
-whole and brought up with `docker compose up -d`.
+whole and brought up with `docker compose up -d --build`.
 
 The generic sync keeps the original safety: remote `.env`/`*.env` are never
 sent or deleted, each stack's `.gitignore` protects remote-only runtime state
