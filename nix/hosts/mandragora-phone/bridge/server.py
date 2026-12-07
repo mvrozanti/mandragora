@@ -106,9 +106,16 @@ FORWARD_FILE = Path(os.environ.get("PHONE_BRIDGE_FORWARD_FILE") or STATE_DIR / "
 FORWARD_CHANGED = ["pkill", "-RTMIN+16", "-x", r"(\.waybar-wrapped|waybar)"]
 PROC_ROOT = Path(os.environ.get("PHONE_BRIDGE_PROC", "/proc"))
 DESK_TWINS = {"com.whatsapp": "whatsapp", "com.whatsapp.w4b": "whatsapp"}
+VICTORIA_URL = os.environ.get("PHONE_BRIDGE_VICTORIA", "http://127.0.0.1:8428")
+METRICS_JSON = os.environ.get("PHONE_BRIDGE_METRICS_JSON")
+METRICS_TTL = 10
+METRICS_POINTS = 120
+METRICS_RANGES = {"1h": 3600, "6h": 21600, "24h": 86400, "7d": 604800}
+METRICS_DEFAULT_RANGE = "6h"
 
 SINK_LINE = re.compile(r"^\s*│\s*(?P<default>\*)?\s*(?P<id>\d+)\.\s+(?P<name>.+?)\s+\[vol:\s*(?P<vol>[\d.]+)(?P<muted>\s+MUTED)?\]\s*$")
 LRC_LINE = re.compile(r"^\[(\d+):(\d+(?:\.\d+)?)\](.*)$")
+LEGEND_PLACEHOLDER = re.compile(r"\{\{([a-zA-Z0-9_]+)\}\}")
 
 volume_lock = threading.Lock()
 lease_lock = threading.Lock()
@@ -118,6 +125,8 @@ money_lock = threading.Lock()
 money_last: dict | None = None
 hub_lock = threading.Lock()
 hub_cache: dict = {"at": 0.0, "payload": None, "refreshing": False}
+metrics_lock = threading.Lock()
+metrics_cache: dict = {"at": 0.0, "payload": None, "refreshing": False}
 INBOX_FILE = STATE_DIR / "inbox.json"
 INBOX_KEEP = 300
 INBOX_WAIT_MAX = 50
@@ -983,6 +992,71 @@ def hub_state() -> dict:
     finally:
         with hub_lock:
             hub_cache["refreshing"] = False
+    return payload
+
+
+def render_legend(legend: str, metric: dict) -> str:
+    if not legend:
+        return ""
+    return LEGEND_PLACEHOLDER.sub(lambda match: str(metric.get(match.group(1), match.group(1))), legend)
+
+
+def metrics_manifest() -> dict:
+    return load_json(METRICS_JSON, {"range": {"default": METRICS_DEFAULT_RANGE, "options": list(METRICS_RANGES)}, "panels": []})
+
+
+def victoria_range(expr: str, start: int, end: int, step: int) -> list[dict]:
+    query = urllib.parse.urlencode({"query": expr, "start": start, "end": end, "step": step})
+    data = fetch_json(f"{VICTORIA_URL}/api/v1/query_range?{query}", timeout=15)
+    rows = []
+    for row in (data or {}).get("data", {}).get("result", []):
+        points = []
+        for ts, value in row.get("values") or []:
+            try:
+                points.append([int(ts), float(value)])
+            except (TypeError, ValueError):
+                continue
+        rows.append({"metric": row.get("metric") or {}, "points": points})
+    return rows
+
+
+def metrics_payload(query: dict) -> dict:
+    manifest = metrics_manifest()
+    range_key = str(query.get("range") or manifest.get("range", {}).get("default") or METRICS_DEFAULT_RANGE)
+    seconds = METRICS_RANGES.get(range_key, METRICS_RANGES[METRICS_DEFAULT_RANGE])
+    end = int(time.time())
+    start = end - seconds
+    step = max(int(seconds / METRICS_POINTS), 1)
+    panels = []
+    for panel in manifest.get("panels", []):
+        series = []
+        for target in panel.get("targets", []):
+            for row in victoria_range(target.get("expr", ""), start, end, step):
+                series.append({"label": render_legend(target.get("legend", ""), row["metric"]), "points": row["points"]})
+        panels.append({
+            "key": panel.get("key", ""),
+            "kind": panel.get("kind", "chart"),
+            "title": panel.get("title", ""),
+            "unit": panel.get("unit", "short"),
+            "series": series,
+        })
+    return {"ts": time.time(), "range": range_key, "options": list(METRICS_RANGES), "panels": panels}
+
+
+def metrics_state(query: dict) -> dict:
+    with metrics_lock:
+        cached = metrics_cache["payload"]
+        if cached is not None and (time.time() - metrics_cache["at"] < METRICS_TTL or metrics_cache["refreshing"]):
+            return cached
+        metrics_cache["refreshing"] = True
+    try:
+        payload = metrics_payload(query)
+        with metrics_lock:
+            metrics_cache["at"] = time.time()
+            metrics_cache["payload"] = payload
+    finally:
+        with metrics_lock:
+            metrics_cache["refreshing"] = False
     return payload
 
 
@@ -2121,6 +2195,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(load_state())
             elif url.path == "/api/gpu":
                 self.send_json(gpu_state())
+            elif url.path == "/api/metrics":
+                self.send_json(metrics_state(query))
             elif url.path == "/api/phone/audit":
                 self.send_json(phone_audit_view())
             elif url.path == "/api/phone/forward":

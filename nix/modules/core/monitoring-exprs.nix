@@ -12,6 +12,8 @@ in
   iowait = "avg(rate(node_cpu_seconds_total{${inst},mode=\"iowait\"}[5m])) * 100";
   loadPc = "node_load1{${inst}} / count(node_cpu_seconds_total{${inst},mode=\"idle\"}) * 100";
   diskUtil = "rate(node_disk_io_time_seconds_total{${inst},device=\"${disk}\"}[5m]) * 100";
+  diskRead = "rate(node_disk_read_bytes_total{${inst},device=\"${disk}\"}[5m])";
+  diskWrite = "rate(node_disk_written_bytes_total{${inst},device=\"${disk}\"}[5m])";
   memUsed = "(1 - (node_memory_MemAvailable_bytes{${inst}} / node_memory_MemTotal_bytes{${inst}})) * 100";
   memAvail = "node_memory_MemAvailable_bytes{${inst}} / 1024^3";
   memTotal = "node_memory_MemTotal_bytes{${inst}} / 1024^3";
@@ -38,4 +40,15 @@ in
   gpuPower = "nvidia_smi_power_draw_watts{${inst}}";
   rootFree = "node_filesystem_avail_bytes{${inst},mountpoint=\"/\"}";
   rootSize = "node_filesystem_size_bytes{${inst},mountpoint=\"/\"}";
+  # shared with the phone metrics manifest; keep these identical to the Grafana dashboard targets
+  cpuByMode = "avg by (mode) (rate(node_cpu_seconds_total{${inst},mode!~\"idle|guest|guest_nice\"}[5m])) * 100";
+  namedCpu = "topk(10, sum by (groupname) (rate(namedprocess_namegroup_cpu_seconds_total{${inst}}[5m])))";
+  namedMem = "topk(10, sum by (groupname) (namedprocess_namegroup_memory_bytes{${inst},memtype=\"resident\"}))";
+  namedSwap = "topk(10, sum by (groupname) (namedprocess_namegroup_memory_bytes{${inst},memtype=\"swapped\"}))";
+  namedMajflt = "topk(10, sum by (groupname) (rate(namedprocess_namegroup_major_page_faults_total{${inst}}[5m])))";
+  namedWrite = "topk(10, sum by (groupname) (rate(namedprocess_namegroup_write_bytes_total{${inst}}[5m])))";
+  ebpfRx = "topk(10, rate(ebpf_exporter_cgroup_wan_tcp_recv_bytes_total{${inst}}[5m]))";
+  ebpfTx = "topk(10, rate(ebpf_exporter_cgroup_wan_tcp_send_bytes_total{${inst}}[5m]))";
+  dirSize = "topk(10, abs(delta(dirsize_bytes{${inst}}[5m])))";
+  dirCount = "topk(10, abs(delta(dir_inode_count{${inst}}[5m])))";
 }

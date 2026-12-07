@@ -119,6 +119,7 @@ class Store(private val app: Application) {
     val update = UpdateStore(this, app)
     val load = LoadStore(this)
     val gpu = GpuStore(this)
+    val metrics = MetricsStore(this)
     val power = PowerStore(this)
     val bluetooth = BluetoothStore(this)
     val clipboard = ClipboardStore(this)
@@ -295,6 +296,7 @@ class Store(private val app: Application) {
         scope.launch { loopWhileForeground(300_000) { update.refresh() } }
         scope.launch { loopWhileForeground(10_000) { load.refresh() } }
         scope.launch { loopWhileForeground(10_000) { gpu.refresh() } }
+        scope.launch { loopWhileForeground(30_000) { metrics.refresh() } }
         scope.launch { loopWhileForeground(60_000) { audit.refresh() } }
         scope.launch { loopWhileForeground(30_000) { power.refresh() } }
         scope.launch { loopWhileForeground(10_000) { bluetooth.refresh() } }
@@ -490,6 +492,7 @@ class Store(private val app: Application) {
         runCatching { update.refresh() }
         runCatching { load.refresh() }
         runCatching { gpu.refresh() }
+        runCatching { metrics.refresh() }
         runCatching { audit.refresh() }
         runCatching { power.refresh() }
         runCatching { refreshMedia() }

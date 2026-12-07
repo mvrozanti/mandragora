@@ -229,6 +229,9 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
 
     suspend fun gpu(): GpuState = json.decodeFromString(Http.get("${baseUrl()}/api/gpu"))
 
+    suspend fun metrics(range: String): MetricsFeed =
+        json.decodeFromString(Http.get("${baseUrl()}/api/metrics?range=${java.net.URLEncoder.encode(range, "UTF-8")}"))
+
     suspend fun freeGpu(resident: GpuResident): FreeResult =
         json.decodeFromString(Http.post("${baseUrl()}/api/gpu/free", buildJsonObject {
             put("what", resident.kind)

@@ -1,10 +1,11 @@
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 
 let
   src = ../../hosts/mandragora-phone/bridge/server.py;
   servicesJson = ../../hosts/mandragora-vps/compose/hub/static/services.json;
   tailnetJson = ../../snippets/tailnet.json;
   identityJson = ../../hosts/mandragora-phone/identity.json;
+  metricsJson = config.mandragora.monitoring.phonePanelsJson;
   stateDir = "/home/m/.local/state/phone-bridge";
   forwardFile = "${stateDir}/forward.json";
   phoneForward = pkgs.writeShellApplication {
@@ -69,7 +70,10 @@ in
       description = "phone-bridge — config, desktop volume, playback lease and lyrics for the phone over the tailnet";
       wantedBy = [ "default.target" ];
       after = [ "mpd.service" ];
-      restartTriggers = [ (builtins.readFile src) ];
+      restartTriggers = [
+        (builtins.readFile src)
+        (builtins.readFile metricsJson)
+      ];
       path = [
         pkgs.wireplumber
         pkgs.playerctl
@@ -86,6 +90,7 @@ in
         PHONE_BRIDGE_FORWARD_FILE = forwardFile;
         PHONE_BRIDGE_APP_DIR = "/home/m/.local/share/mandragora-phone/app";
         PHONE_BRIDGE_SERVICES_JSON = "${servicesJson}";
+        PHONE_BRIDGE_METRICS_JSON = "${metricsJson}";
         PHONE_BRIDGE_TAILNET_JSON = "${tailnetJson}";
         PHONE_BRIDGE_IDENTITY_JSON = "${identityJson}";
         PHONE_BRIDGE_OPENCODE_PASSWORD = "/home/m/.local/state/opencode/server-password";

@@ -7,6 +7,11 @@
 
 let
   tailnet = builtins.fromJSON (builtins.readFile ../../snippets/tailnet.json);
+  xd = import ./monitoring-exprs.nix {
+    instance = "mandragora-desktop";
+    disk = "nvme0n1";
+    nic = "enp8s0";
+  };
   publicPort = 3000;
   grafanaPort = 13000;
   waitForPort = pkgs.writeShellScript "wait-for-port" (
@@ -292,9 +297,6 @@ let
       ePsiIo = x.psiIo;
       ePsiMem = x.psiMem;
       ePsiCpu = x.psiCpu;
-      pSel = extra: "{${inst}" + (if extra == "" then "" else ",${extra}") + "}";
-      pTop = m: extra: "topk(10, sum by (groupname) (${m}${pSel extra}))";
-      pTopRate = m: "topk(10, sum by (groupname) (rate(${m}${pSel ""}[5m])))";
 
       gaugesPressure = [
         (mkGauge {
@@ -460,7 +462,7 @@ let
         (mkTs {
           id = 41;
           title = "CPU by program";
-          targets = [ (mkT 0 (pTopRate "namedprocess_namegroup_cpu_seconds_total") "{{groupname}}") ];
+          targets = [ (mkT 0 x.namedCpu "{{groupname}}") ];
           gridPos = pos 0 (yWho + 1) 12 8;
           description = "Named by process-exporter matchers: firefox, kitty, claude, claude-deepseek, hyprland, ea-desktop. One series per program, not per PID and not per cgroup path.";
         })
@@ -468,7 +470,7 @@ let
           id = 42;
           title = "Memory by program";
           targets = [
-            (mkT 0 (pTop "namedprocess_namegroup_memory_bytes" "memtype=\"resident\"") "{{groupname}}")
+            (mkT 0 x.namedMem "{{groupname}}")
           ];
           gridPos = pos 12 (yWho + 1) 12 8;
           unit = "bytes";
@@ -476,7 +478,7 @@ let
         (mkBar {
           id = 43;
           title = "Swapped out by program";
-          expr = pTop "namedprocess_namegroup_memory_bytes" "memtype=\"swapped\"";
+          expr = x.namedSwap;
           legend = "{{groupname}}";
           gridPos = pos 0 (yWho + 9) 8 7;
           unit = "bytes";
@@ -484,7 +486,7 @@ let
         (mkBar {
           id = 44;
           title = "Major faults/s by program";
-          expr = pTopRate "namedprocess_namegroup_major_page_faults_total";
+          expr = x.namedMajflt;
           legend = "{{groupname}}";
           gridPos = pos 8 (yWho + 9) 8 7;
           unit = "short";
@@ -493,7 +495,7 @@ let
         (mkBar {
           id = 45;
           title = "Disk write/s by program";
-          expr = pTopRate "namedprocess_namegroup_write_bytes_total";
+          expr = x.namedWrite;
           legend = "{{groupname}}";
           gridPos = pos 16 (yWho + 9) 8 7;
           unit = "Bps";
@@ -516,10 +518,7 @@ let
           id = 52;
           title = "CPU by mode";
           targets = [
-            (mkT 0
-              "avg by (mode) (rate(node_cpu_seconds_total{${inst},mode!~\"idle|guest|guest_nice\"}[5m])) * 100"
-              "{{mode}}"
-            )
+            (mkT 0 x.cpuByMode "{{mode}}")
           ];
           gridPos = pos 12 (ySys + 1) 12 8;
         })
@@ -527,8 +526,8 @@ let
           id = 53;
           title = "Disk I/O (${disk})";
           targets = [
-            (mkT 0 "rate(node_disk_read_bytes_total{${inst},device=\"${disk}\"}[5m])" "read")
-            (mkT 1 "rate(node_disk_written_bytes_total{${inst},device=\"${disk}\"}[5m])" "write")
+            (mkT 0 x.diskRead "read")
+            (mkT 1 x.diskWrite "write")
           ];
           gridPos = pos 0 (ySys + 9) 12 8;
           unit = "Bps";
@@ -578,7 +577,7 @@ let
           id = 61;
           title = "Top 10 cgroups — WAN TCP RX";
           targets = [
-            (mkT 0 "topk(10, rate(ebpf_exporter_cgroup_wan_tcp_recv_bytes_total{${inst}}[5m]))" "{{cgroup}}")
+            (mkT 0 x.ebpfRx "{{cgroup}}")
           ];
           gridPos = pos 0 (yEbpf + 1) 12 9;
           unit = "Bps";
@@ -587,7 +586,7 @@ let
           id = 62;
           title = "Top 10 cgroups — WAN TCP TX";
           targets = [
-            (mkT 0 "topk(10, rate(ebpf_exporter_cgroup_wan_tcp_send_bytes_total{${inst}}[5m]))" "{{cgroup}}")
+            (mkT 0 x.ebpfTx "{{cgroup}}")
           ];
           gridPos = pos 12 (yEbpf + 1) 12 9;
           unit = "Bps";
@@ -681,14 +680,14 @@ let
         (mkTs {
           id = 91;
           title = "Top 10 size changes (abs)";
-          targets = [ (mkT 0 "topk(10, abs(delta(dirsize_bytes{${inst}}[5m])))" "{{path}}") ];
+          targets = [ (mkT 0 x.dirSize "{{path}}") ];
           gridPos = pos 0 (yDir + 1) 12 9;
           unit = "bytes";
         })
         (mkTs {
           id = 92;
           title = "Top 10 file count changes (abs)";
-          targets = [ (mkT 0 "topk(10, abs(delta(dir_inode_count{${inst}}[5m])))" "{{path}}") ];
+          targets = [ (mkT 0 x.dirCount "{{path}}") ];
           gridPos = pos 12 (yDir + 1) 12 9;
           unit = "short";
         })
@@ -1082,105 +1081,207 @@ let
       path = pkgs.writeText "mandragora-kindle.json" (builtins.toJSON dashboardKindle);
     }
   ];
+
+  tgt = expr: legend: { inherit expr legend; };
+  mkPanel = key: kind: title: unit: targets: {
+    inherit
+      key
+      kind
+      title
+      unit
+      targets
+      ;
+  };
+  phonePanels = [
+    (mkPanel "io-pressure" "stat" "I/O pressure" "percent" [ (tgt xd.psiIo "") ])
+    (mkPanel "mem-pressure" "stat" "Memory pressure" "percent" [ (tgt xd.psiMem "") ])
+    (mkPanel "cpu-pressure" "stat" "CPU pressure" "percent" [ (tgt xd.psiCpu "") ])
+    (mkPanel "load-core" "stat" "Load per core" "short" [ (tgt xd.loadPc "") ])
+    (mkPanel "disk-busy" "stat" "nvme0n1 busy" "percent" [ (tgt xd.diskUtil "") ])
+    (mkPanel "mem-used" "stat" "Memory used" "percent" [ (tgt xd.memUsed "") ])
+    (mkPanel "pressure" "chart" "Pressure — % of wall time tasks lose" "percent" [
+      (tgt xd.psiIo "I/O")
+      (tgt xd.psiMem "memory")
+      (tgt xd.psiCpu "CPU")
+    ])
+    (mkPanel "saturation" "chart" "Saturation — swap out/s, major faults/s, disk busy %" "short" [
+      (tgt xd.swapOut "swap out/s")
+      (tgt xd.majflt "major faults/s")
+      (tgt xd.diskUtil "nvme0n1 busy %")
+    ])
+    (mkPanel "blocked" "stat" "Blocked (D)" "short" [ (tgt xd.procsBlocked "") ])
+    (mkPanel "runnable" "stat" "Runnable" "short" [ (tgt xd.procsRunning "") ])
+    (mkPanel "mem-avail" "stat" "Memory available" "decgbytes" [ (tgt xd.memAvail "") ])
+    (mkPanel "swap-used" "stat" "Swap used" "decgbytes" [ (tgt xd.swapUsed "") ])
+    (mkPanel "load1m" "stat" "Load 1m" "short" [ (tgt xd.load1 "") ])
+    (mkPanel "uptime" "stat" "Uptime" "s" [ (tgt xd.uptime "") ])
+    (mkPanel "cpu-prog" "chart" "CPU by program" "percent" [ (tgt xd.namedCpu "{{groupname}}") ])
+    (mkPanel "mem-prog" "bar" "Memory by program" "bytes" [ (tgt xd.namedMem "{{groupname}}") ])
+    (mkPanel "swap-prog" "bar" "Swapped out by program" "bytes" [ (tgt xd.namedSwap "{{groupname}}") ])
+    (mkPanel "majflt-prog" "bar" "Major faults/s by program" "short" [
+      (tgt xd.namedMajflt "{{groupname}}")
+    ])
+    (mkPanel "write-prog" "bar" "Disk write/s by program" "Bps" [ (tgt xd.namedWrite "{{groupname}}") ])
+    (mkPanel "cpu" "chart" "CPU busy and iowait" "percent" [
+      (tgt xd.cpuBusy "busy")
+      (tgt xd.iowait "iowait")
+    ])
+    (mkPanel "cpu-mem" "chart" "CPU and memory" "percent" [
+      (tgt xd.cpuBusy "CPU %")
+      (tgt xd.memUsed "memory %")
+    ])
+    (mkPanel "cpu-mode" "chart" "CPU by mode" "percent" [ (tgt xd.cpuByMode "{{mode}}") ])
+    (mkPanel "disk-io" "chart" "Disk I/O (nvme0n1)" "Bps" [
+      (tgt xd.diskRead "read")
+      (tgt xd.diskWrite "write")
+    ])
+    (mkPanel "net" "chart" "Network traffic (enp8s0)" "Bps" [
+      (tgt xd.rx "rx")
+      (tgt xd.tx "tx")
+    ])
+    (mkPanel "swap" "chart" "Swap traffic" "short" [
+      (tgt xd.swapOut "out")
+      (tgt xd.swapIn "in")
+    ])
+    (mkPanel "rx-today" "stat" "RX today" "bytes" [ (tgt xd.rxToday "") ])
+    (mkPanel "tx-today" "stat" "TX today" "bytes" [ (tgt xd.txToday "") ])
+    (mkPanel "ebpf-rx" "chart" "Top 10 cgroups — WAN TCP RX" "Bps" [ (tgt xd.ebpfRx "{{cgroup}}") ])
+    (mkPanel "ebpf-tx" "chart" "Top 10 cgroups — WAN TCP TX" "Bps" [ (tgt xd.ebpfTx "{{cgroup}}") ])
+    (mkPanel "cpu-temp" "chart" "CPU temperature" "celsius" [ (tgt xd.cpuTemps "{{label}}") ])
+    (mkPanel "tctl" "stat" "CPU temp (Tctl)" "celsius" [ (tgt xd.cpuTemp "") ])
+    (mkPanel "gpu" "chart" "GPU utilisation" "percent" [
+      (tgt xd.gpuUtil "gpu")
+      (tgt xd.gpuMem "vram")
+    ])
+    (mkPanel "gpu-temp" "stat" "GPU temp" "celsius" [ (tgt xd.gpuTemp "") ])
+    (mkPanel "dir-size" "chart" "Top 10 size changes (abs)" "bytes" [ (tgt xd.dirSize "{{path}}") ])
+    (mkPanel "dir-count" "chart" "Top 10 file count changes (abs)" "short" [
+      (tgt xd.dirCount "{{path}}")
+    ])
+  ];
+  phoneMetricsJson = pkgs.writeText "phone-metrics-panels.json" (
+    builtins.toJSON {
+      range = {
+        default = "6h";
+        options = [
+          "1h"
+          "6h"
+          "24h"
+          "7d"
+        ];
+      };
+      panels = phonePanels;
+    }
+  );
 in
 
 {
-  systemd.services.grafana = {
-    wantedBy = lib.mkForce [ ];
-    unitConfig.StopWhenUnneeded = true;
-    path = [ pkgs.coreutils ];
-    serviceConfig = {
-      MemoryMax = "1G";
-      ExecStartPost = "${waitForPort} 127.0.0.1 ${toString grafanaPort} 60";
-    };
+  options.mandragora.monitoring.phonePanelsJson = lib.mkOption {
+    type = lib.types.path;
+    default = pkgs.writeText "phone-metrics-panels-empty.json" "{\"panels\":[]}";
+    description = "phone metrics panels manifest served by phone-bridge /api/metrics";
   };
 
-  systemd.sockets.grafana-proxy = {
-    description = "grafana socket: holds :${toString publicPort} while grafana itself is stopped";
-    wantedBy = [ "sockets.target" ];
-    listenStreams = [ "0.0.0.0:${toString publicPort}" ];
-  };
+  config = {
+    mandragora.monitoring.phonePanelsJson = phoneMetricsJson;
 
-  systemd.services.grafana-proxy = {
-    description = "grafana wake path: the first connection starts grafana, and 15 minutes without one stops it again";
-    requires = [
-      "grafana-proxy.socket"
-      "grafana.service"
-    ];
-    after = [
-      "grafana-proxy.socket"
-      "grafana.service"
-    ];
-    serviceConfig.ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd --exit-idle-time=15min 127.0.0.1:${toString grafanaPort}";
-  };
-
-  services.grafana = {
-    enable = true;
-    settings = {
-      server = {
-        protocol = "http";
-        http_addr = "127.0.0.1";
-        http_port = grafanaPort;
-      };
-      analytics = {
-        reporting_enabled = false;
-        check_for_updates = false;
-        check_for_plugin_updates = false;
-      };
-      security.secret_key = "$__file{${config.sops.secrets."grafana/secret_key".path}}";
-      users.allow_sign_up = false;
-      "auth" = {
-        disable_login_form = true;
-        disable_signout_menu = true;
-      };
-      "auth.basic".enabled = false;
-      plugins.disable_plugins = "grafana-lokiexplore-app,grafana-metricsdrilldown-app,grafana-pyroscope-app,grafana-exploretraces-app";
-      "auth.anonymous" = {
-        enabled = true;
-        org_role = "Admin";
-        org_name = "Main Org.";
+    systemd.services.grafana = {
+      wantedBy = lib.mkForce [ ];
+      unitConfig.StopWhenUnneeded = true;
+      path = [ pkgs.coreutils ];
+      serviceConfig = {
+        MemoryMax = "1G";
+        ExecStartPost = "${waitForPort} 127.0.0.1 ${toString grafanaPort} 60";
       };
     };
-    provision = {
+
+    systemd.sockets.grafana-proxy = {
+      description = "grafana socket: holds :${toString publicPort} while grafana itself is stopped";
+      wantedBy = [ "sockets.target" ];
+      listenStreams = [ "0.0.0.0:${toString publicPort}" ];
+    };
+
+    systemd.services.grafana-proxy = {
+      description = "grafana wake path: the first connection starts grafana, and 15 minutes without one stops it again";
+      requires = [
+        "grafana-proxy.socket"
+        "grafana.service"
+      ];
+      after = [
+        "grafana-proxy.socket"
+        "grafana.service"
+      ];
+      serviceConfig.ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd --exit-idle-time=15min 127.0.0.1:${toString grafanaPort}";
+    };
+
+    services.grafana = {
       enable = true;
-      datasources.settings = {
-        apiVersion = 1;
-        deleteDatasources = [
-          {
-            name = "Prometheus";
-            orgId = 1;
-          }
-        ];
-        datasources = [
-          {
-            name = "VictoriaMetrics";
-            type = "prometheus";
-            url = "http://localhost:8428";
-            isDefault = true;
-            uid = "prometheus";
-          }
-          {
-            name = "Loki";
-            type = "loki";
-            url = "http://${tailnet.vps.ip}:3100";
-            uid = "loki";
-            jsonData = {
-              maxLines = 20000;
-              timeout = 60;
-            };
-          }
-        ];
+      settings = {
+        server = {
+          protocol = "http";
+          http_addr = "127.0.0.1";
+          http_port = grafanaPort;
+        };
+        analytics = {
+          reporting_enabled = false;
+          check_for_updates = false;
+          check_for_plugin_updates = false;
+        };
+        security.secret_key = "$__file{${config.sops.secrets."grafana/secret_key".path}}";
+        users.allow_sign_up = false;
+        "auth" = {
+          disable_login_form = true;
+          disable_signout_menu = true;
+        };
+        "auth.basic".enabled = false;
+        plugins.disable_plugins = "grafana-lokiexplore-app,grafana-metricsdrilldown-app,grafana-pyroscope-app,grafana-exploretraces-app";
+        "auth.anonymous" = {
+          enabled = true;
+          org_role = "Admin";
+          org_name = "Main Org.";
+        };
       };
-      dashboards.settings = {
-        apiVersion = 1;
-        providers = [
-          {
-            name = "mandragora";
-            type = "file";
-            disableDeletion = true;
-            options.path = "${dashboardDir}";
-          }
-        ];
+      provision = {
+        enable = true;
+        datasources.settings = {
+          apiVersion = 1;
+          deleteDatasources = [
+            {
+              name = "Prometheus";
+              orgId = 1;
+            }
+          ];
+          datasources = [
+            {
+              name = "VictoriaMetrics";
+              type = "prometheus";
+              url = "http://localhost:8428";
+              isDefault = true;
+              uid = "prometheus";
+            }
+            {
+              name = "Loki";
+              type = "loki";
+              url = "http://${tailnet.vps.ip}:3100";
+              uid = "loki";
+              jsonData = {
+                maxLines = 20000;
+                timeout = 60;
+              };
+            }
+          ];
+        };
+        dashboards.settings = {
+          apiVersion = 1;
+          providers = [
+            {
+              name = "mandragora";
+              type = "file";
+              disableDeletion = true;
+              options.path = "${dashboardDir}";
+            }
+          ];
+        };
       };
     };
   };
