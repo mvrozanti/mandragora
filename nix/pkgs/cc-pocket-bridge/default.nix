@@ -3,6 +3,7 @@
   stdenvNoCC,
   buildNpmPackage,
   fetchurl,
+  jq,
   nodejs_22,
   makeWrapper,
 }:
@@ -20,9 +21,16 @@ let
     inherit version;
     src = tarball;
     dontUnpack = true;
+    nativeBuildInputs = [ jq ];
+    # dist/ ships prebuilt, so devDependencies never run here; dropping them
+    # keeps vite/vitest out of the lockfile. sharp is raised past upstream's
+    # ^0.34 for the libvips/libheif fixes in 0.35.x; the bridge only calls
+    # rotate/resize/webp, which 0.35's breaking changes do not touch.
     buildPhase = ''
       runHook preBuild
       tar xzf "$src" --strip-components=1 -C .
+      jq 'del(.devDependencies) | .dependencies.sharp = "^0.35.5"' package.json > package.json.new
+      mv package.json.new package.json
       cp ${./package-lock.json} package-lock.json
       runHook postBuild
     '';
@@ -38,7 +46,7 @@ buildNpmPackage {
   pname = "cc-pocket-bridge";
   inherit version src;
 
-  npmDepsHash = "sha256-7iLxhHdmiLkf+mW0cpBxn2KR/G0vIElvhO4rq5p76JI=";
+  npmDepsHash = "sha256-fJuK7uQjIUjh6F+EQpYnrrf0DfzXSp49ENrM60vT2Zo=";
 
   nodejs = nodejs_22;
 
