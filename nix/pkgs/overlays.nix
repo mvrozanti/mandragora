@@ -7,7 +7,7 @@
         frozen = import inputs.nixpkgs-frozen { inherit (prev.stdenv.hostPlatform) system; };
       in
       {
-        inherit (frozen) waybar vicinae hyprland;
+        inherit (frozen) waybar vicinae;
       }
     )
     (final: prev: {

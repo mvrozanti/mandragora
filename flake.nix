@@ -5,8 +5,8 @@
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
 
     # waybar and vicinae come from here because their local patches (drawer toggle,
-    # dmenu icons) stopped applying in December 2026, and hyprland because 0.57
-    # only reads Lua configs. Drop each once its patch or the config is ported.
+    # dmenu icons) stopped applying in December 2026. Drop each once its patch is
+    # rebased.
     nixpkgs-frozen.url = "github:nixos/nixpkgs/c59305bab2065cfecc4944690d9eedbb56f3a9fa";
 
     home-manager = {
