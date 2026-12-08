@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -130,35 +131,34 @@ fun CardHeader(
 ) {
     val scheme = MaterialTheme.colorScheme
     val turn by animateFloatAsState(if (expanded) 180f else 0f, label = "cardChevron")
+    // The name and its chevron stay unweighted so the Row measures them before the subtitle:
+    // a weighted toggle was measured last and a long subtitle squeezed it to zero width.
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClickLabel = if (expanded) "collapse" else "expand", onClick = onToggle),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(onClickLabel = if (expanded) "collapse" else "expand", onClick = onToggle)
-                .padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(name, style = MaterialTheme.typography.titleMedium)
-            Icon(
-                Icons.Filled.ExpandMore,
-                null,
-                tint = scheme.outline,
-                modifier = Modifier.size(18.dp).rotate(turn),
-            )
-        }
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(enabled = onOpen != null, onClickLabel = "open") { onOpen?.invoke() }
-                .padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (subtitle != null) Label(subtitle)
-            if (onOpen != null) Icon(Icons.Filled.ChevronRight, null, tint = scheme.outline, modifier = Modifier.size(20.dp))
+        Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.padding(vertical = 2.dp))
+        Icon(
+            Icons.Filled.ExpandMore,
+            null,
+            tint = scheme.outline,
+            modifier = Modifier.size(18.dp).rotate(turn),
+        )
+        Spacer(Modifier.weight(1f))
+        if (subtitle != null || onOpen != null) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .then(if (onOpen != null) Modifier.clickable(onClickLabel = "open", onClick = onOpen) else Modifier)
+                    .padding(start = 8.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (subtitle != null) Label(subtitle, Modifier.weight(1f, fill = false))
+                if (onOpen != null) Icon(Icons.Filled.ChevronRight, null, tint = scheme.outline, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }

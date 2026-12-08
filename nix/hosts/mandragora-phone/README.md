@@ -111,21 +111,22 @@ back collapses it):
 
 | Tap | Does | Lands |
 |---|---|---|
+| any card: its name, its chevron or the empty space between them (on the power and bluetooth cards, which open no screen, the whole title line) | collapses or expands the card; the title line stays, and the choice survives restarts | home |
 | music card: play / pause (left) | toggles the owner, exactly as on the music screen | home |
 | music card: the desktop media line ("<title> · YouTube on the desktop"), shown only while another player on the desktop has something | pauses or resumes that player; resuming it pauses the music first | home |
 | music card: volume slider / speaker | desktop system volume, music or not | home |
-| music card: name, cover, title | opens the music screen | music |
+| music card: subtitle, cover, title | opens the music screen | music |
 | money card: the total | cycles the unit BTC → USD → BRL (the phone's own unit) | home |
-| money card: name | opens the money screen | money |
-| hub card: name or glance | opens the hub screen | hub |
+| money card: subtitle | opens the money screen | money |
+| hub card: subtitle or glance | opens the hub screen | hub |
 | code card: a session row (only the active ones: every session open on the desktop, working or waiting for you, newest first; with none, the card says "nothing open on the desktop" and the chevron still opens every session; a row is the dot, the model's mark, the title, red when the session needs you, and the last words of the transcript; no subtitle line) | opens that session on the code screen | code |
 | the dot on a session row | nothing, display: green when the session is open on the desktop, pulsing in the accent while it works, hollow when it is closed | home |
 | the mark on a session row | nothing, display: who answered last, in its brand color: Claude's starburst, DeepSeek's whale, Qwen or OpenAI for the two local models, Ollama for another local one, opencode's square for an opencode session; an empty gap when the bridge does not know. The same mark leads the model chip on the code screen and each model in the session sheet | home |
 | a session row, swiped to the left (only a Claude Code session that is open on the desktop or working; the others do not move) | a red strip with "close" follows the finger; past two fifths of the row it fills, buzzes once and reads "let go to close", and letting go there (or a fast flick past a third of that) closes the session: the row turns into "closing on the desktop in 5 s" with a draining line and an "undo" chip, and only when the five seconds run out does `claude-bridge` end that session's `claude` (SIGTERM, then SIGKILL after 6 s if it is still there). A window the phone opened goes away with it; a `claude` started from a shell leaves that shell. A working session says "its turn stops" while it counts down; once the five seconds are up the undo goes away and the row reads "closing on the desktop…" until the bridge answers. The transcript stays, so the next message opens it again. Let go short of the line and the row springs back. The same swipe works in the sessions screen and the sessions sheet | home |
-| code card: name or chevron | opens the sessions screen: every Claude Code session, searchable like `claude-find` | sessions |
+| code card: subtitle or › | opens the sessions screen: every Claude Code session, searchable like `claude-find` | sessions |
 | code card: "new session" | opens the code screen on an empty session in the last used directory | code |
-| panic card: name or the gauge | opens the panic screen | panic |
-| gpu card: name or the vram gauge | opens the gpu screen; the subtitle is how busy and how hot the card is, the line under the gauge who holds the gpu lock, or the program using the GPU outside it (a Proton game) | gpu |
+| panic card: subtitle or the gauge | opens the panic screen | panic |
+| gpu card: subtitle or the vram gauge | opens the gpu screen; the subtitle is how busy and how hot the card is, the line under the gauge who holds the gpu lock, or the program using the GPU outside it (a Proton game) | gpu |
 | gpu card: "free <models> · n G" (only while Ollama keeps a model in VRAM or stt-core keeps whisper loaded) | one tap, no arming: asks each of them to unload (Ollama with `keep_alive: 0`, stt-core through its `/release`), which finishes a turn already running first; it never kills a process and never touches the gpu-lock holder | home |
 | "this phone" line under the update line (only while a check fails) | with one failing check that has a fix, opens the Android page that fixes it (Tailscale's app info for its battery setting, the all files access page…); with more, opens settings, where the list is | Android or settings |
 | panic card: "kill the biggest", first tap | arms it for 4 s; the button reads "tap again to kill <name>" | home |
@@ -133,13 +134,13 @@ back collapses it):
 | power card: "reboot" or "power off", first tap | arms it for 4 s; the button reads "tap again to reboot" or "tap again to power off" | home |
 | power card: the armed button, second tap | reboots or powers off the desktop; the subtitle, otherwise its uptime, reads "rebooting" or "powering off" until it answers again with a fresh uptime. Both buttons are off while a switch runs ("a switch is running") or the desktop is unreachable, and nothing on the phone powers it back on | home |
 | bluetooth card: the toggle | turns the desktop's bluetooth off or on in one tap (no arming — the toggle is reversible); the subtitle reads "on", "off", "unavailable" (no adapter) or "desktop unreachable" | home |
-| inbox card: name or a line | opens the inbox screen; the subtitle is "n new", "listening" or "not listening" | inbox |
-| voice card: name | opens the voice screen | voice |
-| ask card: name or the last reply | opens the ask screen; the subtitle is the model, or what it is doing | ask |
-| plugin card: name or the last line | opens the plugin's conversation; the name and subtitle come from the plugin's manifest | code |
-| watch card: name or a trigger | opens the watch screen; the subtitle counts the triggers not yet accepted | watch |
-| share card: name or a file | opens the share screen; the subtitle counts the files people sent to share.mvr.ac, the lines under it are the newest two, and a bar shows a file being sent | share |
-| clipboard card: name or a line | opens the clipboard screen; the subtitle says "mirroring the desktop" when that setting is on, and the card shows the desktop's clipboard text | clipboard |
+| inbox card: subtitle or a line | opens the inbox screen; the subtitle is "n new", "listening" or "not listening" | inbox |
+| voice card: subtitle | opens the voice screen | voice |
+| ask card: subtitle or the last reply | opens the ask screen; the subtitle is the model, or what it is doing | ask |
+| plugin card: subtitle or the last line | opens the plugin's conversation; the name and subtitle come from the plugin's manifest | code |
+| watch card: subtitle or a trigger | opens the watch screen; the subtitle counts the triggers not yet accepted | watch |
+| share card: subtitle or a file | opens the share screen; the subtitle counts the files people sent to share.mvr.ac, the lines under it are the newest two, and a bar shows a file being sent | share |
+| clipboard card: subtitle or a line | opens the clipboard screen; the subtitle says "mirroring the desktop" when that setting is on, and the card shows the desktop's clipboard text | clipboard |
 | "install update" line (only when the desktop published a newer build; it shows the version, and a ring while the build is fetched) | asks the desktop for its current build first, then fetches it, verifies the hash and installs it in place with no prompt from Android (a build published while the line was showing is the one installed); the ring fills while it installs, then the app closes, because Android lets no app reopen itself from the background. The first time it opens the "allow installs from this app" setting instead and says so on the notice line. The line never mentions downloading: the verified build is kept, so leaving the app mid-fetch never costs a second one, and a fetch that finishes in the background installs all the same. Only where Android insists on asking (before Android 12) does its prompt appear, or a "tap to install" notification when the app is in the background | the phone's home screen |
 | header dot | nothing, display, a dot with no words (the banner under the header says what is wrong): green when the desktop answers; hollow from the moment the app opens until the first answer, with retries a second apart; red only after three misses in a row, and from then on a retry every five seconds | home |
 | gear in the header | opens settings | settings |
