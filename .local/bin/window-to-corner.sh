@@ -16,6 +16,6 @@ case $corner in
     *) exit 1 ;;
 esac
 
-hyprctl dispatch togglefloating
-hyprctl dispatch resizeactive exact $w $h
-hyprctl dispatch moveactive exact $x $y
+hyprctl dispatch 'hl.dsp.window.float({ action = "toggle" })'
+hyprctl dispatch "hl.dsp.window.resize({ x = $w, y = $h })"
+hyprctl dispatch "hl.dsp.window.move({ x = $x, y = $y })"

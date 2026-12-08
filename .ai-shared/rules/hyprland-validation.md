@@ -1,16 +1,17 @@
 # Rule: Hyprland Configuration Validation
 
-When modifying the Hyprland configuration (`hyprland.conf`), a
+When modifying the Hyprland configuration (`hyprland.lua`), a
 successful `mandragora-switch` or NixOS rebuild does **not** mean the
-configuration is syntactically valid. Hyprland silently drops unknown
-fields (e.g. `match:initialTitle` instead of snake_case
-`match:initial_title`) and keeps running, while a red error window
-pops up in the user's session.
+configuration is valid. Hyprland reports unknown fields (e.g.
+`initialTitle` instead of snake_case `initial_title` in a rule's
+`match`) and keeps running, while a red error window pops up in the
+user's session. The build check `hyprland-config` runs
+`Hyprland --verify-config` on the file at build time too.
 
 **Automation (preferred path):**
 `mandragora-audit` check `04-hyprland-config` runs `hyprctl
 configerrors` whenever staged or tracked changes touch
-`.config/hypr/*.conf`. It fires from both the pre-commit hook and the
+`.config/hypr/*.{conf,lua}`. It fires from both the pre-commit hook and the
 pre-stage phase of `mandragora-switch`, so the normal edit → switch
 flow can no longer ship a silently-broken Hyprland config. The check
 skips automatically on non-desktop hosts or when no Hyprland instance

@@ -28,5 +28,5 @@ socat -u "UNIX-CONNECT:$sock" - | while IFS= read -r line; do
   ws=${info#* }
   [ "$ws" = "$workspace" ] && continue
   launched_by_steam "$pid" || continue
-  hyprctl dispatch movetoworkspace "$workspace,address:$addr" >/dev/null || true
+  hyprctl dispatch "hl.dsp.window.move({ workspace = \"$workspace\", window = \"address:$addr\" })" >/dev/null || true
 done

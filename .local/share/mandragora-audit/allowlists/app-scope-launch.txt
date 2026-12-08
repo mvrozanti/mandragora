@@ -25,6 +25,7 @@ obsidian-launch
 obsidian-workspace-watcher
 opacity-adjust
 pop
+restore-theme
 scratchpad
 scratchpad-summon
 screencap

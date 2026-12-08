@@ -16,7 +16,7 @@ configuration {
 	ssh-command: "{terminal} -e {ssh-client} {host} [-p {port}]";
 	run-list-command: "";
 	run-shell-command: "{terminal} -e {cmd}";
-	window-command: "hyprctl dispatch focuswindow address:{window}";
+	window-command: "hyprctl dispatch 'hl.dsp.focus({ window = [[address:{window}]] })'";
 	window-match-fields: "all";
 	drun-match-fields: "name,generic,exec,categories";
 	drun-show-actions: false;

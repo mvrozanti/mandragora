@@ -168,9 +168,20 @@ via `sops`. Never write a plain-text secret into a `.nix` file. See
 ### Edit a Hyprland keybind / window rule / animation
 
 The Hyprland config is in `.config/hypr/`:
-- `.config/hypr/hyprland.conf` — primary config (keybinds, window rules, animations).
+- `.config/hypr/hyprland.lua` — primary config (keybinds, window rules, animations).
+- `~/.cache/matugen/colors-hyprland.lua` — border colours, rendered by matugen
+  from `.config/matugen/templates/colors-hyprland.lua` on every wallpaper change.
+- `~/.config/hypr/monitors.lua` — optional, written by nwg-displays.
 
-It's loaded by `nix/modules/desktop/hyprland.nix` via `builtins.readFile`.
+It's loaded by `nix/modules/user/desktop-shell.nix` via `builtins.readFile`
+(home-manager `configType = "lua"`). Hyprland 0.57 reads only Lua configs.
+
+Scripts talk to Hyprland in the same Lua API: `hyprctl dispatch
+'hl.dsp.focus({ workspace = 3 })'` for dispatchers and `hyprctl eval
+'hl.config({ general = { gaps_out = 10 } })'` for what `hyprctl keyword`
+used to do (`keyword` is refused under a Lua config). Arguments are in
+`hl.meta.lua` from the Hyprland package (`share/hypr/stubs/`) and, for
+the exact fields, `src/config/lua/bindings/LuaBindingsDispatchers.cpp`.
 After editing, reload Hyprland with `hyprctl reload` (no rebuild needed,
 since the config file path is what matters and Hyprland watches it). For
 changes that affect the systemd unit or env vars, rebuild.
@@ -234,7 +245,7 @@ For risky changes (boot, kernel, GPU driver, impermanence list), prefer
 change the default boot generation, so a reboot rolls back.
 
 After every `.nix` edit, run `nix-instantiate --parse <file> >/dev/null`
-(AGENTS.md Rule 11). After every `.config/hypr/*.conf` edit or
+(AGENTS.md Rule 11). After every `.config/hypr/*.lua` edit or
 `hyprctl reload`, run `hyprctl configerrors`.
 
 ## Linting & repo invariants

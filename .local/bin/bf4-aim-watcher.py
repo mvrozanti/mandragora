@@ -45,7 +45,7 @@ def is_bf4_focused():
 
 def set_sensitivity(value):
     subprocess.run(
-        ["hyprctl", "keyword", "input:sensitivity", value],
+        ["hyprctl", "eval", f"hl.config({{ input = {{ sensitivity = {value} }} }})"],
         capture_output=True,
     )
 

@@ -11,16 +11,17 @@ get_size() {
         | grep -oP '"int":\s*\K-?[0-9]+' | head -1
 }
 get_enabled() {
+    # a bool under the Lua config, an int under hyprlang
     hyprctl getoption decoration:blur:enabled -j 2>/dev/null \
-        | grep -oP '"int":\s*\K-?[0-9]+' | head -1
+        | jq -r 'if has("bool") then (if .bool then 1 else 0 end) else .int // empty end'
 }
 
 arg=${1:-+1}
 
 if [[ $arg == toggle ]]; then
     cur=$(get_enabled); cur=${cur:-1}
-    new=$(( cur == 0 ? 1 : 0 ))
-    hyprctl keyword decoration:blur:enabled "$new" >/dev/null
+    new=$([[ $cur == 0 ]] && echo true || echo false)
+    hyprctl eval "hl.config({ decoration = { blur = { enabled = $new } } })" >/dev/null
     exit 0
 fi
 
@@ -33,4 +34,4 @@ esac
 (( new < min )) && new=$min
 (( new > max )) && new=$max
 
-hyprctl keyword decoration:blur:size "$new" >/dev/null
+hyprctl eval "hl.config({ decoration = { blur = { size = $new } } })" >/dev/null

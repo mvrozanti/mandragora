@@ -68,7 +68,7 @@ the audit's `/nix/store` derivation.
 | 01 | `no-extraconfig` | R2 | New `extraConfig = ''…''` blocks in `.nix` files. Allowlist: `allowlists/no-extraconfig.txt` (paths from repo root). |
 | 02 | `doc-links`      | —  | Broken relative ``links`` links in tracked Markdown. |
 | 03 | `conventional-commits` | R14 | Commit subjects not matching `<type>[(scope)][!]: <lowercase>`. |
-| 04 | `hyprland-config` | R11 | Non-empty `hyprctl configerrors` when staged `.config/hypr/*.conf` changes; skips when hyprctl absent or no reachable instance. |
+| 04 | `hyprland-config` | R11 | Non-empty `hyprctl configerrors` when staged `.config/hypr/*.{conf,lua}` changes; skips when hyprctl absent or no reachable instance. |
 | 05 | `hub-tile` | R16 | A `https://<sub>.mvr.ac` host served by caddy or declared under `compose/` with no hub tile. When live `hub.mvr.ac` lacks tiles master has, it only notes it: the next `mandragora-switch` deploys the hub. Allowlist: `allowlists/hub-tile.txt` (bare subdomains). |
 | 06 | `no-projects-in-local-share` | R17 | Project markers (`.git`, `pyproject.toml`, `Cargo.toml`, `package.json`, `flake.nix`) under `.local/share/`. Allowlist: `allowlists/local-share-projects.txt` (top-level dir names). |
 | 07 | `language-purity` | R2 | New inline `''…''` non-Nix heredocs (and `extraConfig = "…"`) in `.nix` files, excluding build phases, `writeShellScript*` wrappers, and prose-metadata attrs. Allowlist: `allowlists/language-purity.txt` (`path` or `path:line`). |

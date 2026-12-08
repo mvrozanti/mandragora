@@ -58,8 +58,13 @@
       materia-theme-transparent = prev.callPackage ./materia-theme-transparent/default.nix { };
       rtk = prev.callPackage ./rtk/default.nix { };
       tridactyl = prev.callPackage ./tridactyl/default.nix { };
+      # Waybar 0.16 sends Lua dispatches on its own; the second patch is only
+      # needed while waybar stays frozen at 0.15.
       waybar = prev.waybar.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./waybar/drawer-toggle.patch ];
+        patches = (old.patches or [ ]) ++ [
+          ./waybar/drawer-toggle.patch
+          ./waybar/hyprland-lua-dispatch.patch
+        ];
       });
       du-exporter = prev.callPackage ./du-exporter/default.nix { };
       mutt-oauth2 = prev.callPackage ./mutt-oauth2/default.nix { };

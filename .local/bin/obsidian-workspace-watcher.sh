@@ -3,9 +3,9 @@ socket="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock"
 
 follow() {
     local addr="$1"
-    hyprctl dispatch movetoworkspacesilent "41,address:$addr" >/dev/null 2>&1
-    hyprctl dispatch workspace 41 >/dev/null 2>&1
-    hyprctl dispatch focuswindow "address:$addr" >/dev/null 2>&1
+    hyprctl dispatch "hl.dsp.window.move({ workspace = 41, follow = false, window = \"address:$addr\" })" >/dev/null 2>&1
+    hyprctl dispatch 'hl.dsp.focus({ workspace = 41 })' >/dev/null 2>&1
+    hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null 2>&1
 }
 
 socat -U - "UNIX-CONNECT:$socket" | while IFS= read -r line; do

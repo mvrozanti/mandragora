@@ -58,30 +58,34 @@ def vim_key(raw):
 
 
 def parse_hyprland():
-    f = REPO / ".config/hypr/hyprland.conf"
+    f = REPO / ".config/hypr/hyprland.lua"
     if not f.exists():
         return
     submap = "global"
     for i, raw in enumerate(f.read_text().splitlines(), 1):
-        line = raw.split("#", 1)[0].strip()
-        if not line:
+        line = raw.strip()
+        if not line or line.startswith("--"):
             continue
-        m = re.match(r"submap\s*=\s*(\S+)", line)
+        m = re.match(r'hl\.define_submap\("([^"]+)"', line)
         if m:
-            sm = m.group(1)
-            submap = "global" if sm == "reset" else sm
+            submap = m.group(1)
             continue
-        m = re.match(r"(bind[a-z]*)\s*=\s*([^,]*),\s*([^,]+),\s*(.+)", line)
+        if line == "end)" and submap != "global":
+            submap = "global"
+            continue
+        line = line.replace('" .. mainMod .. "', "SUPER").replace('mainMod .. "', '"SUPER')
+        m = re.match(r'hl\.bind\("([^"]+)",\s*(.*?)\)?\s*$', line)
         if not m:
             continue
-        _, mods_raw, key, action = m.groups()
+        keys_raw, action = m.groups()
+        action = re.sub(r",\s*\{[^{}]*\}\s*$", "", action)
         mods = set()
-        for tok in re.split(r"\s+", mods_raw.strip()):
-            if not tok:
-                continue
-            tok = tok.upper().replace("$MAINMOD", "SUPER")
-            if tok in {"SUPER", "CTRL", "SHIFT", "ALT"}:
-                mods.add(tok)
+        key = ""
+        for tok in (t.strip() for t in keys_raw.split("+")):
+            if tok.upper() in {"SUPER", "CTRL", "SHIFT", "ALT"}:
+                mods.add(tok.upper())
+            else:
+                key = tok
         emit("hyprland", submap, mods, key, action, f"{f}:{i}")
 
 

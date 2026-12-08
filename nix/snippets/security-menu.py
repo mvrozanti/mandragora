@@ -356,7 +356,7 @@ def _focus_window_of(pid):
         windows = {}
     while pid > 1:
         if pid in windows:
-            subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{windows[pid]}"], check=False)
+            subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{ window = "address:{windows[pid]}" }})'], check=False)
             return True
         pid = _ppid(pid)
     return False

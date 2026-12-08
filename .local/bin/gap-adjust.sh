@@ -8,9 +8,9 @@
 delta=5
 
 get_global_out() {
-    # gaps_out is a "custom" 4-tuple ("N N N N"); also accept legacy "int" form
+    # gaps_out is a 4-tuple ("N N N N"): "css" under the Lua config, "custom" under hyprlang
     hyprctl getoption general:gaps_out -j 2>/dev/null \
-        | grep -oP '"(custom|int)":\s*"?\K-?[0-9]+' | head -1
+        | grep -oP '"(css|custom|int)":\s*"?\K-?[0-9]+' | head -1
 }
 get_ws_id() {
     hyprctl activeworkspace -j 2>/dev/null \
@@ -29,20 +29,18 @@ apply() {
     if [[ $scope == local ]]; then
         local ws
         ws=$(get_ws_id)
-        hyprctl keyword workspace "$ws, gapsout:$out, gapsin:$in" >/dev/null
+        hyprctl eval "hl.workspace_rule({ workspace = \"$ws\", gaps_out = $out, gaps_in = $in })" >/dev/null
         # Workspace rules don't apply until re-entering the workspace; bounce to force it
         local bounce=$(( ws % 9 + 1 ))
         [[ $bounce -eq $ws ]] && bounce=$(( ws - 1 ))
+        local bounce_lua="hl.dispatch(hl.dsp.focus({ workspace = $bounce })) hl.dispatch(hl.dsp.focus({ workspace = $ws }))"
         if [[ $incremental == 1 ]]; then
-            hyprctl keyword animations:enabled 0 >/dev/null 2>&1
-            hyprctl --batch "dispatch workspace $bounce ; dispatch workspace $ws" >/dev/null 2>&1
-            hyprctl keyword animations:enabled 1 >/dev/null 2>&1
+            hyprctl eval "hl.config({ animations = { enabled = false } }) $bounce_lua hl.config({ animations = { enabled = true } })" >/dev/null 2>&1
         else
-            hyprctl --batch "dispatch workspace $bounce ; dispatch workspace $ws" >/dev/null 2>&1
+            hyprctl eval "$bounce_lua" >/dev/null 2>&1
         fi
     else
-        hyprctl keyword general:gaps_out "$out" >/dev/null
-        hyprctl keyword general:gaps_in  "$in"  >/dev/null
+        hyprctl eval "hl.config({ general = { gaps_out = $out, gaps_in = $in } })" >/dev/null
     fi
 }
 

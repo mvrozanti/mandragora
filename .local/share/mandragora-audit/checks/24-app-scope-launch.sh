@@ -5,24 +5,21 @@ set -uo pipefail
 CHECK="${AUDIT_NAME:-app-scope-launch}"
 ALLOWLIST=$(audit_load_allowlist "$AUDIT_HOME/allowlists/app-scope-launch.txt")
 
+# Commands handed to exec(...), hl.exec_cmd(...) or hl.dsp.exec_cmd(...) as a
+# string literal ("...", '...' or [[...]]); helpers taking a variable are skipped.
 hypr_exec_heads() {
   [ "$#" -gt 0 ] || return 0
   gawk '
-    match($0, /^[[:space:]]*(exec-once|exec|bind[a-z]*)[[:space:]]*=(.*)$/, m) {
-      cmd = m[2]
-      if (m[1] ~ /^bind/) {
-        if (!match(cmd, /,[[:space:]]*exec[[:space:]]*,(.*)$/, e)) next
-        cmd = e[1]
-      }
+    match($0, /(^|[^[:alnum:]_.])(hl\.exec_cmd|hl\.dsp\.exec_cmd|exec)\([[:space:]]*("([^"]*)"|\047([^\047]*)\047|\[\[([^]]*)\]\])/, m) {
+      cmd = m[4] m[5] m[6]
       sub(/^[[:space:]]+/, "", cmd)
-      if (match(cmd, /^\[[^]]*\][[:space:]]*/)) cmd = substr(cmd, RLENGTH + 1)
       split(cmd, t, /[[:space:]]+/)
       print FILENAME ":" FNR "\t" t[1]
     }' "$@"
 }
 
 mapfile -t FILES < <(audit_changed_files)
-mapfile -t CONFS < <(printf '%s\n' "${FILES[@]}" | grep -E '^\.config/hypr/[^/]+\.conf$' || true)
+mapfile -t CONFS < <(printf '%s\n' "${FILES[@]}" | grep -E '^\.config/hypr/[^/]+\.lua$' || true)
 mapfile -t SCRIPTS < <(printf '%s\n' "${FILES[@]}" | grep -E '^(\.local/bin|nix/snippets|\.config/ags)/' || true)
 
 violations=0
@@ -45,7 +42,7 @@ if [ "${#SCRIPTS[@]}" -gt 0 ]; then
     if audit_in_allowlist "$file" "$ALLOWLIST" || audit_in_allowlist "$loc" "$ALLOWLIST"; then continue; fi
     audit_fail "$CHECK" "$loc: hyprctl dispatch exec without app-scope"
     violations=$((violations + 1))
-  done < <(grep -nE 'hyprctl dispatch exec|"dispatch", *"exec"' -- "${SCRIPTS[@]}" 2>/dev/null)
+  done < <(grep -nE 'hyprctl dispatch exec|"dispatch", *"exec"|hl\.dsp\.exec_cmd\(' -- "${SCRIPTS[@]}" 2>/dev/null)
 fi
 
 if [ "$violations" -eq 0 ]; then

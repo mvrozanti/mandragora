@@ -64,7 +64,7 @@ vx() { xxd "$@" | v - }
 
 alias cfv='v /etc/nixos/mandragora/.config/nvim/init.lua'
 alias cfz='v /etc/nixos/mandragora/.config/zsh/zshrc.zsh'
-alias cfh='v /etc/nixos/mandragora/.config/hypr/hyprland.conf'
+alias cfh='v /etc/nixos/mandragora/.config/hypr/hyprland.lua'
 alias cft='v /etc/nixos/mandragora/.config/tmux/tmux.conf'
 alias cfw='v /etc/nixos/mandragora/nix/modules/user/waybar.nix'
 alias cfm='v /etc/nixos/mandragora/nix/modules/user/home.nix'

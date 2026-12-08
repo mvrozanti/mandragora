@@ -19,8 +19,8 @@ input_path = "templates/colors-kitty.conf"
 output_path = "~/.cache/matugen/colors-kitty.conf"
 
 [templates.colors_hyprland]
-input_path = "templates/colors-hyprland.conf"
-output_path = "~/.cache/matugen/colors-hyprland.conf"
+input_path = "templates/colors-hyprland.lua"
+output_path = "~/.cache/matugen/colors-hyprland.lua"
 
 [templates.colors_mako]
 input_path = "templates/colors-mako"

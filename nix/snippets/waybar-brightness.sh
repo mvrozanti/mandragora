@@ -48,11 +48,11 @@ EOF
 apply() {
     local pct=$1
     if [[ "$pct" -ge 100 ]]; then
-        hyprctl keyword decoration:screen_shader '' >/dev/null
+        hyprctl eval 'hl.config({ decoration = { screen_shader = "" } })' >/dev/null
         return
     fi
     write_shader "$pct"
-    hyprctl keyword decoration:screen_shader "$SHADER_FILE" >/dev/null
+    hyprctl eval "hl.config({ decoration = { screen_shader = [==[$SHADER_FILE]==] } })" >/dev/null
 }
 
 notify_waybar() {

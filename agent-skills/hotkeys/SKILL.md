@@ -17,7 +17,7 @@ This skill is the data layer (`bin/hotkey-index` produces a TSV) plus the method
 - "Bind `<key>` to `<action>`" / "Add a hotkey for X"
 - "Suggest a free key for Y"
 - "Audit my hyprland binds" / "Find conflicts"
-- About to edit any of: `.config/hypr/hyprland.conf`, `.config/aerc/binds.conf`, `.config/nvim/map.vim`, `.config/zsh/zshrc.zsh`, `.config/tmux/tmux.conf`, `.config/mpv/input.conf`, `modules/user/{yazi,waybar,zx-dirs}.nix`.
+- About to edit any of: `.config/hypr/hyprland.lua`, `.config/aerc/binds.conf`, `.config/nvim/map.vim`, `.config/zsh/zshrc.zsh`, `.config/tmux/tmux.conf`, `.config/mpv/input.conf`, `modules/user/{yazi,waybar,zx-dirs}.nix`.
 - Refactoring a binding family (e.g. window-management cluster).
 
 **Do NOT invoke when:**
@@ -163,7 +163,7 @@ awk -F'\t' '$1=="yazi" && $4 ~ /^o/' /tmp/hotkeys.tsv
 4. **Hyprland sequential binds aren't conflicts** — `SUPER+Tab → cyclenext` and `SUPER+Tab → bringactivetotop` is intentional chaining.
 5. **Vim/tmux navigation pair** — if you change `<C-h/j/k/l>` or `<A-h/j/k/l>` in either tmux.conf or map.vim, change the other to match. The `is_vim` shell predicate in tmux.conf depends on the pair.
 6. **Edit source, not store** — the bindings live in `/etc/nixos/mandragora/`. The deployed `~/.config/...` paths are nix-store symlinks; editing them is a no-op and may be wiped at next switch.
-7. **Hyprland validation** — after any hyprland.conf edit, `hyprctl configerrors` must be empty (per non-negotiable #11).
+7. **Hyprland validation** — after any hyprland.lua edit, `hyprctl configerrors` must be empty (per non-negotiable #11).
 8. **Rebuild after committing** — bindings only become live after `mandragora-switch`. The user expects you to rebuild yourself; don't ask them to.
 
 ## Quick reference

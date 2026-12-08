@@ -125,7 +125,7 @@ rationale, recipes, or the incident that produced the rule.
     [`docs/worktrees.md`](docs/worktrees.md).
 11. **Post-edit Hyprland syntax check** — `mandragora-audit` check
     `04-hyprland-config` runs `hyprctl configerrors` automatically
-    when staged changes touch `.config/hypr/*.conf`; the pre-commit
+    when staged changes touch `.config/hypr/*.lua`; the pre-commit
     hook and `mandragora-switch` both gate on it. Only revert to
     running `hyprctl configerrors` by hand if you bypass both paths.
     Detail: `~/.ai-shared/rules/hyprland-validation.md`.

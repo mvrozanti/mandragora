@@ -8,4 +8,4 @@ biggest=$(hyprctl clients -j | jq -r --argjson ws "$active_ws" --argjson n "$n" 
   | .[$n-1]
   | .address
 ')
-[ -n "$biggest" ] && hyprctl dispatch focuswindow "address:$biggest"
+[ -n "$biggest" ] && hyprctl dispatch "hl.dsp.focus({ window = \"address:$biggest\" })"

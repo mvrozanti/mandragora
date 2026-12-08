@@ -8,5 +8,5 @@ for i in "${!layouts[@]}"; do
     fi
 done
 next="${next:-${layouts[0]}}"
-hyprctl keyword input:kb_layout "$next"
+hyprctl eval "hl.config({ input = { kb_layout = \"$next\" } })"
 notify-send "Keyboard Layout" "$next"

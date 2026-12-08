@@ -6,8 +6,8 @@ state="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/desktop-toggle-${focused}"
 if [ "$current" = "1" ]; then
     prev=$(cat "$state" 2>/dev/null)
     rm -f "$state"
-    [ -n "$prev" ] && hyprctl dispatch workspace "$prev"
+    [ -n "$prev" ] && hyprctl dispatch "hl.dsp.focus({ workspace = \"$prev\" })"
 else
     echo "$current" > "$state"
-    hyprctl dispatch focusworkspaceoncurrentmonitor 1
+    hyprctl dispatch 'hl.dsp.focus({ workspace = 1, on_current_monitor = true })'
 fi

@@ -72,7 +72,7 @@ def focus_window_of(pid):
     windows = {client["pid"]: client["address"] for client in json.loads(out)} if out else {}
     while pid > 1:
         if pid in windows:
-            run(["hyprctl", "dispatch", "focuswindow", f"address:{windows[pid]}"])
+            run(["hyprctl", "dispatch", f'hl.dsp.focus({{ window = "address:{windows[pid]}" }})'])
             return True
         pid = parent(pid)
     return False

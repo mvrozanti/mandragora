@@ -21,16 +21,14 @@ is_bf4() {
   [[ "${class}" =~ ${CLASS_RE} ]] && [[ "${title}" =~ ${TITLE_RE} ]]
 }
 
+unbind_drag='hl.unbind("ALT + mouse:272") hl.unbind("ALT + mouse:273")'
+
 disable_drag() {
-  hyprctl keyword unbind 'ALT,mouse:272' >/dev/null 2>&1 || true
-  hyprctl keyword unbind 'ALT,mouse:273' >/dev/null 2>&1 || true
+  hyprctl eval "$unbind_drag" >/dev/null 2>&1 || true
 }
 
 enable_drag() {
-  hyprctl keyword unbind 'ALT,mouse:272' >/dev/null 2>&1 || true
-  hyprctl keyword unbind 'ALT,mouse:273' >/dev/null 2>&1 || true
-  hyprctl keyword bindm 'ALT,mouse:272,movewindow' >/dev/null 2>&1 || true
-  hyprctl keyword bindm 'ALT,mouse:273,resizewindow' >/dev/null 2>&1 || true
+  hyprctl eval "$unbind_drag"' hl.bind("ALT + mouse:272", hl.dsp.window.drag(), { mouse = true }) hl.bind("ALT + mouse:273", hl.dsp.window.resize(), { mouse = true })' >/dev/null 2>&1 || true
 }
 
 apply_state() {
@@ -38,11 +36,11 @@ apply_state() {
     disable_drag
   else
     enable_drag
-    hyprctl keyword input:sensitivity 0 >/dev/null 2>&1 || true
+    hyprctl eval 'hl.config({ input = { sensitivity = 0 } })' >/dev/null 2>&1 || true
   fi
 }
 
-hyprctl dispatch submap reset >/dev/null 2>&1 || true
+hyprctl dispatch 'hl.dsp.submap("reset")' >/dev/null 2>&1 || true
 
 apply_state
 

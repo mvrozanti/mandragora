@@ -24,7 +24,7 @@ terminal_window_of() {
 focus_window() {
     local address="$1"
     for _ in $(seq 40); do
-        hyprctl dispatch focuswindow "address:$address" >/dev/null || true
+        hyprctl dispatch "hl.dsp.focus({ window = \"address:$address\" })" >/dev/null || true
         if [ "$(hyprctl activewindow -j | jq -r '.address // empty')" = "$address" ]; then
             return 0
         fi
@@ -69,5 +69,5 @@ if [ -n "$terminal_window" ]; then
         exit 1
     fi
 else
-    hyprctl dispatch exec "app-scope -- kitty tmux attach-session -t '${session}'" >/dev/null
+    hyprctl dispatch "hl.dsp.exec_cmd([==[app-scope -- kitty tmux attach-session -t '${session}']==])" >/dev/null
 fi

@@ -4,8 +4,5 @@ udevadm monitor --udev --subsystem-match=usb --property |
     [ "$line" = "ACTION=add" ] || continue
     sig=$(hypr-live-instance) || continue
     export HYPRLAND_INSTANCE_SIGNATURE="$sig"
-    hyprctl keyword input:repeat_rate 50
-    hyprctl keyword input:repeat_delay 300
-    hyprctl keyword input:kb_layout us
-    hyprctl keyword input:kb_variant intl
+    hyprctl eval 'hl.config({ input = { repeat_rate = 50, repeat_delay = 300, kb_layout = "us", kb_variant = "intl" } })'
   done

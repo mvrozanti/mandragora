@@ -55,13 +55,15 @@ let
     touch $out
   '';
 
-  hyprlandColorStub = pkgs.writeText "matugen-color-stub.conf" (
+  hyprlandColorStub = pkgs.writeText "colors-hyprland.lua" (
     ''
-      $wallpaper = /dev/null
-      $foreground = rgba(e2e3d8ff)
-      $background = rgba(12140eff)
+      return {
+        wallpaper = "/dev/null",
+        foreground = "rgba(e2e3d8ff)",
+        background = "rgba(12140eff)",
     ''
-    + lib.concatMapStrings (n: "$color${toString n} = rgba(808080ff)\n") (lib.range 0 15)
+    + lib.concatMapStrings (n: "  color${toString n} = \"rgba(808080ff)\",\n") (lib.range 0 15)
+    + "}\n"
   );
 
   usbInstallBatsGuard =
@@ -99,20 +101,17 @@ let
         nativeBuildInputs = [ pkgs.hyprland ];
       }
       ''
-        conf="${self}/.config/hypr/hyprland.conf"
+        conf="${self}/.config/hypr/hyprland.lua"
         if [ ! -f "$conf" ]; then
           touch $out
           exit 0
         fi
         export HOME="$TMPDIR"
         export XDG_RUNTIME_DIR="$TMPDIR/xdg-runtime"
-        ${pkgs.coreutils}/bin/mkdir -p "$XDG_RUNTIME_DIR"
-        staged="$TMPDIR/hyprland.conf"
-        ${pkgs.coreutils}/bin/cat ${hyprlandColorStub} > "$staged"
-        ${pkgs.gnused}/bin/sed -E '/^[[:space:]]*source[[:space:]]*=[[:space:]]*~/d' \
-          "$conf" >> "$staged"
-        if ! ${pkgs.hyprland}/bin/Hyprland --verify-config -c "$staged" > "$TMPDIR/out" 2>&1; then
-          echo "FAIL: hyprland config errors in .config/hypr/hyprland.conf" >&2
+        ${pkgs.coreutils}/bin/mkdir -p "$XDG_RUNTIME_DIR" "$HOME/.cache/matugen"
+        ${pkgs.coreutils}/bin/cp ${hyprlandColorStub} "$HOME/.cache/matugen/colors-hyprland.lua"
+        if ! ${pkgs.hyprland}/bin/Hyprland --verify-config -c "$conf" > "$TMPDIR/out" 2>&1; then
+          echo "FAIL: hyprland config errors in .config/hypr/hyprland.lua" >&2
           ${pkgs.gnused}/bin/sed -n '/Config parsing result/,$p' "$TMPDIR/out" >&2
           exit 1
         fi

@@ -8,7 +8,7 @@ state="$state_dir/$addr"
 current=$(cat "$state" 2>/dev/null || echo "1.0")
 new=$(awk "BEGIN { x=$current+($step); if(x>1.0)x=1.0; if(x<0.1)x=0.1; printf \"%.2f\", x }")
 echo "$new" > "$state"
-hyprctl dispatch setprop "address:$addr" opacity_override 1 >/dev/null
-hyprctl dispatch setprop "address:$addr" opacity "$new" >/dev/null
-hyprctl dispatch setprop "address:$addr" opacity_inactive_override 1 >/dev/null
-hyprctl dispatch setprop "address:$addr" opacity_inactive "$new" >/dev/null
+set_prop() {
+    printf 'hl.dispatch(hl.dsp.window.set_prop({ window = "address:%s", prop = "%s", value = "%s" })) ' "$addr" "$1" "$2"
+}
+hyprctl eval "$(set_prop opacity_override 1)$(set_prop opacity "$new")$(set_prop opacity_inactive_override 1)$(set_prop opacity_inactive "$new")" >/dev/null

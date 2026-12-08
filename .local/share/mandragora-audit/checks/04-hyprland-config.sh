@@ -3,7 +3,7 @@ set -uo pipefail
 
 CHECK="${AUDIT_NAME:-hyprland-config}"
 
-mapfile -t HYPR_HITS < <(audit_changed_files | grep -E '^\.config/hypr/.*\.conf$' || true)
+mapfile -t HYPR_HITS < <(audit_changed_files | grep -E '^\.config/hypr/.*\.(conf|lua)$' || true)
 
 if [ "${#HYPR_HITS[@]}" -eq 0 ]; then
   audit_pass "$CHECK" "no hyprland config in scope"

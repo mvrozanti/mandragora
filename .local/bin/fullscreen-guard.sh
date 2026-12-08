@@ -26,7 +26,7 @@ socat -u "UNIX-CONNECT:$sock2" - | while IFS= read -r line; do
       payload="${line#openwindow>>}"
       address="0x${payload%%,*}"
       if covered_by_fullscreen "$address"; then
-        hyprctl dispatch alterzorder "bottom,address:$address" >/dev/null 2>&1 || true
+        hyprctl dispatch "hl.dsp.window.alter_zorder({ mode = \"bottom\", window = \"address:$address\" })" >/dev/null 2>&1 || true
       fi
       ;;
   esac

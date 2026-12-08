@@ -11,5 +11,5 @@ case "$arg" in
     *)  new="$arg" ;;
 esac
 (( new < 1 )) && new=1
-hyprctl keyword decoration:blur:size "$new"
+hyprctl eval "hl.config({ decoration = { blur = { size = $new } } })"
 notify-send "Blur" "size: $new"

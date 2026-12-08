@@ -10,13 +10,8 @@ _:
 
   wayland.windowManager.hyprland = {
     enable = true;
-    configType = "hyprlang";
-    settings = {
-      exec-once = [
-        "restore-theme"
-      ];
-    };
-    extraConfig = builtins.readFile ../../../.config/hypr/hyprland.conf;
+    configType = "lua";
+    extraConfig = builtins.readFile ../../../.config/hypr/hyprland.lua;
   };
 
   programs.hyprlock = {

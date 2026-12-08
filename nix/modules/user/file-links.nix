@@ -46,14 +46,6 @@
     fi
   '';
 
-  home.activation.seedMonitorsConf = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    MON_CONF="$HOME/.config/hypr/monitors.conf"
-    if [ ! -e "$MON_CONF" ]; then
-      mkdir -p "$(dirname "$MON_CONF")"
-      : > "$MON_CONF"
-    fi
-  '';
-
   home.activation.seedObsStudio = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         OBS_PROFILE_DIR="$HOME/.config/obs-studio/basic/profiles/Untitled"
         if [ ! -e "$OBS_PROFILE_DIR/basic.ini" ]; then
