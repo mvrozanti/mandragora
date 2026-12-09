@@ -3,7 +3,7 @@
 One stack for both directions of handing a file across:
 
 - **them → me** — a friend opens `share.mvr.ac/` (public, no login), sends
-  a file, and it lands in a gated inbox with a phone notification.
+  a message or a file, and it lands in a gated inbox with a phone notification.
 - **me → them** — the owner opens `/drop` (Authelia), uploads a file, and
   gets a public `share.mvr.ac/d/<token>` link to hand out.
 
@@ -25,8 +25,9 @@ palette at `host.docker.internal:6684` (the `socat-tailnet@6684` bridge).
 
 | Path | Auth | Purpose |
 |---|---|---|
-| `GET /` | none — public | the friend's send-to-me page |
+| `GET /` | none — public | the friend's send-to-me page (message and/or file) |
 | `POST /api/upload` | none — public | multipart file + optional `name`/`message`; stores it and notifies |
+| `POST /api/message` | none — public | multipart `name`/`message` with no file; stores a text note and notifies |
 | `GET /d/<token>` | none — public | download a file the owner dropped |
 | `GET /p/<token>` | none — public | read text the owner pasted |
 | `GET /api/theme` | none — public | palette proxy for the page theme (`?colors=1`) |
@@ -56,7 +57,8 @@ app itself has no gate — caddy is the gate.
 Three directories under `data/`, each holding one directory per item with a
 `file` and a `meta.json`:
 
-- `data/inbox/<id>/` — files people sent (them → me).
+- `data/inbox/<id>/` — files and messages people sent (them → me). A message
+  has `kind: "message"` in its `meta.json` and no `file`; a file has both.
 - `data/drops/<token>/` — files the owner shared (me → them).
 - `data/pastes/<token>/` — texts the owner shared.
 

@@ -109,7 +109,8 @@ async def notify(meta: dict) -> None:
     if not INBOX_URL:
         return
     sender = meta.get("sender") or ""
-    title = f"{sender}: {meta['name']}" if sender else f"new file: {meta['name']}"
+    kind = "message" if meta.get("kind") == "message" else "file"
+    title = f"{sender}: {meta['name']}" if sender else f"new {kind}: {meta['name']}"
     text = meta.get("message") or f"{meta['name']} · {human_size(meta['size'])}"
     payload = {
         "source": "share",
@@ -231,6 +232,30 @@ async def upload(file: UploadFile = File(...), name: str = Form(""), message: st
     meta = await store_file(INBOX_DIR, uuid.uuid4().hex, file, {"sender": sender, "message": note})
     await notify(meta)
     return {"ok": True, "id": meta["id"], "name": meta["name"], "size": meta["size"]}
+
+
+@app.post("/api/message")
+async def message(name: str = Form(""), message: str = Form("")):
+    sender = name.strip()[:NAME_MAX]
+    text = message.strip()[:MESSAGE_MAX]
+    if not text:
+        raise HTTPException(status_code=400, detail="empty message")
+    key = uuid.uuid4().hex
+    slot = INBOX_DIR / key
+    slot.mkdir(parents=True, exist_ok=True)
+    meta = {
+        "id": key,
+        "ts": now_iso(),
+        "kind": "message",
+        "sender": sender,
+        "message": text,
+        "name": paste_title(text),
+        "size": len(text.encode("utf-8")),
+        "mime": "text/plain",
+    }
+    (slot / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    await notify(meta)
+    return {"ok": True, "id": key}
 
 
 @app.post("/api/drop")

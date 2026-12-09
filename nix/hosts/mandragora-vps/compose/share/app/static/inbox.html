@@ -59,6 +59,12 @@
       color: var(--mv-text-dim);
       font-size: var(--mv-text-sm);
     }
+    .msg {
+      margin-top: var(--mv-space-2);
+      color: var(--mv-text);
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
     a.dl {
       padding: var(--mv-space-2) var(--mv-space-3);
       background: var(--mv-accent);
@@ -82,7 +88,6 @@
   <script>
     var list = document.getElementById("list");
     function row(item) {
-      var meta = [item.sender, item.message, item.ts].filter(Boolean).join(" · ");
       var el = document.createElement("div");
       el.className = "row";
       var left = document.createElement("div");
@@ -91,7 +96,19 @@
       name.textContent = item.name;
       var m = document.createElement("div");
       m.className = "meta";
-      m.textContent = meta;
+      var meta = [item.sender, item.ts].filter(Boolean).join(" · ");
+      if (item.kind === "message") {
+        m.textContent = meta;
+        left.appendChild(name);
+        var body = document.createElement("div");
+        body.className = "msg";
+        body.textContent = item.message || "";
+        left.appendChild(body);
+        left.appendChild(m);
+        el.appendChild(left);
+        return el;
+      }
+      m.textContent = [item.sender, item.message, item.ts].filter(Boolean).join(" · ");
       left.appendChild(name);
       left.appendChild(m);
       var a = document.createElement("a");

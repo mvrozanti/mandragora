@@ -113,13 +113,13 @@
 <body>
   <form class="card" id="form">
     <h1>share</h1>
-    <p class="sub">send a file to marcelo · it lands in his inbox</p>
-    <label for="file">file</label>
-    <input type="file" id="file" name="file" required>
-    <label for="name">your name</label>
-    <input type="text" id="name" name="name" maxlength="120" autocomplete="name">
+    <p class="sub">send a message or a file to marcelo · it lands in his inbox</p>
     <label for="message">message</label>
     <textarea id="message" name="message" maxlength="4000"></textarea>
+    <label for="file">file (optional)</label>
+    <input type="file" id="file" name="file">
+    <label for="name">your name</label>
+    <input type="text" id="name" name="name" maxlength="120" autocomplete="name">
     <button type="submit" id="submit">send</button>
     <div class="status" id="status"></div>
     <div class="nav">
@@ -134,10 +134,23 @@
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       var data = new FormData(form);
+      var file = document.getElementById("file").files[0];
+      var msg = (document.getElementById("message").value || "").trim();
+      var endpoint;
+      if (file) {
+        endpoint = "/api/upload";
+      } else if (msg) {
+        endpoint = "/api/message";
+        data.delete("file");
+      } else {
+        status.textContent = "add a message or choose a file";
+        status.className = "status err";
+        return;
+      }
       submit.disabled = true;
       status.textContent = "sending…";
       status.className = "status";
-      fetch("/api/upload", { method: "POST", body: data })
+      fetch(endpoint, { method: "POST", body: data })
         .then(function (r) {
           return r.json().then(function (body) { return { ok: r.ok, body: body }; });
         })
