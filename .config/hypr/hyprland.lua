@@ -111,6 +111,14 @@ hl.config({
         on_focus_under_fullscreen = 0,
     },
 
+    -- At fractional scale (1.5), Xwayland renders at the logical 2560x1440 and
+    -- gets upscaled to 4K, blurring Steam and Proton games. Force native 1x so
+    -- they render crisp at 3840x2160 (UI is small — Steam's interface scale
+    -- compensates).
+    xwayland = {
+        force_zero_scaling = true,
+    },
+
     ecosystem = {
         no_update_news = true,
         no_donation_nag = true,
