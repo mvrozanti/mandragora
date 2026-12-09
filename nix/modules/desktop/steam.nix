@@ -20,7 +20,15 @@ in
     enable = true;
     remotePlay.openFirewall = true;
     extraCompatPackages = [ pkgs.proton-ge-bin ];
-    package = pkgs.steam.override { extraArgs = "-cef-disable-gpu"; };
+    # force_zero_scaling puts Xwayland at native 4K (scale 1), so the Steam
+    # client would render tiny; scale its own CEF UI back up to match the
+    # 1.5 desktop scale.
+    package = pkgs.steam.override {
+      extraArgs = "-cef-disable-gpu";
+      extraEnv = {
+        STEAM_FORCE_DESKTOPUI_SCALING = "1.5";
+      };
+    };
   };
 
   environment.systemPackages = [ gameWorkspace ];
