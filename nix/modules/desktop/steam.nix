@@ -24,7 +24,7 @@ in
     # client would render tiny; scale its own CEF UI back up to match the
     # 1.5 desktop scale.
     package = pkgs.steam.override {
-      extraArgs = "-cef-disable-gpu";
+      extraArgs = "-cef-disable-gpu -forcedesktopscaling 1.5";
       extraEnv = {
         STEAM_FORCE_DESKTOPUI_SCALING = "1.5";
       };
