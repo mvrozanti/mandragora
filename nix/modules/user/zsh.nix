@@ -146,4 +146,5 @@ in
   };
 
   home.file.".p10k.zsh".source = ../../../.config/zsh/p10k.zsh;
+  home.file.".pythonrc".source = ../../../.config/python/pythonrc.py;
 }
