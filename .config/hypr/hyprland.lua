@@ -414,7 +414,10 @@ rule("thunderbird-rule", { class = "thunderbird" }, { workspace = "12" })
 rule("geary-rule", { class = "Geary" }, { workspace = "12" })
 rule("postman-rule", { class = "Postman" }, { workspace = "13" })
 rule("bruno-rule", { class = "bruno" }, { workspace = "13" })
-rule("steam-rule", { class = "steam" }, { workspace = "15", center = true })
+rule("steam-rule", { class = "steam" }, { workspace = "15" })
+-- Steam's own HiDPI toast-position math is broken (toasts land mid-screen),
+-- so anchor the notification toasts to the bottom-right corner ourselves.
+rule("steam-toast-rule", { class = "steam", title = "^notificationtoasts_.*_desktop$" }, { float = true, move = "100%-w-16 100%-h-52" })
 rule("lutris-rule", { class = "^([Ll]utris|net\\.lutris\\.Lutris)$" }, { workspace = "16" })
 rule("vesktop-rule", { class = "vesktop" }, { workspace = "8" })
 rule("weather-menu-float", { title = "^(weather-menu)$" }, { float = true, pin = true, size = "36% 60%", move = "100%-w-12 100%-h-52" })
