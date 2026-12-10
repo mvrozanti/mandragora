@@ -264,6 +264,7 @@ in
     gnome-chess
     tradingview
     electrum
+    sparrow
     openrgb
     matugen
     qgnomeplatform
