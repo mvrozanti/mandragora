@@ -77,15 +77,6 @@ import ac.mvr.phone.state.fmtTime
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 
-private fun shortSink(name: String): String {
-    val tag = Regex("\\[(.*?)\\]").find(name)?.groupValues?.get(1)
-    val kind = when {
-        name.contains("HDMI") -> "hdmi"
-        else -> null
-    }
-    return listOfNotNull(kind, tag).joinToString(" · ").ifEmpty { name.take(24) }
-}
-
 @Composable
 fun VolumeBar(volume: VolumeState, enabled: Boolean, onDrag: (Int) -> Unit, onMute: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -101,10 +92,7 @@ fun VolumeBar(volume: VolumeState, enabled: Boolean, onDrag: (Int) -> Unit, onMu
             .padding(horizontal = 14.dp, vertical = 10.dp)
             .alpha(if (enabled) 1f else 0.45f),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Label("desktop volume")
-            Label(sink?.name?.let(::shortSink) ?: "")
-        }
+        Label("desktop volume")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             IconButton(onClick = onMute, enabled = enabled) {
                 Icon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, "mute", tint = scheme.onSurfaceVariant)
