@@ -27,7 +27,7 @@ local function exec(cmd)
 end
 
 hl.monitor({ output = "", mode = "highres", position = "auto", scale = 1 })
-hl.monitor({ output = "HDMI-A-2", mode = "3840x2160@120", position = "0x0", scale = 1.75 })
+hl.monitor({ output = "HDMI-A-2", mode = "3840x2160@120", position = "0x0", scale = 1.67 })
 -- nwg-displays writes its layout here
 load_optional(home .. "/.config/hypr/monitors.lua")
 
