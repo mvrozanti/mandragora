@@ -6,7 +6,7 @@ let
 in
 {
   mandragora.hub.services.plugin-slots = {
-    port = 6690;
+    port = 6700;
     userService = true;
     memoryMax = "2G";
     systemd = {
@@ -22,8 +22,8 @@ in
       ];
       environment = {
         PLUGIN_SLOTS_DIR = slotsDir;
-        PLUGIN_REGISTRY_PORT = "6690";
-        PLUGIN_BASE_PORT = "6691";
+        PLUGIN_REGISTRY_PORT = "6700";
+        PLUGIN_BASE_PORT = "6701";
         PLUGIN_SPACING = "10";
         PLUGIN_BIND = "0.0.0.0";
         PLUGIN_INBOX_URL = "http://127.0.0.1:6688/api/inbox";

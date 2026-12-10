@@ -27,6 +27,6 @@ class PluginClient(private val desktopIp: () -> String) {
         json.decodeFromString(Http.get("http://${desktopIp()}:$port/api/plugin/manifest"))
 
     companion object {
-        const val REGISTRY_PORT = 6690
+        const val REGISTRY_PORT = 6700
     }
 }

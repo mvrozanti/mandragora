@@ -15,8 +15,8 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SLOTS_DIR = os.getenv("PLUGIN_SLOTS_DIR", "/home/m/.local/state/plugin-slots")
-REGISTRY_PORT = int(os.getenv("PLUGIN_REGISTRY_PORT", "6690"))
-BASE_PORT = int(os.getenv("PLUGIN_BASE_PORT", "6691"))
+REGISTRY_PORT = int(os.getenv("PLUGIN_REGISTRY_PORT", "6700"))
+BASE_PORT = int(os.getenv("PLUGIN_BASE_PORT", "6701"))
 SPACING = int(os.getenv("PLUGIN_SPACING", "10"))
 BIND = os.getenv("PLUGIN_BIND", "0.0.0.0")
 
