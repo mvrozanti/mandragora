@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,6 +86,7 @@ fun PluginScreen(store: Store, onReady: () -> Unit, onCollapse: () -> Unit) {
     val manifests by store.plugin.manifests.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var failure by remember { mutableStateOf<String?>(null) }
+    var expanded by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     LaunchedEffect(Unit) {
         runCatching { store.plugin.refresh() }
@@ -98,23 +103,31 @@ fun PluginScreen(store: Store, onReady: () -> Unit, onCollapse: () -> Unit) {
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 12.dp)) {
                 for (entry in entries) {
                     val manifest = manifests[entry.name]
+                    val open = entry.name in expanded
                     item(key = "header:${entry.name}") {
-                        PluginHeader(manifest?.title ?: entry.name, manifest?.subtitle.orEmpty())
+                        PluginHeader(
+                            title = manifest?.title ?: entry.name,
+                            subtitle = manifest?.subtitle.orEmpty(),
+                            expanded = open,
+                            onClick = { expanded = if (open) expanded - entry.name else expanded + entry.name },
+                        )
                     }
-                    if (manifest?.chat != null) {
-                        item(key = "conversation:${entry.name}") {
-                            PluginRow("open the conversation", "a Claude Code session in this folder") {
-                                failure = null
-                                store.scope.launch {
-                                    runCatching { store.plugin.enter(entry.name) }
-                                        .onSuccess { opened -> if (opened) onReady() else failure = "this plugin has no conversation" }
-                                        .onFailure { failure = it.message ?: "the desktop did not answer" }
+                    if (open) {
+                        if (manifest?.chat != null) {
+                            item(key = "conversation:${entry.name}") {
+                                PluginRow("open the conversation", "a Claude Code session in this folder") {
+                                    failure = null
+                                    store.scope.launch {
+                                        runCatching { store.plugin.enter(entry.name) }
+                                            .onSuccess { opened -> if (opened) onReady() else failure = "this plugin has no conversation" }
+                                            .onFailure { failure = it.message ?: "the desktop did not answer" }
+                                    }
                                 }
                             }
                         }
-                    }
-                    items(manifest?.apps.orEmpty(), key = { "${entry.name}:${it.title}" }) { app ->
-                        PluginRow(app.title.ifBlank { "app" }, "open in the browser") { openApp(context, store, app) }
+                        items(manifest?.apps.orEmpty(), key = { "${entry.name}:${it.title}" }) { app ->
+                            PluginRow(app.title.ifBlank { "app" }, "open in the browser") { openApp(context, store, app) }
+                        }
                     }
                 }
                 failure?.let {
@@ -126,18 +139,34 @@ fun PluginScreen(store: Store, onReady: () -> Unit, onCollapse: () -> Unit) {
 }
 
 @Composable
-private fun PluginHeader(title: String, subtitle: String) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        if (subtitle.isNotBlank()) {
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.outline,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+private fun PluginHeader(title: String, subtitle: String, expanded: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.outline,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+        Icon(
+            Icons.Filled.ExpandMore,
+            contentDescription = if (expanded) "collapse" else "expand",
+            tint = scheme.outline,
+            modifier = Modifier.rotate(if (expanded) 180f else 0f),
+        )
     }
 }
 
