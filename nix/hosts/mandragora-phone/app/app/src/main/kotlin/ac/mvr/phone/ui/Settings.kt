@@ -8,26 +8,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalContext
 import ac.mvr.phone.inbox.InboxService
+import sh.calvin.reorderable.ReorderableColumn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import ac.mvr.phone.state.MirrorStatus
@@ -76,23 +77,37 @@ fun SettingsScreen(store: Store, onCollapse: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerLow).padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Label("home cards · in this order")
-                order.forEachIndexed { index, card ->
-                    val on = card !in disabled
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            CARD_NAMES[card] ?: card,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f),
-                            color = if (on) scheme.onSurface else scheme.outline,
-                        )
-                        IconButton(onClick = { store.prefs.setCardOrder(moved(order, index, -1)) }, enabled = index > 0, modifier = Modifier.size(40.dp)) {
-                            Icon(Icons.Filled.KeyboardArrowUp, "move $card up", tint = if (index > 0) scheme.onSurface else scheme.outlineVariant)
+                Label("home cards · hold a card to drag it")
+                ReorderableColumn(
+                    list = order,
+                    onSettle = { from, to -> store.prefs.setCardOrder(reordered(order, from, to)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) { _, card, isDragging ->
+                    key(card) {
+                        ReorderableItem {
+                            val on = card !in disabled
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    modifier = Modifier.weight(1f).longPressDraggableHandle(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Filled.DragHandle,
+                                        contentDescription = "drag $card",
+                                        tint = if (isDragging) scheme.primary else scheme.outline,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        CARD_NAMES[card] ?: card,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (on) scheme.onSurface else scheme.outline,
+                                    )
+                                }
+                                Switch(checked = on, onCheckedChange = { store.prefs.setCardDisabled(card, !it) })
+                            }
                         }
-                        IconButton(onClick = { store.prefs.setCardOrder(moved(order, index, 1)) }, enabled = index < order.lastIndex, modifier = Modifier.size(40.dp)) {
-                            Icon(Icons.Filled.KeyboardArrowDown, "move $card down", tint = if (index < order.lastIndex) scheme.onSurface else scheme.outlineVariant)
-                        }
-                        Switch(checked = on, onCheckedChange = { store.prefs.setCardDisabled(card, !it) })
                     }
                 }
                 Label("off hides the card; the update line always comes first")
@@ -237,11 +252,9 @@ private fun musicDetail(allowed: Boolean, status: MirrorStatus, left: String): S
     }
 }
 
-private fun moved(order: List<String>, index: Int, step: Int): List<String> {
-    val target = index + step
-    if (target !in order.indices) return order
+private fun reordered(order: List<String>, from: Int, to: Int): List<String> {
+    if (from == to || from !in order.indices || to !in order.indices) return order
     val next = order.toMutableList()
-    next[index] = order[target]
-    next[target] = order[index]
+    next.add(to, next.removeAt(from))
     return next
 }
