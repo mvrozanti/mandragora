@@ -1994,9 +1994,49 @@ def media_release(body: dict) -> dict:
     return {"released": released}
 
 
+def wayland_env() -> dict:
+    """The compositor's Wayland socket, resolved at call time.
+
+    The bridge starts under linger before Hyprland, so it never inherits
+    WAYLAND_DISPLAY, and the socket name is not fixed (a compositor restart,
+    e.g. after a monitor change, can change it). Hyprland exports the real
+    value into the user systemd manager on start, so that is the source of
+    truth — never a hard-coded socket name.
+    """
+    v = os.environ.get("WAYLAND_DISPLAY")
+    if v:
+        return {"WAYLAND_DISPLAY": v}
+    try:
+        out = subprocess.run(
+            [SYSTEMCTL, "--user", "show-environment"],
+            capture_output=True, text=True, timeout=3,
+        ).stdout
+        for line in out.splitlines():
+            if line.startswith("WAYLAND_DISPLAY="):
+                v = line.partition("=")[2]
+                if v:
+                    return {"WAYLAND_DISPLAY": v}
+    except (OSError, subprocess.SubprocessError):
+        pass
+    run_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    try:
+        names = set(os.listdir(run_dir))
+    except OSError:
+        names = set()
+    socks = sorted(p for p in names if re.fullmatch(r"wayland-\d+", p))
+    locked = [s for s in socks if f"{s}.lock" in names]
+    chosen = (locked or socks)[0] if (locked or socks) else None
+    if chosen:
+        return {"WAYLAND_DISPLAY": chosen}
+    return {}
+
+
 def clipboard_state() -> dict:
     try:
-        proc = subprocess.run([WL_PASTE, "--no-newline"], capture_output=True, text=True, timeout=5)
+        proc = subprocess.run(
+            [WL_PASTE, "--no-newline"], capture_output=True, text=True, timeout=5,
+            env={**os.environ, **wayland_env()},
+        )
     except (OSError, subprocess.SubprocessError) as err:
         raise OSError("clipboard unreadable") from err
     text = proc.stdout
@@ -2010,7 +2050,10 @@ def set_clipboard(body: dict) -> dict:
     if len(text.encode("utf-8", "replace")) > CLIP_MAX:
         raise ValueError("clipboard too large")
     try:
-        subprocess.run([WL_COPY], input=text.encode("utf-8", "replace"), timeout=5, check=True)
+        subprocess.run(
+            [WL_COPY], input=text.encode("utf-8", "replace"), timeout=5, check=True,
+            env={**os.environ, **wayland_env()},
+        )
     except (OSError, subprocess.SubprocessError) as err:
         raise OSError("clipboard unwritable") from err
     return {"ok": True}
