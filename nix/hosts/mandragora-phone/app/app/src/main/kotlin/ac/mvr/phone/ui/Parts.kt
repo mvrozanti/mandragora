@@ -92,7 +92,6 @@ fun VolumeBar(volume: VolumeState, enabled: Boolean, onDrag: (Int) -> Unit, onMu
             .padding(horizontal = 14.dp, vertical = 10.dp)
             .alpha(if (enabled) 1f else 0.45f),
     ) {
-        Label("desktop volume")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             IconButton(onClick = onMute, enabled = enabled) {
                 Icon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, "mute", tint = scheme.onSurfaceVariant)
