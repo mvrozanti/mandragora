@@ -5,6 +5,16 @@ let
   slotsDir = "/home/m/.local/state/plugin-slots";
 in
 {
+  # the registry (6700) is opened by the hub framework's per-service port rule,
+  # but the slot ports are assigned at runtime (6701 + 10*i, plus each slot's
+  # web-app proxies right after), so open the whole block on tailscale0.
+  networking.firewall.interfaces.tailscale0.allowedTCPPortRanges = [
+    {
+      from = 6700;
+      to = 6799;
+    }
+  ];
+
   mandragora.hub.services.plugin-slots = {
     port = 6700;
     userService = true;
