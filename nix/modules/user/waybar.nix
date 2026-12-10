@@ -101,7 +101,6 @@ in
           drawer = drawer 7;
           modules = [
             "custom/monitor"
-            "custom/monitor-sleep"
             "custom/security"
             "custom/mail"
             "custom/rss"
@@ -209,6 +208,8 @@ in
           format = "";
           tooltip-format = "Brightness: {}";
           on-click = "~/.config/waybar/scripts/brightness.sh toggle";
+          on-click-right = "shell-popup monitor-sleep -- monitor-sleep pick";
+          on-click-middle = "monitor-sleep now";
           on-scroll-up = "~/.config/waybar/scripts/brightness.sh increase";
           on-scroll-down = "~/.config/waybar/scripts/brightness.sh decrease";
         };
@@ -406,17 +407,6 @@ in
           on-click = "app-scope -- nwg-displays";
           on-click-right = "monitor-menu toggle";
           on-click-middle = "shell-popup monitor -- monitor-menu pick";
-        };
-
-        "custom/monitor-sleep" = {
-          exec = "monitor-sleep waybar";
-          return-type = "json";
-          interval = 30;
-          format = "{}";
-          tooltip = true;
-          on-click = "shell-popup monitor-sleep -- monitor-sleep pick";
-          on-click-right = "monitor-sleep cancel";
-          on-click-middle = "monitor-sleep now";
         };
 
         "custom/security" = {
