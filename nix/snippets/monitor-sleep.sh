@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Monitor sleep timer: arm a delayed dpms-off and report state to waybar/AGS.
+# Firing is a persistent systemd timer (monitor-sleep-check) that polls the
+# target file — a transient systemd-run unit would be dropped by every
+# nixos-rebuild switch, silently losing an armed timer.
 set -euo pipefail
 
-UNIT="monitor-sleep"
 OFF_ICON="󰍹"
 SLEEP_ICON="󰒳"
 STATE="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/monitor-sleep.target"
@@ -32,9 +34,6 @@ off() {
 
 arm() {
   local m=$1
-  systemctl --user stop "${UNIT}.timer" "${UNIT}.service" 2>/dev/null || true
-  systemd-run --user --on-active="${m}min" --unit="${UNIT}" --collect -- \
-    hyprctl dispatch 'hl.dsp.dpms({ action = "off" })'
   local now target
   now="$(date +%s)"
   target=$(( now + m * 60 ))
@@ -44,10 +43,24 @@ arm() {
 }
 
 cancel() {
-  systemctl --user stop "${UNIT}.timer" "${UNIT}.service" 2>/dev/null || true
   rm -f "$STATE"
   notify-send -a "monitor-sleep" -i "video-display" "Monitor sleep" \
     "Timer cancelled" 2>/dev/null || true
+}
+
+# Run by monitor-sleep-check.timer every few seconds; fires the off once the
+# target epoch has passed. The state file is only cleared after a successful
+# off, so a transient hyprctl failure is retried on the next tick.
+check() {
+  [[ -f "$STATE" ]] || return 0
+  local target now
+  target="$(cat "$STATE" 2>/dev/null || true)"
+  [[ "$target" =~ ^[0-9]+$ ]] || return 0
+  now="$(date +%s)"
+  if (( now >= target )); then
+    off
+    rm -f "$STATE"
+  fi
 }
 
 waybar() {
@@ -88,6 +101,7 @@ case "${1:-}" in
   arm)    arm "${2:?minutes}" ;;
   now)    off ;;
   cancel) cancel ;;
+  check)  check ;;
   pick)   pick ;;
-  *)      echo "usage: monitor-sleep {waybar|status|arm <m>|now|cancel|pick}" >&2; exit 2 ;;
+  *)      echo "usage: monitor-sleep {waybar|status|arm <m>|now|cancel|check|pick}" >&2; exit 2 ;;
 esac
