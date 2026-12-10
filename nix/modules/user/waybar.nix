@@ -12,7 +12,10 @@ let
   };
 in
 {
-  imports = [ ./gpu-menu.nix ];
+  imports = [
+    ./gpu-menu.nix
+    ./monitor-sleep.nix
+  ];
 
   systemd.user.services.waybar = {
     Unit.StartLimitIntervalSec = "0";
@@ -98,6 +101,7 @@ in
           drawer = drawer 7;
           modules = [
             "custom/monitor"
+            "custom/monitor-sleep"
             "custom/security"
             "custom/mail"
             "custom/rss"
@@ -402,6 +406,17 @@ in
           on-click = "app-scope -- nwg-displays";
           on-click-right = "monitor-menu toggle";
           on-click-middle = "shell-popup monitor -- monitor-menu pick";
+        };
+
+        "custom/monitor-sleep" = {
+          exec = "monitor-sleep waybar";
+          return-type = "json";
+          interval = 30;
+          format = "{}";
+          tooltip = true;
+          on-click = "shell-popup monitor-sleep -- monitor-sleep pick";
+          on-click-right = "monitor-sleep cancel";
+          on-click-middle = "monitor-sleep now";
         };
 
         "custom/security" = {

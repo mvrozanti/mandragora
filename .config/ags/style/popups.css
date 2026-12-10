@@ -87,6 +87,24 @@
   color: @on_error;
 }
 
+.power-tile.primary {
+  background: @primary_container;
+}
+
+.power-tile.primary .tile-icon,
+.power-tile.primary .tile-label {
+  color: @on_primary_container;
+}
+
+.power-tile.primary:hover {
+  background: @primary;
+}
+
+.power-tile.primary:hover .tile-icon,
+.power-tile.primary:hover .tile-label {
+  color: @on_primary;
+}
+
 .fix-all {
   margin: 2px 0 10px;
 }

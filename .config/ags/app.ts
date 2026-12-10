@@ -12,6 +12,7 @@ import CapturePopup from "./popup/Capture"
 import ClipboardPopup from "./popup/Clipboard"
 import GpuPopup from "./popup/Gpu"
 import MonitorPopup from "./popup/Monitor"
+import MonitorSleepPopup from "./popup/MonitorSleep"
 import NotificationsPopup from "./popup/Notifications"
 import NetworkPopup from "./popup/Network"
 import PowerPopup from "./popup/Power"
@@ -27,6 +28,7 @@ const popups = [
   DevicesPopup,
   MoneyPopup,
   MonitorPopup,
+  MonitorSleepPopup,
   SecurityPopup,
   RssPopup,
   ClipboardPopup,
