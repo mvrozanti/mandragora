@@ -109,6 +109,8 @@ hl.config({
         animate_mouse_windowdragging = true,
         focus_on_activate = false,
         on_focus_under_fullscreen = 0,
+        mouse_move_enables_dpms = true,
+        key_press_enables_dpms = true,
     },
 
     -- At fractional scale (1.5), Xwayland renders at the logical 2560x1440 and
