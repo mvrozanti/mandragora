@@ -1,25 +1,35 @@
 package ac.mvr.phone.state
 
 import ac.mvr.phone.net.PluginClient
+import ac.mvr.phone.net.PluginEntry
 import ac.mvr.phone.net.PluginManifest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 class PluginStore(private val store: Store) {
-    private val client = PluginClient { store.desktopUrl({ it.plugin }, 6691) }
+    private val client = PluginClient { store.desktopIp }
 
-    private val manifestFlow = MutableStateFlow<PluginManifest?>(null)
-    val manifest: StateFlow<PluginManifest?> = manifestFlow
+    private val entriesFlow = MutableStateFlow<List<PluginEntry>>(emptyList())
+    val entries: StateFlow<List<PluginEntry>> = entriesFlow
 
-    suspend fun refresh() = loadManifest()
+    private val manifestsFlow = MutableStateFlow<Map<String, PluginManifest>>(emptyMap())
+    val manifests: StateFlow<Map<String, PluginManifest>> = manifestsFlow
 
-    suspend fun loadManifest(): PluginManifest = readable { client.manifest() }.also {
-        manifestFlow.value = it
-        store.prefs.pluginFolder = it.chat?.directory
+    suspend fun refresh() {
+        val entries = readable { client.registry() }
+        entriesFlow.value = entries
+        val manifests = mutableMapOf<String, PluginManifest>()
+        for (entry in entries) {
+            runCatching { readable { client.manifest(entry.port) } }.getOrNull()?.let { manifests[entry.name] = it }
+        }
+        manifestsFlow.value = manifests
     }
 
-    suspend fun enter(): Boolean {
-        val chat = loadManifest().chat ?: return false
+    suspend fun enter(name: String): Boolean {
+        val entry = entriesFlow.value.find { it.name == name }
+        val chat = entry?.let { manifestsFlow.value[it.name]?.chat }
+        if (chat == null) return false
+        store.prefs.pluginFolder = chat.directory
         store.code.openIn(chat.backend, chat.directory)
         return true
     }
