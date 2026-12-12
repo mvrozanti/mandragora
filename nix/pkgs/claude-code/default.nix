@@ -12,15 +12,15 @@ let
   archMap = {
     "x86_64-linux" = {
       npmArch = "linux-x64";
-      hash = "sha256-aK9i287S1IoaAyHgcFnBRzZfNw6eggBtPidbvqvQJ44=";
+      hash = "sha256-P6OZxb9uEMtbNFtnzHDqdM1cA4lQNohWBB1Ir5OU6KQ=";
     };
     "aarch64-linux" = {
       npmArch = "linux-arm64";
-      hash = "sha256-EWwvBQg+WUzjrkqsqHiiAJPn2nWkjHq78/O2vv5yB18=";
+      hash = "sha256-2G/N84rRbdXKdUIWL5lRNu1v83IehS2xfwYdTJIbVI0=";
     };
     "aarch64-darwin" = {
       npmArch = "darwin-arm64";
-      hash = "sha256-p7tVTszkuQSsfp2lGNNE3jTmLXgQo4oMxdwWZFRuYTw=";
+      hash = "sha256-drMNr8iXBM9QnTs2k8k8GGj6Z8oHBi++p8+sc6cpI6s=";
     };
   };
   inherit (stdenv.hostPlatform) isLinux;
@@ -30,7 +30,7 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "claude-code";
-  version = "2.1.341";
+  version = "2.1.346";
 
   src = fetchzip {
     url = "https://registry.npmjs.org/@anthropic-ai/claude-code-${arch.npmArch}/-/claude-code-${arch.npmArch}-${finalAttrs.version}.tgz";
