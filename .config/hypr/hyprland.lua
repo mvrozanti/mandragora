@@ -113,6 +113,13 @@ hl.config({
         key_press_enables_dpms = true,
     },
 
+    -- Auto-HDR on fullscreen makes the NVIDIA 620 driver re-send the HDMI
+    -- infoframe (hdr=1 colorspace=1), which blanks the monitor and drops the
+    -- HDMI audio stream every time a fullscreen surface (mpv, games) appears.
+    render = {
+        cm_auto_hdr = 0,
+    },
+
     -- At fractional scale (1.5), Xwayland renders at the logical 2560x1440 and
     -- gets upscaled to 4K, blurring Steam and Proton games. Force native 1x so
     -- they render crisp at 3840x2160 (UI is small — Steam's interface scale
