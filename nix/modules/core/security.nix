@@ -108,7 +108,7 @@
   security.apparmor.enable = true;
 
   boot.kernel.sysctl = {
-    "vm.swappiness" = 180;
+    "vm.swappiness" = 0;
     "vm.vfs_cache_pressure" = 100;
     "vm.watermark_scale_factor" = 125;
     "kernel.dmesg_restrict" = 1;
