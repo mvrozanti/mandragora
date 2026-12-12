@@ -101,7 +101,7 @@ in
         ExecStart = "${pkgs.python3}/bin/python3 ${src}";
         Restart = "on-failure";
         RestartSec = "5s";
-        MemoryMax = "128M";
+        MemoryMax = "512M";
         CPUWeight = 1000;
         IOWeight = 1000;
       };

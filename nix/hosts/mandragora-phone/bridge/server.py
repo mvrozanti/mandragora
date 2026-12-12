@@ -1305,7 +1305,7 @@ def pid_unit(pid: int) -> str:
     return units[-1] if units else ""
 
 
-def nvidia_state() -> tuple[dict | None, list[dict]]:
+def _nvidia_state_raw() -> tuple[dict | None, list[dict]]:
     try:
         done = subprocess.run([NVIDIA_SMI, "-q", "-x"], capture_output=True, text=True, timeout=8)
         root = ET.fromstring(done.stdout)
@@ -1338,6 +1338,26 @@ def nvidia_state() -> tuple[dict | None, list[dict]]:
         if "C" in (proc.findtext("type") or ""):
             row["kind"] = "compute"
     return info, sorted(merged.values(), key=lambda row: row["mem"], reverse=True)
+
+
+_nvidia_lock = threading.Lock()
+_nvidia_cache: dict = {"value": (None, [])}
+
+
+def nvidia_state() -> tuple[dict | None, list[dict]]:
+    # Single-flight: a wedged GPU leaves nvidia-smi blocked in uninterruptible
+    # sleep forever, and subprocess.run's timeout can't reap it. Without this,
+    # every /api/gpu poll spawns another stuck nvidia-smi and the pile-up
+    # deadlocks the driver lock (2026-12-12 hard-reset incident). Serve the
+    # last good result instead of stacking a second probe.
+    if not _nvidia_lock.acquire(blocking=False):
+        return _nvidia_cache["value"]
+    try:
+        value = _nvidia_state_raw()
+        _nvidia_cache["value"] = value
+        return value
+    finally:
+        _nvidia_lock.release()
 
 
 def lock_party(raw) -> dict | None:
