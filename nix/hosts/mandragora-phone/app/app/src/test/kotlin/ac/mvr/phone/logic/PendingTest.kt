@@ -75,4 +75,25 @@ class PendingTest {
     fun squeezingFoldsEveryRunOfSpace() {
         assertEquals("a b c", squeezed("  a \n b\t\tc "))
     }
+
+    @Test
+    fun everyStateOfASentMessageCanBeCopied() {
+        Said.entries.forEach { said -> assertEquals("copy", heldActions(said, resendable = false).first()) }
+    }
+
+    @Test
+    fun aMessageStillOnItsWayOffersOnlyACopy() {
+        assertEquals(listOf("copy"), heldActions(Said.SENT, resendable = true))
+    }
+
+    @Test
+    fun aQueuedMessageCanBeTakenBackToEdit() {
+        assertEquals(listOf("copy", "edit"), heldActions(Said.QUEUED, resendable = true))
+    }
+
+    @Test
+    fun aTakenMessageOffersResendOnlyWhenItStopped() {
+        assertEquals(listOf("copy", "edit"), heldActions(Said.TAKEN, resendable = false))
+        assertEquals(listOf("copy", "edit", "resend"), heldActions(Said.TAKEN, resendable = true))
+    }
 }

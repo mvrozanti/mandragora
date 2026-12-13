@@ -28,3 +28,13 @@ fun <S> mergedStatus(polled: Map<String, S>, current: Map<String, S>, told: Map<
 
 fun withRestored(draft: String, restored: String): String =
     listOf(restored.trim(), draft.trim()).filter { it.isNotEmpty() }.joinToString("\n\n")
+
+// Where a message the operator wrote stands: taken into the transcript, sent
+// and not yet seen there, or queued behind a busy turn.
+enum class Said { TAKEN, SENT, QUEUED }
+
+fun heldActions(said: Said, resendable: Boolean): List<String> = buildList {
+    add("copy")
+    if (said != Said.SENT) add("edit")
+    if (said == Said.TAKEN && resendable) add("resend")
+}

@@ -11,6 +11,8 @@ import ac.mvr.phone.logic.Stops
 import ac.mvr.phone.logic.active
 import ac.mvr.phone.logic.inBackground
 import ac.mvr.phone.logic.said
+import ac.mvr.phone.logic.Said
+import ac.mvr.phone.logic.heldActions
 import ac.mvr.phone.logic.slashMatches
 import ac.mvr.phone.logic.slashPicked
 import ac.mvr.phone.logic.slashQuery
@@ -116,6 +118,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -863,14 +866,25 @@ private fun UserEntry(entry: CodeEntry, stops: Stops, onEdit: (String, String) -
     val text = said(entry)
     if (text.isBlank()) return
     val chip = stops.chips[entry.info.id]
-    val actions = buildList<Pair<String, () -> Unit>> {
-        add("copy" to { clipboard.setText(AnnotatedString(CodeStore.split(text).first.ifEmpty { text })) })
-        add("edit" to { onEdit(entry.info.id, text) })
-        if (stops.resend.containsKey(entry.info.id)) add("resend" to { onResend(text) })
-    }
+    val resend = { onResend(text) }.takeIf { stops.resend.containsKey(entry.info.id) }
+    val actions = saidActions(Said.TAKEN, text, clipboard, onEdit = { onEdit(entry.info.id, text) }, onResend = resend)
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         UserBubble(text, faded = false, actions = actions)
         if (chip != null) StoppedLine(chip, onResend)
+    }
+}
+
+private fun saidActions(
+    said: Said,
+    text: String,
+    clipboard: ClipboardManager,
+    onEdit: () -> Unit,
+    onResend: (() -> Unit)? = null,
+): List<Pair<String, () -> Unit>> = heldActions(said, resendable = onResend != null).map { label ->
+    label to when (label) {
+        "copy" -> { { clipboard.setText(AnnotatedString(CodeStore.split(text).first.ifEmpty { text })) } }
+        "edit" -> onEdit
+        else -> onResend ?: {}
     }
 }
 
@@ -881,8 +895,11 @@ private fun TurnError(error: MessageError, chip: String?, onResend: (String) -> 
         return
     }
     val scheme = MaterialTheme.colorScheme
+    val clipboard = LocalClipboardManager.current
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label(error.text, modifier = Modifier.weight(1f, fill = false), color = scheme.error)
+        Box(modifier = Modifier.weight(1f, fill = false)) {
+            Held(listOf("copy" to { clipboard.setText(AnnotatedString(error.text)) })) { Label(error.text, color = scheme.error) }
+        }
         if (onRetry != null) Chip("retry", scheme.surfaceContainerHigh, scheme.onSurface) { onRetry() }
     }
 }
@@ -901,7 +918,7 @@ private fun EditingLine(onCancel: () -> Unit) {
 }
 
 @Composable
-private fun Held(actions: List<Pair<String, () -> Unit>>, content: @Composable () -> Unit) {
+private fun Held(actions: List<Pair<String, () -> Unit>>, onTap: (() -> Unit)? = null, content: @Composable () -> Unit) {
     var at by remember { mutableStateOf<Offset?>(null) }
     var height by remember { mutableIntStateOf(0) }
     val haptic = LocalHapticFeedback.current
@@ -910,10 +927,13 @@ private fun Held(actions: List<Pair<String, () -> Unit>>, content: @Composable (
         modifier = Modifier
             .onSizeChanged { height = it.height }
             .pointerInput(Unit) {
-                detectTapGestures(onLongPress = { point ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    at = point
-                })
+                detectTapGestures(
+                    onTap = onTap?.let { tap -> { _: Offset -> tap() } },
+                    onLongPress = { point ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        at = point
+                    },
+                )
             },
     ) {
         content()
@@ -1088,8 +1108,9 @@ private fun PendingBubble(text: String, queued: Boolean, onUnqueue: () -> Unit) 
         return
     }
     val scheme = MaterialTheme.colorScheme
+    val clipboard = LocalClipboardManager.current
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        UserBubble(text, faded = true)
+        UserBubble(text, faded = true, actions = saidActions(Said.SENT, text, clipboard, onEdit = {}))
         Label("sent · waiting for the session", color = scheme.tertiary)
     }
 }
@@ -1099,20 +1120,23 @@ private fun QueuedLine(text: String, onUnqueue: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val (words, attached) = CodeStore.split(text)
     val gist = words.ifBlank { attached.joinToString(", ") { it.name } }.replace(Regex("\\s+"), " ").trim()
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onUnqueue).padding(start = 40.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Label("queued", color = scheme.tertiary)
-        Text(
-            gist,
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
+    val clipboard = LocalClipboardManager.current
+    Held(saidActions(Said.QUEUED, text, clipboard, onEdit = onUnqueue), onTap = onUnqueue) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Label("queued", color = scheme.tertiary)
+            Text(
+                gist,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
     }
 }
 
