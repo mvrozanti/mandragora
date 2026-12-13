@@ -5,9 +5,9 @@ import android.media.MediaRecorder
 import android.os.Build
 import java.io.File
 
-class Voice(private val context: Context) {
+class Voice(private val context: Context, private val name: String = "voice.m4a") {
     private var recorder: MediaRecorder? = null
-    private val file: File get() = File(context.cacheDir, "voice.m4a")
+    private val file: File get() = File(context.cacheDir, name)
 
     val recording: Boolean get() = recorder != null
 
@@ -28,6 +28,9 @@ class Voice(private val context: Context) {
             made.start()
         }.onFailure { release() }.isSuccess
     }
+
+    // The loudest sample since the last call, 0 to 32767; 0 when not recording.
+    fun level(): Int = runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0)
 
     fun finish(): File? {
         val stopped = runCatching { recorder?.stop() }.isSuccess

@@ -28,6 +28,7 @@ import ac.mvr.phone.logic.mergedStatus
 import ac.mvr.phone.logic.privateFolder
 import ac.mvr.phone.logic.squeezed
 import ac.mvr.phone.logic.stillPending
+import ac.mvr.phone.logic.voiceLine
 import ac.mvr.phone.logic.withBackground
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
@@ -247,7 +248,7 @@ class CodeStore(private val store: Store) {
                     else -> null
                 }
             }
-            val words = lines.filterNot { it.startsWith(PICTURE_LINE) || it.startsWith(FILE_LINE) }.joinToString("\n").trim()
+            val words = lines.filterNot { it.startsWith(PICTURE_LINE) || it.startsWith(FILE_LINE) || voiceLine(it) }.joinToString("\n").trim()
             return (if (attached.isNotEmpty() && (words == PICTURE_ONLY || words == FILE_ONLY)) "" else words) to attached
         }
     }
@@ -722,6 +723,16 @@ class CodeStore(private val store: Store) {
     }
 
     fun resend(body: String) = run { post(body) }
+
+    // A sentence from voice mode: sent like a typed message, but past the
+    // composer, so whatever is half-typed in the box stays there.
+    suspend fun talk(body: String) {
+        try {
+            post(body)
+        } catch (err: IOException) {
+            throw humanize(err)
+        }
+    }
 
     fun retry(messageId: String, body: String) = run { rewound(messageId, body) }
 

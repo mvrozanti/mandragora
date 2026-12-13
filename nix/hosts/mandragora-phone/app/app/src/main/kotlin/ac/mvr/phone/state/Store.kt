@@ -125,6 +125,7 @@ class Store(private val app: Application) {
     val clipboard = ClipboardStore(this)
     val find = FindStore(this)
     val code = CodeStore(this)
+    val talk = TalkStore(this)
     val photos = PhoneMediaStore(app, PhoneMediaApi { "http://$desktopIp:${port({ it.bridge }, BuildConfig.BRIDGE_PORT)}" })
     val music = MusicMirrorStore(app, bridge) { photos.refreshAllowed() }
     val inbox = InboxStore(this)

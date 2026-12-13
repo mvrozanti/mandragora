@@ -125,6 +125,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.DpOffset
 import ac.mvr.phone.state.CodeModel
 import ac.mvr.phone.state.Store
+import ac.mvr.phone.state.TalkPhase
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -633,6 +637,8 @@ private fun SessionHeader(
     onRename: (String) -> Unit,
     onPick: () -> Unit,
     onModel: () -> Unit,
+    talking: Boolean,
+    onTalk: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     var editing by remember(current?.id) { mutableStateOf(false) }
@@ -659,7 +665,23 @@ private fun SessionHeader(
                 Text(chip, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) { Reachability(reachable) }
+        Box(modifier = Modifier.size(width = 20.dp, height = 48.dp), contentAlignment = Alignment.Center) { Reachability(reachable) }
+        IconButton(onClick = onTalk, enabled = talking || reachable) {
+            Box(
+                modifier = Modifier.size(38.dp).clip(CircleShape).background(if (talking) scheme.primaryContainer else Color.Transparent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.GraphicEq,
+                    if (talking) "end voice mode" else "voice mode",
+                    tint = when {
+                        talking -> scheme.onPrimaryContainer
+                        reachable -> scheme.onSurface
+                        else -> scheme.outline
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -1233,6 +1255,56 @@ private fun Composer(
     }
 }
 
+private fun talkStatus(phase: TalkPhase): String = when (phase) {
+    TalkPhase.LISTENING -> "listening · a pause sends it"
+    TalkPhase.ASKING -> "answer out loud"
+    TalkPhase.HEARING -> "transcribing…"
+    TalkPhase.WORKING -> "claude is working…"
+    TalkPhase.SPEAKING -> "speaking"
+}
+
+@Composable
+private fun TalkMark(phase: TalkPhase, level: Float) {
+    val scheme = MaterialTheme.colorScheme
+    val grown by animateFloatAsState(level, label = "level")
+    Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+        when (phase) {
+            TalkPhase.LISTENING, TalkPhase.ASKING -> Box(modifier = Modifier.size(8.dp + 14.dp * grown).clip(CircleShape).background(scheme.primary))
+            TalkPhase.HEARING, TalkPhase.WORKING -> CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+            TalkPhase.SPEAKING -> Icon(Icons.Filled.GraphicEq, null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun TalkPanel(phase: TalkPhase, level: Float, heard: String, onEnd: () -> Unit, onAct: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(scheme.surfaceContainerHigh)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RoundButton(Icons.Filled.Close, "end voice mode", scheme.onSurface, onClick = onEnd)
+        Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TalkMark(phase, level)
+                Text(talkStatus(phase), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (heard.isNotBlank()) Text(heard, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        when (phase) {
+            TalkPhase.LISTENING, TalkPhase.ASKING -> RoundButton(Icons.Filled.Check, "send what was said", scheme.primary, onClick = onAct)
+            TalkPhase.SPEAKING -> RoundButton(Icons.Filled.Mic, "interrupt and talk", scheme.primary, onClick = onAct)
+            TalkPhase.WORKING -> RoundButton(Icons.Filled.Stop, "stop", scheme.error, onClick = onAct)
+            TalkPhase.HEARING -> Box(modifier = Modifier.padding(vertical = 6.dp).size(44.dp))
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SessionSheet(
@@ -1308,6 +1380,25 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     var tuning by remember { mutableStateOf(false) }
     var dirPicking by remember { mutableStateOf(false) }
     var hearing by remember { mutableStateOf(false) }
+    val talk = store.talk
+    val talking by talk.phase.collectAsStateWithLifecycle()
+    val talkLevel by talk.ear.level.collectAsStateWithLifecycle()
+    val talkHeard by talk.ear.heard.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val view = LocalView.current
+    DisposableEffect(Unit) { onDispose { talk.end() } }
+    DisposableEffect(talking != null) {
+        view.keepScreenOn = talking != null
+        onDispose { view.keepScreenOn = false }
+    }
+    val askTalkMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) talk.start() }
+    val onTalk = {
+        when {
+            talking != null -> talk.end()
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> talk.start()
+            else -> askTalkMic.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
     val settings by code.settings.collectAsStateWithLifecycle()
     val providers by code.providers.collectAsStateWithLifecycle()
     val directory = current?.directory ?: newIn
@@ -1350,6 +1441,12 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     }
     val anchor = replyPin(screens.size + questions.size + asks.size, pendingHere.map { "s" + it.id to it.queued }, busy, entries, shown)
     val anchorNow by rememberUpdatedState(anchor)
+    LaunchedEffect(talking == TalkPhase.WORKING) {
+        if (talking == TalkPhase.WORKING) {
+            follow = true
+            pin = true
+        }
+    }
     LaunchedEffect(transcript, current?.id) {
         transcript.interactionSource.interactions.collectLatest { interaction ->
             when (interaction) {
@@ -1381,6 +1478,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
         SessionHeader(
             current, chipText(model, settings, tunable), model?.maker(), reachable, onCollapse,
             onRename = { code.rename(it) }, onPick = { picking = true }, onModel = { tuning = true },
+            talking = talking != null, onTalk = onTalk,
         )
         Banner(reachable)
         LazyColumn(
@@ -1439,7 +1537,9 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
             code.draft.value = text
         }
         if (rewindAt != null) EditingLine { code.cancelEdit() }
-        Composer(
+        val phase = talking
+        if (phase != null) TalkPanel(phase, talkLevel, talkHeard, onEnd = { talk.end() }, onAct = { talk.act() })
+        else Composer(
             field, focus, busy, reachable, attachments, uploading,
             onChange = { field = it; code.draft.value = it.text },
             onSend = { follow = true; pin = !busy; code.send(field.text) },
