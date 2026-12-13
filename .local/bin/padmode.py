@@ -53,13 +53,20 @@ BUTTONS = {
 }
 TOUCHPAD_BUTTONS = {e.BTN_LEFT: "right_click"}
 HAT = {
-    (e.ABS_HAT0X, -1): e.KEY_LEFT,
-    (e.ABS_HAT0X, 1): e.KEY_RIGHT,
-    (e.ABS_HAT0Y, -1): e.KEY_UP,
-    (e.ABS_HAT0Y, 1): e.KEY_DOWN,
+    (e.ABS_HAT0X, -1): (e.KEY_LEFT,),
+    (e.ABS_HAT0X, 1): (e.KEY_RIGHT,),
+    (e.ABS_HAT0Y, -1): (e.KEY_UP,),
+    (e.ABS_HAT0Y, 1): (e.KEY_DOWN,),
+}
+# In Firefox, d-pad left/right change tab. With the on-screen keyboard up they
+# stay arrows, so the caret still moves in a search box.
+FIREFOX_HAT = {
+    (e.ABS_HAT0X, -1): (e.KEY_LEFTCTRL, e.KEY_PAGEUP),
+    (e.ABS_HAT0X, 1): (e.KEY_LEFTCTRL, e.KEY_PAGEDOWN),
 }
 KEYS = [
     e.KEY_ESC, e.KEY_ENTER, e.KEY_F, e.KEY_LEFTALT, e.KEY_LEFTMETA,
+    e.KEY_LEFTCTRL, e.KEY_PAGEUP, e.KEY_PAGEDOWN,
     e.KEY_LEFT, e.KEY_RIGHT, e.KEY_UP, e.KEY_DOWN,
 ]
 TRIGGERS = {e.ABS_Z, e.ABS_RZ, e.ABS_GAS, e.ABS_BRAKE}
@@ -162,6 +169,7 @@ class Pad:
         self.tri_due = None
         self.repeat = None
         self.hat = {e.ABS_HAT0X: 0, e.ABS_HAT0Y: 0}
+        self.hat_keys = {}
         self.held = set()
         self.frac = [0.0, 0.0, 0.0, 0.0]
         self.wheel = [0, 0]
@@ -361,6 +369,7 @@ class Pad:
         for kind, code in list(self.held):
             (self.key if kind == "k" else self.button)(code, 0)
         self.down = {}
+        self.hat_keys = {}
         self.repeat = None
         self.tri_due = None
 
@@ -475,11 +484,21 @@ class Pad:
                 self.axes[ev.code] = ev.value
 
     def hat_move(self, code, value):
-        old = self.hat[code]
-        if old and (code, old) in HAT:
-            self.key(HAT[(code, old)], 0)
-        if value and (code, value) in HAT:
-            self.key(HAT[(code, value)], 1)
+        for k in reversed(self.hat_keys.pop(code, ())):
+            self.key(k, 0)
+        keys = HAT.get((code, value))
+        if not keys:
+            return
+        if (code, value) in FIREFOX_HAT and self.in_firefox():
+            keys = FIREFOX_HAT[(code, value)]
+        for k in keys:
+            self.key(k, 1)
+        self.hat_keys[code] = keys
+
+    def in_firefox(self):
+        if self.switcher is not None or self.osk_shown:
+            return False
+        return (hypr_json("activewindow") or {}).get("class") == "firefox"
 
     def hold_target(self, name):
         if name == "click":

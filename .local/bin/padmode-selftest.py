@@ -32,7 +32,7 @@ SHIMS = {
     "hyprctl": """#!/bin/sh
 echo "hyprctl $*" >> "$SHIM_LOG"
 case "$1" in
-  activewindow) echo '{"address":"0xccc","class":"kitty"}' ;;
+  activewindow) echo '{"address":"0xccc","class":"'"$(cat "$SHIM_DIR/active" 2>/dev/null || echo kitty)"'"}' ;;
   clients)
     game=''
     [ -e "$SHIM_DIR/game" ] && game='{"address":"0xbbb","class":"steam_app_1","title":"Game","focusHistoryID":0,"mapped":true},'
@@ -242,6 +242,22 @@ def main():
         time.sleep(0.1)
         axis(pad, e.ABS_HAT0X, 0)
         check("d-pad right is the right arrow", keys(drain(out_kbd, 0.2)) == [(e.KEY_RIGHT, 1), (e.KEY_RIGHT, 0)])
+        with open(os.path.join(shim, "active"), "w") as f:
+            f.write("firefox")
+        axis(pad, e.ABS_HAT0X, 1)
+        time.sleep(0.1)
+        axis(pad, e.ABS_HAT0X, 0)
+        got = keys(drain(out_kbd, 0.3))
+        check("in Firefox, d-pad right is the next tab", got == [(e.KEY_LEFTCTRL, 1), (e.KEY_PAGEDOWN, 1), (e.KEY_PAGEDOWN, 0), (e.KEY_LEFTCTRL, 0)], str(got))
+        axis(pad, e.ABS_HAT0X, -1)
+        time.sleep(0.1)
+        axis(pad, e.ABS_HAT0X, 0)
+        got = keys(drain(out_kbd, 0.3))
+        check("in Firefox, d-pad left is the previous tab", got == [(e.KEY_LEFTCTRL, 1), (e.KEY_PAGEUP, 1), (e.KEY_PAGEUP, 0), (e.KEY_LEFTCTRL, 0)], str(got))
+        axis(pad, e.ABS_HAT0Y, 1)
+        time.sleep(0.1)
+        axis(pad, e.ABS_HAT0Y, 0)
+        check("in Firefox, d-pad down is still the down arrow", keys(drain(out_kbd, 0.3)) == [(e.KEY_DOWN, 1), (e.KEY_DOWN, 0)])
         press(pad, e.BTN_TL2)
         got = keys(drain(out_kbd, 0.2))
         check("L2 is browser back", got == [(e.KEY_LEFTALT, 1), (e.KEY_LEFT, 1), (e.KEY_LEFT, 0), (e.KEY_LEFTALT, 0)], str(got))
@@ -256,6 +272,16 @@ def main():
         press(pad, e.BTN_THUMBL)
         time.sleep(0.3)
         check("L3 opens then hides the keyboard", "wvkbd" in shim_log() and "wvkbd-hide" in shim_log(), shim_log()[-200:])
+        press(pad, e.BTN_THUMBL)
+        time.sleep(0.3)
+        axis(pad, e.ABS_HAT0X, 1)
+        time.sleep(0.1)
+        axis(pad, e.ABS_HAT0X, 0)
+        got = keys(drain(out_kbd, 0.3))
+        check("with the keyboard up, d-pad right in Firefox moves the caret", got == [(e.KEY_RIGHT, 1), (e.KEY_RIGHT, 0)], str(got))
+        press(pad, e.BTN_THUMBL)
+        time.sleep(0.3)
+        os.remove(os.path.join(shim, "active"))
 
         with open(os.path.join(shim, "rofi-wait"), "w") as f:
             f.write("0.6\n")
