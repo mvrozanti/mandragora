@@ -237,7 +237,7 @@ def main():
         check("share is Enter", keys(drain(out_kbd, 0.2)) == [(e.KEY_ENTER, 1), (e.KEY_ENTER, 0)])
         press(pad, e.BTN_NORTH)
         got = keys(drain(out_kbd, 0.6))
-        check("triangle alone is f after a pause", got == [(e.KEY_F, 1), (e.KEY_F, 0)], str(got))
+        check("triangle alone is Super+F after a pause", got == [(e.KEY_LEFTMETA, 1), (e.KEY_F, 1), (e.KEY_F, 0), (e.KEY_LEFTMETA, 0)], str(got))
         axis(pad, e.ABS_HAT0X, 1)
         time.sleep(0.1)
         axis(pad, e.ABS_HAT0X, 0)
@@ -287,7 +287,7 @@ def main():
         time.sleep(0.3)
         check("the code again leaves and refocuses where we came from",
               daemon_log().count("leave") == 2 and 'address:0xccc' in shim_log() and steam_sees())
-        check("leaving with the code types no f", (e.KEY_F, 1) not in keys(drain(out_kbd, 0.5)))
+        check("leaving with the code goes no fullscreen", (e.KEY_F, 1) not in keys(drain(out_kbd, 0.5)))
 
         n = daemon_log().count("enter")
         reader.close()
@@ -301,11 +301,12 @@ def main():
         check("a steam_app window alone counts as a game", daemon_log().count("leave") == n + 1)
         os.remove(game_file)
         time.sleep(3)
+        n = daemon_log().count("leave")
         steam = steam_pad()
         reader = evdev.InputDevice(steam.device.path)
-        n = daemon_log().count("leave")
-        time.sleep(3)
+        never_grabbed = all([steam_sees() for _ in range(8)])
         check("a Steam pad appearing hands the pad to the game", daemon_log().count("leave") == n + 1 and steam_sees())
+        check("a starting game's pad is never grabbed, even briefly", never_grabbed)
 
         for code in (e.BTN_NORTH, e.BTN_NORTH, e.BTN_THUMBR, e.BTN_THUMBR, e.BTN_THUMBR):
             press(pad, code)

@@ -59,7 +59,7 @@ HAT = {
     (e.ABS_HAT0Y, 1): e.KEY_DOWN,
 }
 KEYS = [
-    e.KEY_ESC, e.KEY_ENTER, e.KEY_F, e.KEY_LEFTALT,
+    e.KEY_ESC, e.KEY_ENTER, e.KEY_F, e.KEY_LEFTALT, e.KEY_LEFTMETA,
     e.KEY_LEFT, e.KEY_RIGHT, e.KEY_UP, e.KEY_DOWN,
 ]
 TRIGGERS = {e.ABS_Z, e.ABS_RZ, e.ABS_GAS, e.ABS_BRAKE}
@@ -301,6 +301,12 @@ class Pad:
 
     def grab_steam(self):
         for d in self.steam_devices():
+            if not self.game and e.BTN_SOUTH in d.capabilities().get(e.EV_KEY, []):
+                # A Steam gamepad appearing with no game known means one is
+                # starting: hand it over instead of grabbing it.
+                d.close()
+                self.next_game = 0.0
+                continue
             try:
                 self.neutralise(d)
             except OSError as err:
@@ -634,7 +640,7 @@ class Pad:
         if self.tri_due and now >= self.tri_due:
             self.tri_due = None
             if self.mode:
-                self.tap(e.KEY_F)
+                self.tap(e.KEY_LEFTMETA, e.KEY_F)
         if self.repeat and now >= self.repeat[1]:
             self.volume(self.repeat[0])
             self.repeat = (self.repeat[0], now + REPEAT_EVERY)
