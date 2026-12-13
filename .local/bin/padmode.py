@@ -1,10 +1,14 @@
-"""padmode: a PlayStation pad drives the Hyprland desktop after a button code.
+"""padmode: a PlayStation pad drives the Hyprland desktop when no game has it.
 
 Steam reads the pad over hidraw and feeds games a virtual pad (vendor 28de),
 so the pad's own evdev node is free and this daemon listens there. The code
 grabs Steam's virtual devices, which leaves the game deaf, and the pad becomes
 a mouse and keyboard. The kernel drops the grabs if this process dies, so the
 game always gets its pad back.
+
+With no game running the pad drives the desktop as soon as it connects; a game
+starting hands it over, the game closing takes it back. A game is a Steam
+virtual gamepad or a steam_app_* window.
 """
 
 import argparse
@@ -91,6 +95,14 @@ def focus(address):
     run("hyprctl", "dispatch", f'hl.dsp.focus({{ window = "address:{address}" }})')
 
 
+def vendor_of(path):
+    try:
+        with open(f"/sys/class/input/{os.path.basename(path)}/device/id/vendor") as f:
+            return int(f.read(), 16)
+    except (OSError, ValueError):
+        return None
+
+
 def notify(title, body):
     spawn("notify-send", "-a", "padmode", "-t", "2500", title, body)
 
@@ -156,6 +168,8 @@ class Pad:
         self.last_tick = time.monotonic()
         self.next_scan = 0.0
         self.next_grab = 0.0
+        self.next_game = 0.0
+        self.game = None
         self.down = {}
         self.came_from = None
         self.switcher = None
@@ -197,6 +211,8 @@ class Pad:
 
     def attach(self, d):
         self.pad = d
+        self.game = None
+        self.next_game = 0.0
         self.ranges = {code: (info.min, info.max) for code, info in d.capabilities().get(e.EV_ABS, [])}
         self.axes = {}
         log("pad", d.path, d.name)
@@ -205,6 +221,7 @@ class Pad:
         log("lost", d.path)
         if d is self.pad:
             self.pad = None
+            self.game = None
             self.close_touch()
             if self.mode:
                 self.leave(restore=False)
@@ -227,16 +244,44 @@ class Pad:
 
     def steam_devices(self):
         for path in evdev.list_devices():
-            if path in self.grabbed:
+            if path in self.grabbed or vendor_of(path) != self.args.grab_vendor:
                 continue
             try:
-                d = evdev.InputDevice(path)
+                yield evdev.InputDevice(path)
             except OSError:
                 continue
-            if d.info.vendor == self.args.grab_vendor:
-                yield d
-            else:
-                d.close()
+
+    def game_running(self):
+        for path in evdev.list_devices():
+            if vendor_of(path) != self.args.grab_vendor:
+                continue
+            d = self.grabbed.get(path)
+            try:
+                d = d or evdev.InputDevice(path)
+            except OSError:
+                continue
+            try:
+                if e.BTN_SOUTH in d.capabilities().get(e.EV_KEY, []):
+                    return True
+            finally:
+                if path not in self.grabbed:
+                    d.close()
+        clients = hypr_json("clients") or []
+        return any(c.get("class", "").startswith("steam_app_") for c in clients)
+
+    def check_game(self, now):
+        if not self.pad or now < self.next_game:
+            return
+        self.next_game = now + 2.0
+        running = self.game_running()
+        was, self.game = self.game, running
+        if running == was:
+            return
+        log("game", "running" if running else "not running")
+        if running and self.mode and was is not None:
+            self.leave(restore=False)
+        elif not running and not self.mode:
+            self.enter()
 
     def neutralise(self, d):
         """Tell the game every button is up and every stick centred, so a
@@ -357,7 +402,7 @@ class Pad:
         self.mode = True
         self.last_tick = time.monotonic()
         self.rumble(1)
-        notify("Desktop mode", "△△ R3R3R3 hands the pad back to the game")
+        notify("Desktop mode", "The pad drives the desktop")
         log("enter; came from", self.came_from, active.get("class"))
 
     def leave(self, restore=True):
@@ -603,6 +648,8 @@ class Pad:
             deadlines.append(now + 0.1)
         if not self.pad:
             deadlines.append(self.next_scan)
+        else:
+            deadlines.append(self.next_game)
         if not deadlines:
             return 2.0
         return max(0.0, min(min(deadlines) - now, 2.0))
@@ -615,6 +662,7 @@ class Pad:
             if (not self.pad or (self.pad and not self.touch and not self.args.pad)) and now >= self.next_scan:
                 self.scan()
                 self.next_scan = now + 2.0
+            self.check_game(now)
             if self.mode and now >= self.next_grab:
                 self.grab_steam()
                 self.next_grab = now + 2.0

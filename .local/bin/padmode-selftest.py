@@ -33,7 +33,10 @@ SHIMS = {
 echo "hyprctl $*" >> "$SHIM_LOG"
 case "$1" in
   activewindow) echo '{"address":"0xccc","class":"kitty"}' ;;
-  clients) echo '[{"address":"0xaaa","class":"firefox","title":"YouTube","focusHistoryID":1,"mapped":true},{"address":"0xbbb","class":"steam_app_1","title":"Game","focusHistoryID":0,"mapped":true},{"address":"0xccc","class":"kitty","title":"","focusHistoryID":2,"mapped":true}]' ;;
+  clients)
+    game=''
+    [ -e "$SHIM_DIR/game" ] && game='{"address":"0xbbb","class":"steam_app_1","title":"Game","focusHistoryID":0,"mapped":true},'
+    echo "[$game"'{"address":"0xaaa","class":"firefox","title":"YouTube","focusHistoryID":1,"mapped":true},{"address":"0xccc","class":"kitty","title":"","focusHistoryID":2,"mapped":true}]' ;;
 esac
 """,
     "rofi": """#!/bin/sh
@@ -122,6 +125,8 @@ def main():
         os.chmod(os.path.join(shim, name), 0o755)
     with open(os.path.join(shim, "rofi-pick"), "w") as f:
         f.write("1\n")
+    game_file = os.path.join(shim, "game")
+    open(game_file, "w").close()
 
     def shim_log():
         try:
@@ -136,10 +141,14 @@ def main():
         (e.ABS_HAT0X, HATI), (e.ABS_HAT0Y, HATI),
     ]}, name=f"{PREFIX} pad", vendor=0x7065, product=1)
     touch = UInput({e.EV_KEY: [e.BTN_LEFT]}, name=f"{PREFIX} touchpad", vendor=0x7065, product=2)
-    steam = UInput({e.EV_KEY: PAD_KEYS, e.EV_ABS: [
-        (e.ABS_X, AbsInfo(0, -32768, 32767, 16, 128, 0)), (e.ABS_Y, AbsInfo(0, -32768, 32767, 16, 128, 0)),
-        (e.ABS_Z, AbsInfo(0, 0, 255, 0, 0, 0)), (e.ABS_HAT0X, HATI),
-    ]}, name=f"{PREFIX} steam", vendor=0x7066, product=1)
+
+    def steam_pad():
+        return UInput({e.EV_KEY: PAD_KEYS, e.EV_ABS: [
+            (e.ABS_X, AbsInfo(0, -32768, 32767, 16, 128, 0)), (e.ABS_Y, AbsInfo(0, -32768, 32767, 16, 128, 0)),
+            (e.ABS_Z, AbsInfo(0, 0, 255, 0, 0, 0)), (e.ABS_HAT0X, HATI),
+        ]}, name=f"{PREFIX} steam", vendor=0x7066, product=1)
+
+    steam = steam_pad()
     time.sleep(0.5)
 
     env = dict(os.environ, PATH=f"{shim}:{os.environ['PATH']}", SHIM_LOG=log, SHIM_DIR=shim)
@@ -174,6 +183,7 @@ def main():
             steam.syn()
             return bool(keys(drain(reader, 0.3)))
 
+        check("a running game keeps the pad at start", "enter" not in daemon_log())
         check("game sees its pad before the code", steam_sees())
         axis(steam, e.ABS_Z, 255)
         drain(reader, 0.1)
@@ -279,6 +289,24 @@ def main():
               daemon_log().count("leave") == 2 and 'address:0xccc' in shim_log() and steam_sees())
         check("leaving with the code types no f", (e.KEY_F, 1) not in keys(drain(out_kbd, 0.5)))
 
+        n = daemon_log().count("enter")
+        reader.close()
+        steam.close()
+        os.remove(game_file)
+        time.sleep(3)
+        check("the game closing hands the pad to the desktop", daemon_log().count("enter") == n + 1)
+        n = daemon_log().count("leave")
+        open(game_file, "w").close()
+        time.sleep(3)
+        check("a steam_app window alone counts as a game", daemon_log().count("leave") == n + 1)
+        os.remove(game_file)
+        time.sleep(3)
+        steam = steam_pad()
+        reader = evdev.InputDevice(steam.device.path)
+        n = daemon_log().count("leave")
+        time.sleep(3)
+        check("a Steam pad appearing hands the pad to the game", daemon_log().count("leave") == n + 1 and steam_sees())
+
         for code in (e.BTN_NORTH, e.BTN_NORTH, e.BTN_THUMBR, e.BTN_THUMBR, e.BTN_THUMBR):
             press(pad, code)
         time.sleep(0.3)
@@ -287,12 +315,28 @@ def main():
         proc.wait(5)
         time.sleep(0.2)
         check("a crashed daemon gives the game its pad back", steam_sees())
+
+        reader.close()
+        steam.close()
+        time.sleep(0.5)
+        err2 = open(os.path.join(shim, "daemon2.log"), "w")
+        proc = subprocess.Popen(
+            [args.daemon, "--pad", pad.device.path, "--grab-vendor", "7066",
+             "--prefix", PREFIX + "2", "--exclusive"],
+            env=env, stderr=err2,
+        )
+        time.sleep(2)
+        with open(os.path.join(shim, "daemon2.log")) as f:
+            check("with no game, a connecting pad drives the desktop at once", "enter" in f.read())
     finally:
         if proc.poll() is None:
             proc.terminate()
             proc.wait(5)
         for ui in (pad, touch, steam):
-            ui.close()
+            try:
+                ui.close()
+            except OSError:
+                pass
     if all(results):
         shutil.rmtree(shim, ignore_errors=True)
         print(f"{len(results)}/{len(results)} passed")
