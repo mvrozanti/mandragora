@@ -193,6 +193,32 @@ def blocks_of(content) -> list[dict]:
     return []
 
 
+def picked_labels(answer, options) -> list[str]:
+    if not isinstance(answer, str) or not answer:
+        return []
+    labels = {o.get("label") for o in options if isinstance(o, dict)}
+    if answer in labels:
+        return [answer]
+    out: list[str] = []
+    held: list[str] = []
+    for piece in answer.split(", "):
+        held.append(piece)
+        if ", ".join(held) in labels:
+            out.append(", ".join(held))
+            held = []
+    if held:
+        out.append(", ".join(held))
+    return out
+
+
+def question_answers(tool: str, data: dict, result) -> dict | None:
+    # Claude Code joins a multiple choice into one string; the phone wants opencode's per-question lists.
+    if tool != "AskUserQuestion" or not isinstance(result, dict) or not isinstance(result.get("answers"), dict):
+        return None
+    asked = [q for q in data.get("questions") or [] if isinstance(q, dict)]
+    return {"answers": [picked_labels(result["answers"].get(q.get("question")), q.get("options") or []) for q in asked]}
+
+
 def summarize(tool: str, data: dict) -> str:
     for key in INPUT_KEYS:
         value = data.get(key)
@@ -531,7 +557,7 @@ def transcript_entries(sid: str, path: Path, limit: int) -> list[dict]:
                 record = json.loads(handle.read(line.length))
             except ValueError:
                 continue
-            records.append(SimpleNamespace(type=record.get("type"), uuid=line.uuid, message=record.get("message") or {}))
+            records.append(SimpleNamespace(type=record.get("type"), uuid=line.uuid, message=record.get("message") or {}, result=record.get("toolUseResult")))
     entries = convert_records(sid, records)
     if queued_ids:
         said_later: set[str] = set()
@@ -606,6 +632,9 @@ def convert_records(sid: str, records) -> list[dict]:
                     "output": output,
                     "error": output if block.get("is_error") else None,
                 }
+                answered = question_answers(part["tool"], part["state"]["input"], getattr(rec, "result", None))
+                if answered is not None and not block.get("is_error"):
+                    part["state"]["metadata"] = answered
             text = spoken("\n".join(block.get("text", "") for block in blocks if block.get("type") == "text"))
             if text.startswith(STOPPED):
                 entry = entry_for(rec.uuid, sid, "system")
@@ -1167,6 +1196,9 @@ class Bridge:
                         "output": output,
                         "error": output if block.is_error else None,
                     }
+                    answered = question_answers(part["tool"], part["state"]["input"], getattr(message, "tool_use_result", None))
+                    if answered is not None and not block.is_error:
+                        part["state"]["metadata"] = answered
                     self.emit_part(run, part)
             return
         if isinstance(message, ResultMessage):

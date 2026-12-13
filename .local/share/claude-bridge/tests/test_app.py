@@ -407,6 +407,28 @@ def test_a_prompt_taken_in_mid_turn_shows_where_it_went_in(tmp_path):
     assert [entry["info"]["role"] for entry in entries][-2:] == ["user", "assistant"]
 
 
+def test_an_answered_question_carries_its_picks_per_question(tmp_path):
+    asked = {"questions": [
+        {"question": "Which?", "options": [{"label": "Red"}, {"label": "Blue"}], "multiSelect": False},
+        {"question": "Extras?", "options": [{"label": "Salt, coarse"}, {"label": "Pepper"}], "multiSelect": True},
+        {"question": "Name?", "options": [{"label": "Ana"}]},
+    ]}
+    call = [{"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": asked}]
+    done = [{"type": "tool_result", "tool_use_id": "t1", "content": "Your questions have been answered"}]
+    answer = json.loads(record("r1", "a2", "user", done))
+    answer["toolUseResult"] = {"questions": asked["questions"], "answers": {"Which?": "Blue", "Extras?": "Salt, coarse, Pepper", "Name?": "Bia"}}
+    path = tmp_path / "s.jsonl"
+    path.write_text("\n".join([record("a1", None, "user", "go", "typed"), record("a2", "a1", "assistant", call), json.dumps(answer)]) + "\n")
+    part = app.transcript_entries("s", path, 0)[1]["parts"][0]
+    assert part["state"]["metadata"] == {"answers": [["Blue"], ["Salt, coarse", "Pepper"], ["Bia"]]}
+
+
+def test_only_an_answered_ask_user_question_gets_picks():
+    assert app.question_answers("Bash", {}, {"answers": {}}) is None
+    assert app.question_answers("AskUserQuestion", {"questions": []}, None) is None
+    assert app.picked_labels("", []) == []
+
+
 def test_a_stray_prompt_said_again_later_shows_once(tmp_path):
     call = [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}]
     rejected = [{"type": "tool_result", "tool_use_id": "t1", "content": "rejected", "is_error": True}]

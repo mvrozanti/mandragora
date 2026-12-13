@@ -109,7 +109,7 @@ private fun leadOf(option: ScreenOption): Lead = when {
     else -> Lead.NONE
 }
 
-private fun leadOf(single: Boolean, multiple: Boolean, chosen: Boolean): Lead = when {
+internal fun leadOf(single: Boolean, multiple: Boolean, chosen: Boolean): Lead = when {
     single -> Lead.NONE
     multiple -> if (chosen) Lead.CHECKED else Lead.UNCHECKED
     else -> if (chosen) Lead.PICKED else Lead.UNPICKED

@@ -1,6 +1,7 @@
 package ac.mvr.phone.ui
 
 import ac.mvr.phone.logic.ABORTED
+import ac.mvr.phone.logic.answeredOf
 import ac.mvr.phone.logic.Maker
 import ac.mvr.phone.logic.makerOf
 import ac.mvr.phone.logic.Shown
@@ -939,6 +940,7 @@ private fun EntryView(
     onRetry: (() -> Unit)?,
     parts: List<CodePart> = entry.parts,
     tail: Boolean = true,
+    onRedo: (String) -> Unit = {},
 ) {
     val clipboard = LocalClipboardManager.current
     val chip = stops.chips[entry.info.id]
@@ -959,7 +961,10 @@ private fun EntryView(
                     if (!part.ignored && !text.isNullOrBlank()) Held(copy) { MarkdownText(text, scheme) }
                 }
                 "reasoning" -> ReasoningLine(part)
-                "tool" -> ToolLine(part)
+                "tool" -> {
+                    val answered = answeredOf(part)
+                    if (answered != null) AnsweredCard(answered, part.id, onRedo) else ToolLine(part)
+                }
                 "divider" -> Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.weight(1f).height(1.dp).background(scheme.outlineVariant))
                     Label(part.text.orEmpty(), modifier = Modifier.padding(horizontal = 10.dp), color = scheme.outline)
@@ -1402,13 +1407,14 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
                     when (item) {
                         is ShownEntry -> EntryView(
                             item.entry, scheme, stops, onEdit = onEdit, onResend = onResend, onRetry = retryOf(item.entry), parts = item.parts, tail = item.tail,
+                            onRedo = onResend,
                         )
                         is ShownCalls -> CallsView(item)
                     }
                 }
             } else {
                 items(entries.asReversed(), key = { it.info.id }) { entry ->
-                    EntryView(entry, scheme, stops, onEdit = onEdit, onResend = onResend, onRetry = retryOf(entry))
+                    EntryView(entry, scheme, stops, onEdit = onEdit, onResend = onResend, onRetry = retryOf(entry), onRedo = onResend)
                 }
             }
             if (more && entries.isNotEmpty()) {
