@@ -126,6 +126,8 @@ import androidx.compose.ui.unit.DpOffset
 import ac.mvr.phone.state.CodeModel
 import ac.mvr.phone.state.Store
 import ac.mvr.phone.state.TalkPhase
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.animation.core.animateFloatAsState
@@ -204,7 +206,7 @@ private fun ContextMeter(tokens: TokenUsage?, limit: Int?) {
 }
 
 @Composable
-private fun Chip(text: String, tone: Color, onTone: Color, enabled: Boolean = true, lead: (@Composable () -> Unit)? = null, onTap: () -> Unit) {
+internal fun Chip(text: String, tone: Color, onTone: Color, enabled: Boolean = true, lead: (@Composable () -> Unit)? = null, onTap: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
@@ -639,6 +641,7 @@ private fun SessionHeader(
     onModel: () -> Unit,
     talking: Boolean,
     onTalk: () -> Unit,
+    onVoice: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     var editing by remember(current?.id) { mutableStateOf(false) }
@@ -666,22 +669,45 @@ private fun SessionHeader(
             }
         }
         Box(modifier = Modifier.size(width = 20.dp, height = 48.dp), contentAlignment = Alignment.Center) { Reachability(reachable) }
-        IconButton(onClick = onTalk, enabled = talking || reachable) {
-            Box(
-                modifier = Modifier.size(38.dp).clip(CircleShape).background(if (talking) scheme.primaryContainer else Color.Transparent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.GraphicEq,
-                    if (talking) "end voice mode" else "voice mode",
-                    tint = when {
-                        talking -> scheme.onPrimaryContainer
-                        reachable -> scheme.onSurface
-                        else -> scheme.outline
-                    },
-                )
-            }
+        TalkButton(talking, onTalk = { if (talking || reachable) onTalk() }, onVoice = onVoice) {
+            Icon(
+                Icons.Filled.GraphicEq,
+                if (talking) "end voice mode" else "voice mode",
+                tint = when {
+                    talking -> scheme.onPrimaryContainer
+                    reachable -> scheme.onSurface
+                    else -> scheme.outline
+                },
+            )
         }
+    }
+}
+
+// Tap starts or ends voice mode; holding it opens the voice picker, which
+// needs no desktop, so the hold works while the desktop is away.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TalkButton(talking: Boolean, onTalk: () -> Unit, onVoice: () -> Unit, icon: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+                onClick = onTalk,
+                onLongClickLabel = "choose the voice",
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onVoice()
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier.size(38.dp).clip(CircleShape).background(if (talking) scheme.primaryContainer else Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) { icon() }
     }
 }
 
@@ -1380,6 +1406,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     var tuning by remember { mutableStateOf(false) }
     var dirPicking by remember { mutableStateOf(false) }
     var hearing by remember { mutableStateOf(false) }
+    var voicing by remember { mutableStateOf(false) }
     val talk = store.talk
     val talking by talk.phase.collectAsStateWithLifecycle()
     val talkLevel by talk.ear.level.collectAsStateWithLifecycle()
@@ -1478,7 +1505,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
         SessionHeader(
             current, chipText(model, settings, tunable), model?.maker(), reachable, onCollapse,
             onRename = { code.rename(it) }, onPick = { picking = true }, onModel = { tuning = true },
-            talking = talking != null, onTalk = onTalk,
+            talking = talking != null, onTalk = onTalk, onVoice = { voicing = true },
         )
         Banner(reachable)
         LazyColumn(
@@ -1582,6 +1609,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
             onDismiss = { tuning = false },
         )
     }
+    if (voicing) VoiceSheet(store) { voicing = false }
     if (dirPicking) {
         DirPickerSheet(
             store = store,

@@ -74,6 +74,22 @@ class Prefs(context: Context) {
         sp.edit().putString("voiceLang", value).apply()
     }
 
+    var talkEngine: String
+        get() = sp.getString("talkEngine", "") ?: ""
+        set(value) = sp.edit().putString("talkEngine", value).apply()
+
+    var talkVoicePt: String
+        get() = sp.getString("talkVoicePt", "") ?: ""
+        set(value) = sp.edit().putString("talkVoicePt", value).apply()
+
+    var talkVoiceEn: String
+        get() = sp.getString("talkVoiceEn", "") ?: ""
+        set(value) = sp.edit().putString("talkVoiceEn", value).apply()
+
+    var talkRate: Float
+        get() = sp.getFloat("talkRate", 1f)
+        set(value) = sp.edit().putFloat("talkRate", value).apply()
+
     var inboxNotified: Long
         get() = sp.getLong("inboxNotified", -1L)
         set(value) = sp.edit().putLong("inboxNotified", value).apply()

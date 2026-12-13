@@ -9,6 +9,7 @@ import ac.mvr.phone.logic.spokenPrompt
 import ac.mvr.phone.logic.turnOver
 import ac.mvr.phone.net.SttClient
 import ac.mvr.phone.play.Speaker
+import ac.mvr.phone.play.TalkFocus
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -47,9 +48,10 @@ class TalkStore(private val store: Store) {
         phaseFlow.value = TalkPhase.LISTENING
         store.scope.launch { runCatching { stt.warmup() } }
         job = store.scope.launch {
-            val talking = Speaker(store.appContext).also { speaker = it }
+            val talking = Speaker(store.appContext, store.prefs.talkEngine).also { speaker = it }
+            val focus = TalkFocus(store.appContext)
             ear.open()
-            talking.hold()
+            focus.hold()
             val away = launch { store.foreground.first { !it }; end() }
             try {
                 converse()
@@ -62,7 +64,7 @@ class TalkStore(private val store: Store) {
             } finally {
                 away.cancel()
                 ear.close()
-                talking.release()
+                focus.release()
                 talking.close()
                 speaker = null
                 phaseFlow.value = null
@@ -104,7 +106,9 @@ class TalkStore(private val store: Store) {
 
     private suspend fun say(text: String) {
         phaseFlow.value = TalkPhase.SPEAKING
-        val spoke = speaker?.say(text, ear.lang) ?: false
+        val prefs = store.prefs
+        val voice = if (ear.lang == "en") prefs.talkVoiceEn else prefs.talkVoicePt
+        val spoke = speaker?.say(text, ear.lang, voice, prefs.talkRate) ?: false
         check(spoke) { "this phone has no text-to-speech voice ready" }
     }
 
