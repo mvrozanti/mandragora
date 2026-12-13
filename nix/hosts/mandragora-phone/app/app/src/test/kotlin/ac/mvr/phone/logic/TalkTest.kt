@@ -153,6 +153,12 @@ class TalkTest {
     }
 
     @Test
+    fun colourMarkersAreNotRead() {
+        val reply = "⟦n:Os testes passaram.⟧ ⟦d:Rodei `pytest -q` em tests/.⟧\n\n⟦a:Rode ⟦c:`phone-push`⟧ quando quiser.⟧"
+        assertEquals("Os testes passaram. Rodei pytest -q em tests/. Rode phone-push quando quiser.", speakable(reply, "rest"))
+    }
+
+    @Test
     fun aLongReplyStopsAtASentenceAndPointsToTheScreen() {
         val long = List(100) { "Frase número $it." }.joinToString(" ")
         val spoken = speakable(long, "O resto está na tela.")

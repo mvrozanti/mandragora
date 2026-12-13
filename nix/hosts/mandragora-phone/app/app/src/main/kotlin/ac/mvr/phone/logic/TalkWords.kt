@@ -67,6 +67,9 @@ fun pickSpoken(spoken: String, labels: List<String>): Pick {
 
 private const val SPOKEN_LIMIT = 1_200
 private val FENCE = Regex("```[\\s\\S]*?(```|$)")
+// The attention markers a reply wraps each sentence in; the screen draws them
+// as colour, the voice must not read them.
+private val MARKER = Regex("⟦[nracdwu]:|⟧")
 private val LINK = Regex("\\[([^\\]]+)]\\([^)]*\\)")
 private val URL = Regex("https?://\\S+")
 private val INLINE_CODE = Regex("`([^`]*)`")
@@ -81,7 +84,7 @@ private val ENDS_SENTENCE = Regex("[.!?:;,]$")
 // screen, and each line becomes its own sentence so the voice pauses between
 // list items instead of running them together.
 fun speakable(markdown: String, restOnScreen: String): String {
-    val lines = markdown.replace(FENCE, "\n").lines()
+    val lines = markdown.replace(MARKER, "").replace(FENCE, "\n").lines()
         .map { it.trim() }
         .filterNot { it.startsWith("|") || it.isEmpty() }
         .map { line ->
