@@ -912,3 +912,56 @@ def test_a_usage_source_that_never_answered_says_why(monkeypatch):
     source = app.UsageSource(fetch)
     assert app.asyncio.run(source.read()) == {"at": None, "error": "unreachable from the desktop"}
     assert source.misses == 1
+
+
+def hot(tmp_path, sid: str, text: str = "{}\n") -> Path:
+    path = tmp_path / f"{sid}.jsonl"
+    path.write_text(text)
+    return path
+
+
+def test_the_first_pass_learns_the_transcripts_without_announcing_them(tmp_path):
+    seen: dict = {}
+    assert app.changed_transcripts({"a": hot(tmp_path, "a")}, seen, set(), announce_new=False) == []
+    assert "a" in seen
+
+
+def test_a_transcript_that_appears_later_is_announced_even_if_it_never_moves_again(tmp_path):
+    # A session the phone opened can stop at a desktop permission prompt seconds
+    # after its first message; its file then never changes, so the first sight
+    # is the only chance to tell the phone there is something to show.
+    path = hot(tmp_path, "fresh")
+    seen: dict = {}
+    changed = app.changed_transcripts({"fresh": path}, seen, set(), announce_new=True)
+    assert changed == [("fresh", int(path.stat().st_mtime * 1000))]
+    assert app.changed_transcripts({"fresh": path}, seen, set(), announce_new=True) == []
+
+
+def test_a_transcript_that_grows_is_announced_unless_the_bridge_runs_it(tmp_path):
+    path = hot(tmp_path, "a")
+    seen: dict = {}
+    app.changed_transcripts({"a": path}, seen, set(), announce_new=False)
+    path.write_text("{}\n{}\n")
+    assert app.changed_transcripts({"a": path}, seen, {"a"}, announce_new=True) == []
+    path.write_text("{}\n{}\n{}\n")
+    assert [sid for sid, _ in app.changed_transcripts({"a": path}, seen, set(), announce_new=True)] == ["a"]
+
+
+def test_a_vanished_transcript_is_skipped(tmp_path):
+    assert app.changed_transcripts({"gone": tmp_path / "gone.jsonl"}, {}, set(), announce_new=True) == []
+
+
+def test_a_live_session_without_a_known_transcript_rescans_soon():
+    paths = {"a": Path("a.jsonl")}
+    assert not app.rescan_due(100.0, 99.0, {"a": {}}, paths)
+    assert app.rescan_due(100.0, 100.0 - app.RESCAN_SOON_SECONDS - 0.1, {"a": {}, "b": {}}, paths)
+    assert not app.rescan_due(100.0, 99.5, {"a": {}, "b": {}}, paths)
+    assert app.rescan_due(100.0, 100.0 - app.RESCAN_SECONDS - 0.1, {}, paths)
+
+
+def test_a_session_error_reaches_the_journal(capsys):
+    app.Bus().emit("session.error", {"sessionID": "s1", "error": {"name": "UnknownError", "data": {"message": "it broke"}}})
+    app.Bus().emit("session.status", {"sessionID": "s1", "status": {"type": "idle"}})
+    out = capsys.readouterr().out
+    assert "s1" in out and "it broke" in out
+    assert "idle" not in out

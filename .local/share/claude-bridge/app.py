@@ -69,6 +69,7 @@ TMUX_SOCKET = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 WATCH_SECONDS = 1.0
 HOT_SECONDS = 900
 RESCAN_SECONDS = 15
+RESCAN_SOON_SECONDS = 2
 PROJECTS_TTL = 10
 VERSION = "claude-bridge/1"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com/anthropic"
@@ -653,6 +654,9 @@ class Bus:
 
     def emit(self, kind: str, properties: dict) -> None:
         event = {"id": "evt_" + uuid.uuid4().hex[:12], "type": kind, "properties": properties}
+        if kind == "session.error":
+            detail = ((properties.get("error") or {}).get("data") or {}).get("message")
+            print(f"claude-bridge: session {properties.get('sessionID')}: {detail}", flush=True)
         for queue in list(self.queues):
             try:
                 queue.put_nowait(event)
@@ -2850,19 +2854,45 @@ def live_status(live: dict) -> dict:
     return {"type": "busy", "message": status} if status in ("busy", "waiting") else {"type": "idle"}
 
 
+def rescan_due(now: float, scanned: float, live: dict[str, dict], paths: dict[str, Path]) -> bool:
+    if now - scanned > RESCAN_SECONDS:
+        return True
+    return now - scanned > RESCAN_SOON_SECONDS and any(sid not in paths for sid in live)
+
+
+def changed_transcripts(paths: dict[str, Path], seen: dict[str, tuple[float, int]], skip, announce_new: bool) -> list[tuple[str, int]]:
+    # A transcript first seen after the opening pass is new or newly busy, and is
+    # announced: a session can stop at a desktop prompt seconds after it starts
+    # and never write again, so its first sight may be the only change there is.
+    changed = []
+    for sid, path in paths.items():
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        key = (stat.st_mtime, stat.st_size)
+        before = seen.get(sid)
+        seen[sid] = key
+        if before == key or sid in skip or (before is None and not announce_new):
+            continue
+        changed.append((sid, int(stat.st_mtime * 1000)))
+    return changed
+
+
 async def watch_outside(bridge) -> None:
     paths: dict[str, Path] = {}
     seen: dict[str, tuple[float, int]] = {}
     statuses: dict[str, str] = {}
     scanned = 0.0
     looked = 0.0
+    seeded = False
     while True:
         try:
             now = time.time()
-            if now - scanned > RESCAN_SECONDS:
+            live = bridge.live_sessions()
+            if rescan_due(now, scanned, live, paths):
                 paths = await asyncio.to_thread(hot_transcripts, now)
                 scanned = now
-            live = bridge.live_sessions()
             if now - looked > BACKGROUND_SECONDS:
                 await bridge.sync_background(live)
                 looked = now
@@ -2879,16 +2909,9 @@ async def watch_outside(bridge) -> None:
                     bridge.bus.emit("session.status", {"sessionID": sid, "status": {"type": "idle"}})
             for sid in [s for s in bridge.screens if s not in live]:
                 await bridge.sync_screen(sid, None)
-            for sid, path in paths.items():
-                try:
-                    stat = path.stat()
-                except OSError:
-                    continue
-                key = (stat.st_mtime, stat.st_size)
-                before = seen.get(sid)
-                seen[sid] = key
-                if before is not None and before != key and sid not in bridge.runs:
-                    bridge.bus.emit("transcript.changed", {"sessionID": sid, "updated": int(stat.st_mtime * 1000)})
+            for sid, updated in changed_transcripts(paths, seen, bridge.runs.keys(), announce_new=seeded):
+                bridge.bus.emit("transcript.changed", {"sessionID": sid, "updated": updated})
+            seeded = True
         except Exception as err:
             print(f"claude-bridge: watcher: {err}", flush=True)
         await asyncio.sleep(WATCH_SECONDS)
