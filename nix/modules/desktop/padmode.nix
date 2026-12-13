@@ -24,7 +24,7 @@ in
   ];
 
   systemd.user.services.padmode = {
-    description = "padmode: a PlayStation pad drives the desktop after a button code";
+    description = "padmode: a PlayStation pad drives the desktop when no game has it";
     wantedBy = [ "graphical-session.target" ];
     partOf = [ "graphical-session.target" ];
     after = [ "graphical-session.target" ];
