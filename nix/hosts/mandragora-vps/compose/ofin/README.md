@@ -17,7 +17,7 @@ the Dockerfile builds into the image. Built on the VPS itself by
 ## Pergunte
 
 The page's Pergunte tab posts to the app's `/api/ask`, which calls
-`OFIN_ASK_URL` (compose: the desktop's tailnet address, port 6690). That
+`OFIN_ASK_URL` (compose: the desktop's tailnet address, port 6692). That
 is `ofin-ask`, a user unit owned by the ofin repo (`deploy/desktop/`):
 the Claude CLI behind bubblewrap with no tools. Mandragora's part is the
 port on `tailscale0` (`nix/modules/core/docker.nix`) and the URL here. With
