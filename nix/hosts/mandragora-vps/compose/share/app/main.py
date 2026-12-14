@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 DATA_DIR = Path(os.environ.get("SHARE_DATA_DIR", "/data"))
@@ -258,21 +258,41 @@ async def message(name: str = Form(""), message: str = Form("")):
     return {"ok": True, "id": key}
 
 
+def drop_is_public(meta: dict) -> bool:
+    # Drops made before 2026-12-14 carry no flag and were handed out as
+    # public links; only drops that say public=false need a login.
+    return meta.get("public", True) is not False
+
+
 @app.post("/api/drop")
-async def drop(file: UploadFile = File(...), message: str = Form("")):
+async def drop(file: UploadFile = File(...), message: str = Form(""), public: str = Form("")):
     note = message.strip()[:MESSAGE_MAX]
-    meta = await store_file(DROPS_DIR, uuid.uuid4().hex, file, {"message": note})
-    return {"ok": True, "token": meta["id"], "url": f"{PUBLIC_BASE}/d/{meta['id']}"}
+    is_public = public.strip().lower() in ("1", "true", "on", "yes")
+    meta = await store_file(DROPS_DIR, uuid.uuid4().hex, file, {"message": note, "public": is_public})
+    return {"ok": True, "token": meta["id"], "url": f"{PUBLIC_BASE}/d/{meta['id']}", "public": is_public}
 
 
-@app.get("/d/{token}")
-async def public_download(token: str) -> FileResponse:
-    meta = resolve_meta(DROPS_DIR, token)
+def drop_file(token: str, meta: dict) -> FileResponse:
     return FileResponse(
         DROPS_DIR / token / "file",
         filename=meta.get("name") or "file",
         media_type=meta.get("mime") or "application/octet-stream",
     )
+
+
+@app.get("/d/{token}")
+async def public_download(token: str) -> Response:
+    # Every drop link is /d/<token> (the phone builds it from the id). A
+    # private drop bounces to /f/, which caddy puts behind Authelia.
+    meta = resolve_meta(DROPS_DIR, token)
+    if not drop_is_public(meta):
+        return RedirectResponse(f"/f/{token}", status_code=302)
+    return drop_file(token, meta)
+
+
+@app.get("/f/{token}")
+async def private_download(token: str) -> FileResponse:
+    return drop_file(token, resolve_meta(DROPS_DIR, token))
 
 
 @app.post("/api/paste")

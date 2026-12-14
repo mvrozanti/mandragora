@@ -22,7 +22,7 @@ services:
     labels:
       caddy_0: https://share.${MVR_AC:-mvr.ac}
       caddy_0.@internal.path: "/internal/*"
-      caddy_0.@private.path: "/inbox /inbox/* /drop /drop/* /drops/api /pastes/api /api/drop /api/drop/* /paste /paste/* /api/paste /api/paste/* /api/inbox/*"
+      caddy_0.@private.path: "/inbox /inbox/* /drop /drop/* /f/* /drops/api /pastes/api /api/drop /api/drop/* /paste /paste/* /api/paste /api/paste/* /api/inbox/*"
       caddy_0.0_handle: "@internal"
       caddy_0.0_handle.0_@notTailnet: "not remote_ip 100.64.0.0/10"
       caddy_0.0_handle.1_handle: "@notTailnet"

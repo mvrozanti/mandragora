@@ -92,6 +92,18 @@
       transition: opacity var(--mv-dur-fast) var(--mv-ease);
     }
     button:disabled { opacity: 0.5; cursor: default; }
+    label.check {
+      display: flex;
+      gap: var(--mv-space-2);
+      align-items: center;
+      margin-bottom: var(--mv-space-4);
+      color: var(--mv-text);
+      font-size: var(--mv-text-sm);
+      letter-spacing: normal;
+      text-transform: none;
+      cursor: pointer;
+    }
+    label.check input { accent-color: var(--mv-accent); margin: 0; }
     .status {
       min-height: 1.5em;
       margin-top: var(--mv-space-4);
@@ -115,11 +127,12 @@
 <body>
   <form class="card" id="form">
     <h1>drop</h1>
-    <p class="sub">share a file with someone · <a href="/inbox">inbox</a></p>
+    <p class="sub">upload a file · only you (logged in) can open it unless the link is public · <a href="/inbox">inbox</a></p>
     <label for="file">file</label>
     <input type="file" id="file" name="file" required>
     <label for="message">message</label>
     <textarea id="message" name="message" maxlength="4000"></textarea>
+    <label class="check"><input type="checkbox" name="public" value="1"> public link: anyone who has it can open the file</label>
     <button type="submit" id="submit">create link</button>
     <div class="status" id="status"></div>
   </form>
@@ -142,7 +155,7 @@
           var link = document.createElement("div");
           link.className = "link";
           link.textContent = res.body.url;
-          status.textContent = "share this link:";
+          status.textContent = res.body.public ? "public link, anyone who has it can open:" : "link (opens only when logged in):";
           status.className = "status ok";
           status.after(link);
         })

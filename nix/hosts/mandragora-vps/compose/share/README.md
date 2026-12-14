@@ -5,7 +5,10 @@ One stack for both directions of handing a file across:
 - **them → me** — a friend opens `share.mvr.ac/` (public, no login), sends
   a message or a file, and it lands in a gated inbox with a phone notification.
 - **me → them** — the owner opens `/drop` (Authelia), uploads a file, and
-  gets a public `share.mvr.ac/d/<token>` link to hand out.
+  gets a `share.mvr.ac/d/<token>` link. Since 2026-12-14 a drop opens only
+  with a login unless "public link" is ticked at upload. A private
+  document dropped for an agent was readable by anyone with its link, and
+  the owner wants uploads private by default.
 
 `upload.mvr.ac` is retired with no redirect — it existed for minutes and
 no one had the URL. This stack replaces the retired `gokapi` stack, which
@@ -28,11 +31,12 @@ palette at `host.docker.internal:6684` (the `socat-tailnet@6684` bridge).
 | `GET /` | none — public | the friend's send-to-me page (message and/or file) |
 | `POST /api/upload` | none — public | multipart file + optional `name`/`message`; stores it and notifies |
 | `POST /api/message` | none — public | multipart `name`/`message` with no file; stores a text note and notifies |
-| `GET /d/<token>` | none — public | download a file the owner dropped |
+| `GET /d/<token>` | none — public | download a public drop; a private one answers 302 to `/f/<token>` |
+| `GET /f/<token>` | Authelia | download any drop (where private drops land) |
 | `GET /p/<token>` | none — public | read text the owner pasted |
 | `GET /api/theme` | none — public | palette proxy for the page theme (`?colors=1`) |
 | `GET /drop` | Authelia | the owner's drop-a-file page |
-| `POST /api/drop` | Authelia | stores a drop and returns a public link |
+| `POST /api/drop` | Authelia | stores a drop (`public=1` makes it open without login) and returns its `/d/` link |
 | `GET /paste` | Authelia | the owner's paste-a-text page |
 | `POST /api/paste` | Authelia | stores text (its first line becomes its `name`) and returns a public link |
 | `GET /inbox` | Authelia | list of files people sent |
@@ -46,7 +50,7 @@ palette at `host.docker.internal:6684` (the `socat-tailnet@6684` bridge).
 | `/internal/<any of the above>` | tailnet only | the same app with the prefix stripped, for the phone app through `phone-bridge` (`/api/share/…`); anything outside `100.64.0.0/10` gets 403 |
 
 Caddy splits by path: `/internal/*` is answered only from the tailnet,
-with the prefix stripped (the same pattern as `watch`); `/inbox*`, `/drop*`,
+with the prefix stripped (the same pattern as `watch`); `/inbox*`, `/drop*`, `/f/*`,
 `/drops/api`, `/pastes/api`, `/paste*` and `/api/{drop,paste,inbox}…` are
 gated by Authelia `two_factor`; everything else (the send page, the upload
 endpoint, the drop and paste download links, the theme proxy) is public. The
