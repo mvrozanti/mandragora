@@ -44,6 +44,7 @@ services:
       FORWARDED_HOST: ofin.${MVR_AC:-mvr.ac}
       AUTH_PORTAL: https://auth.${MVR_AC:-mvr.ac}
       AUTH_CACHE_TTL: "30"
+      OFIN_ASK_URL: http://${OFIN_ASK_HOST:-100.115.80.79}:6690/ask
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777

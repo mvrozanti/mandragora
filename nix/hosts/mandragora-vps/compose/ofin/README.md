@@ -1,15 +1,27 @@
-# ofin · brazilian personal finance dashboard
+# ofin · brazilian personal finance
 
-Pluggy-backed dashboard for m's bank/card/investment data. Serves at
-https://ofin.mvr.ac (Authelia two-factor gated via the `forward_auth`
-Caddy labels in `docker-compose.yml`; `/webhook/*` is left open so Pluggy
-can POST events). The app has no server-side auth of its own — gating is
-entirely the proxy's job.
+Personal finance built from the Itaú statements, card bills and the Swile
+meal-card statement that `~/Projects/ofin/scripts/sync-import.sh` imports.
+Serves at https://ofin.mvr.ac (Authelia two-factor gated via the
+`forward_auth` Caddy labels in `docker-compose.yml`; `/webhook/*` is left
+open for the old Pluggy receiver). The app checks the Authelia session
+itself only to allow writes; the proxy is the gate.
 
 ## Source
 
-`~/Projects/ofin/` — FastAPI + Postgres + Pluggy REST client. Built on
-the VPS itself by `deploy.sh` (no docker needed on the desktop).
+`~/Projects/ofin/` — FastAPI + Postgres, and a React page in `web/` that
+the Dockerfile builds into the image. Built on the VPS itself by
+`deploy.sh` (no docker needed on the desktop); `deploy.sh` skips
+`node_modules/` and a local `webdist/` so the image always builds its own.
+
+## Pergunte
+
+The page's Pergunte tab posts to the app's `/api/ask`, which calls
+`OFIN_ASK_URL` (compose: the desktop's tailnet address, port 6690). That
+is `ofin-ask`, a user unit owned by the ofin repo (`deploy/desktop/`):
+the Claude CLI behind bubblewrap with no tools. Mandragora's part is the
+port on `tailscale0` (`nix/modules/core/docker.nix`) and the URL here. With
+the desktop asleep Pergunte says so; nothing else depends on it.
 
 ## Pluggy credentials
 

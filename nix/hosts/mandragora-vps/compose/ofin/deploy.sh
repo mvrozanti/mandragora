@@ -55,6 +55,7 @@ echo "→ rsyncing app source to $REMOTE:$REMOTE_DIR/src/"
 rsync -av --delete \
   --exclude='__pycache__/' --exclude='*.pyc' \
   --exclude='.venv/' --exclude='.git/' \
+  --exclude='node_modules/' --exclude='src/ofin/webdist/' \
   "$LOCAL_REPO/" "$REMOTE:$REMOTE_DIR/src/"
 
 echo "→ syncing compose.yml"
