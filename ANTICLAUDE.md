@@ -46,7 +46,7 @@ antipattern; the story lives in memory or the vault.
 - **Don't** act on a guessed reading — **do** restate the wanted outcome in one line when the ask is ambiguous; on "no", re-read m's exact words, not your summary. ×54
 - **Don't** lose stated constraints, rejections or earlier asks — **do** keep a running list and check every proposal against it; never re-propose a rejected option (FDE, venvs, paid LLM APIs). ×48
 - **Don't** add unrequested features, notifications, abstractions, concepts or dependencies — **do** build the smallest thing that meets the ask; offer extras in one line. ×29
-- **Don't** declare an open search dead after a shallow look — **do** report what was tested and the next untested region; but if the goal is unreachable as stated, show the arithmetic early. ×32 (feedback_refuse_misspecified_goals)
+- **Don't** declare an open search dead after a shallow look — **do** report what was tested and the next untested region; but if the goal is unreachable as stated, show the arithmetic early; a threshold on a series whose range drifts (MVRV, on-chain, any cycle indicator) is not dead until its normalised forms (z-score, rolling percentile, ratio to last peak) were tested too. ×33 (feedback_refuse_misspecified_goals, feedback_adaptive_bands_before_dead)
 - **Don't** take drastic or destructive steps beyond the ask (deleting branches or data, wiping stores, `reset --hard`, `--force`) — **do** take the least destructive option; m's confusion is not consent. ×7
 - **Don't** start a large behaviour change blind — **do** ask the few behaviour-level questions and list the edge cases yourself first. ×3
 - **Don't** turn an offhand gripe into an architecture review — **do** answer it small. (feedback_dont_escalate_offhand_remarks)
