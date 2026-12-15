@@ -35,14 +35,18 @@ in
       #   systemctl --user reset-failed yt-cast && systemctl --user restart yt-cast
       RestartSteps = 6;
       RestartMaxDelaySec = "1h";
-      StartLimitIntervalSec = "1day";
-      StartLimitBurst = 12;
       Environment = [
         "YT_CAST_DEVICE_NAME=${deviceName}"
         "YT_CAST_PORT=${toString port}"
         "YT_CAST_INTERFACES=${lan}"
         "YT_CAST_MPV_ARGS=\"${escapeSystemdSpecifiers (lib.concatStringsSep " " mpvArgs)}\""
       ];
+    };
+    # Start-limit directives live in [Unit], not [Service]; 12 starts within
+    # one day is the bound that stops the multi-day upstream-breakage loop.
+    unitConfig = {
+      StartLimitIntervalSec = "1day";
+      StartLimitBurst = 12;
     };
   };
 
