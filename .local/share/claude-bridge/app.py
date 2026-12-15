@@ -107,8 +107,15 @@ SCREEN_REVIEW = "Review your answers"
 SCREEN_SUBMIT = re.compile(r"^\s*(❯)?\s*(?:Submit|Next)\s*$")
 SCREEN_BORDER = re.compile(r"^│ ?")
 SCREEN_PICKED = re.compile(r"\s+✔$")
+SCREEN_CURSOR = re.compile(r"^(\s*)❯\s+(\S.*?)\s*$")
+SCREEN_MENU_END = re.compile(r"enter to (?:confirm|select|continue)|esc to (?:exit|cancel|go back)", re.I)
 SCREEN_STEP_SECONDS = 0.15
-SCREEN_KEYS = {"escape": "Escape", "next": "Right", "previous": "Left"}
+SCREEN_KEYS = {"escape": "Escape", "next": "Right", "previous": "Left", "up": "Up", "down": "Down", "enter": "Enter"}
+# A screen no parser reads still goes out with keys that drive it, so a card never arrives without a way to answer.
+SCREEN_RAW_OPTIONS = [
+    {"key": key, "label": label, "detail": "", "text": False, "value": "", "current": False, "checked": None, "picked": False, "aside": False}
+    for key, label in (("up", "↑ move up"), ("down", "↓ move down"), ("enter", "enter"))
+]
 SCREEN_EDGE = re.compile(r"^\s*[─━]{12,}")
 SCREEN_EFFORT = re.compile(r"[○◐●◉◈]\s+(low|medium|high|xhigh|max) · /effort")
 SCREEN_PICKED_EFFORT = re.compile(r"[○◐●◉◈]\s+(\w+) effort( \(default\))?\s+←/→")
@@ -1309,7 +1316,7 @@ class Bridge:
                 payload = await asyncio.to_thread(screen_payload, sid, live, self.screens.get(sid))
             except (RuntimeError, OSError, subprocess.SubprocessError, ValueError):
                 payload = None
-            if payload is not None and not payload["options"]:
+            if payload is not None and payload.get("raw"):
                 self.misses[sid] = self.misses.get(sid, 0) + 1
                 if not patient or self.misses[sid] <= SCREEN_MISSES:
                     payload = self.screens.get(sid)
@@ -2588,12 +2595,74 @@ def press_into(pane: str, steps: list[tuple[str, str]]) -> None:
             tmux("send-keys", "-t", pane, value)
 
 
+def indent_of(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def cursor_menu(lines: list[str]) -> dict | None:
+    for at in range(len(lines) - 1, -1, -1):
+        found = SCREEN_CURSOR.match(lines[at])
+        if found is None:
+            continue
+        column = found.start(2)
+
+        def inside(k: int, column: int = column, at: int = at) -> bool:
+            return k == at or (bool(lines[k].strip()) and indent_of(lines[k]) >= column)
+
+        top = at
+        while top > 0 and inside(top - 1):
+            top -= 1
+        end = at + 1
+        while end < len(lines) and inside(end):
+            end += 1
+        after = next((line for line in lines[end:end + 4] if line.strip()), "")
+        if not SCREEN_MENU_END.search(after) or (top != at and indent_of(lines[top]) != column):
+            continue
+        options: list[dict] = []
+        for k in range(top, end):
+            line = lines[k]
+            if k != at and indent_of(line) > column:
+                options[-1]["detail"] = " ".join(filter(None, [options[-1]["detail"], line.strip()]))
+                continue
+            options.append({
+                "key": str(len(options) + 1),
+                "label": found.group(2) if k == at else line.strip(),
+                "detail": "",
+                "text": False,
+                "value": "",
+                "current": k == at,
+                "checked": None,
+                "picked": False,
+                "aside": False,
+            })
+        if len(options) < 2:
+            continue
+        start = max((k + 1 for k in range(top) if SCREEN_RULE.match(lines[k]) or SCREEN_DASH.match(lines[k])), default=0)
+        region = [SCREEN_BORDER.sub("", line) for line in lines[start:top]][-60:]
+        prose = re.sub(r"\n{3,}", "\n\n", textwrap.dedent("\n".join(region)).strip())
+        title, context = screen_title(prose)
+        return {
+            "body": prose,
+            "question": prose,
+            "title": title,
+            "context": context,
+            "options": options,
+            "tabs": False,
+            "steps": [],
+            "review": False,
+            "multiple": False,
+            "below": False,
+            "arrows": True,
+        }
+    return None
+
+
 def parse_screen(screen: str) -> dict | None:
     lines = [line.rstrip() for line in screen.splitlines()]
     hits = [(i, match) for i, line in enumerate(lines) if (match := SCREEN_OPTION.match(line))]
     first = next((k for k in range(len(hits) - 1, -1, -1) if hits[k][1].group(2) == "1"), None)
     if first is None:
-        return None
+        return cursor_menu(lines)
     chosen = [hits[first]]
     for hit in hits[first + 1:]:
         if int(hit[1].group(2)) != int(chosen[-1][1].group(2)) + 1:
@@ -2684,6 +2753,15 @@ def cursor_row(screen: dict, listed: list[dict]) -> int | None:
 def screen_keys(screen: dict, key: str, said: str | None) -> list[tuple[str, str]] | None:
     if key == "escape":
         return [("key", SCREEN_KEYS[key])]
+    if screen.get("arrows"):
+        if not key.isdigit():
+            return [("key", SCREEN_KEYS[key])]
+        listed = screen.get("options") or []
+        at = next((n for n, option in enumerate(listed) if option.get("current")), None)
+        target = next((n for n, option in enumerate(listed) if option["key"] == key), None)
+        if at is None or target is None:
+            return None
+        return [("key", "Down" if target > at else "Up")] * abs(target - at) + [("key", "Enter")]
     words = " ".join((said or "").split())
     if not screen.get("tabs"):
         if not key.isdigit():
@@ -2800,7 +2878,7 @@ def screen_payload(sid: str, live: dict, previous: dict | None) -> dict | None:
     parsed = parse_screen(screen)
     if parsed is None:
         tail = [line.rstrip() for line in screen.splitlines() if line.strip()][-25:]
-        parsed = {"body": textwrap.dedent("\n".join(tail)).strip(), "question": "", "title": "", "context": "", "options": [], "tabs": False, "steps": []}
+        parsed = {"body": textwrap.dedent("\n".join(tail)).strip(), "question": "", "title": "", "context": "", "options": SCREEN_RAW_OPTIONS, "tabs": False, "steps": [], "raw": True}
     ask_id = screen_id(sid, parsed)
     if previous is not None and previous["id"] == ask_id:
         return previous
@@ -2821,6 +2899,8 @@ def screen_payload(sid: str, live: dict, previous: dict | None) -> dict | None:
         "review": parsed.get("review", False),
         "multiple": parsed.get("multiple", False),
         "below": parsed.get("below", False),
+        "arrows": parsed.get("arrows", False),
+        "raw": parsed.get("raw", False),
     }
 
 

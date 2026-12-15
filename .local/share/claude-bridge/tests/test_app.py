@@ -588,7 +588,59 @@ def test_a_permission_dialog_keeps_its_old_keys():
     assert app.screen_keys(parsed, "1", None) == [("key", "1")]
 
 
-RULE = "\x1b[38;2;136;136;136m" + "─" * 60
+ACCOUNT = """● tsc is fully clean now.
+  ⎿  Interrupted · What should Claude do instead?
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  This session belongs to another account
+
+  Started as    someone@example.com
+  Using         API key (ANTHROPIC_AUTH_TOKEN)
+
+  To go back, exit, turn the API key on or off (shell, settings, or /config in
+  a new session), then resume.
+
+  ❯ Exit Claude Code
+    Copy to API key (ANTHROPIC_AUTH_TOKEN) and continue
+
+
+  enter to confirm · esc to exit
+"""
+
+
+def test_an_unnumbered_menu_still_reaches_the_phone_with_its_options():
+    parsed = parsed_screen(ACCOUNT)
+    assert [o["label"] for o in parsed["options"]] == ["Exit Claude Code", "Copy to API key (ANTHROPIC_AUTH_TOKEN) and continue"]
+    assert [o["current"] for o in parsed["options"]] == [True, False]
+    assert parsed["title"].startswith("To go back, exit")
+    assert parsed["context"].startswith("This session belongs to another account")
+    assert "tsc is fully clean" not in parsed["body"]
+
+
+def test_an_unnumbered_menu_is_answered_by_moving_the_cursor():
+    parsed = parsed_screen(ACCOUNT)
+    assert app.screen_keys(parsed, "2", None) == [("key", "Down"), ("key", "Enter")]
+    assert app.screen_keys(parsed, "1", None) == [("key", "Enter")]
+    assert app.screen_keys(parsed, "escape", None) == [("key", "Escape")]
+    below = parsed_screen(ACCOUNT.replace("  ❯ Exit", "    Exit").replace("    Copy to", "  ❯ Copy to"))
+    assert app.screen_keys(below, "1", None) == [("key", "Up"), ("key", "Enter")]
+
+
+def test_a_prompt_is_not_mistaken_for_an_unnumbered_menu():
+    echoed = "❯ the session is stuck on a dialog\n  without options, fix it\n\n● Looking at it.\n"
+    assert app.parse_screen(echoed) is None
+    typed = "─" * 60 + "\n❯ fix the bridge\n  and test it\n" + "─" * 60 + "\n  ⏵⏵ auto mode on · esc to interrupt\n"
+    assert app.parse_screen(typed) is None
+    assert app.parse_screen(ACCOUNT.replace("  enter to confirm · esc to exit\n", "")) is None
+
+
+def test_a_screen_no_parser_reads_can_still_be_driven_from_the_phone():
+    assert all(option["key"] in app.SCREEN_KEYS for option in app.SCREEN_RAW_OPTIONS)
+    raw = {"options": app.SCREEN_RAW_OPTIONS, "raw": True}
+    assert app.screen_keys(raw, "down", None) == [("key", "Down")]
+    assert app.screen_keys(raw, "enter", None) == [("key", "Enter")]
+
+
+RULE ="\x1b[38;2;136;136;136m" + "─" * 60
 STATUS = "\x1b[39m  \x1b[36m[Opus 5.5]\x1b[38;2;153;153;153m │ \x1b[33m\x1b]8;id=1;file:///tmp/x\x1b\\x\x1b]8;;\x1b\\"
 EMPTY_BOX = [RULE, '\x1b[39m❯\xa0\x1b[2mTry "write a test for <filepath>"\x1b[0m', RULE, STATUS]
 DRAFT_BOX = [
