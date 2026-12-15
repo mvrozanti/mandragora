@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+case "${1:-}" in
+  -h|--help)
+    echo "usage: mandragora-notify [message ...]" >&2
+    echo "posts MESSAGE to the phone inbox; with no MESSAGE, sends nothing." >&2
+    exit 0
+    ;;
+esac
+
 msg="$*"
 [ -n "$msg" ] || exit 0
 
