@@ -20,6 +20,7 @@ import ac.mvr.phone.net.ScreenAsk
 import ac.mvr.phone.net.SessionSettings
 import ac.mvr.phone.logic.Draft
 import ac.mvr.phone.logic.Drafts
+import ac.mvr.phone.logic.Grace
 import ac.mvr.phone.logic.NEW_DRAFT
 import ac.mvr.phone.logic.Pending
 import ac.mvr.phone.logic.before
@@ -87,7 +88,6 @@ fun parseModel(value: String?): CodeModel? {
 private fun contextLimitOf(provider: CodeProvider?, modelID: String): Int? =
     provider?.models?.get(modelID)?.get("limit")?.jsonObject?.get("context")?.jsonPrimitive?.intOrNull
 
-const val CLOSE_GRACE_MS = 5_000L
 const val TRANSCRIPT_PAGE = 80
 
 private val errorText = Regex("\"error\":\\s*\"([^\"]+)\"")
@@ -894,47 +894,24 @@ class CodeStore(private val store: Store) {
         client(session.backend)?.abort(session.id, session.directory)
     }
 
-    private val closeJobs = HashMap<String, Job>()
-    private val committed = HashSet<String>()
-    val closing = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private val grace = Grace(store.scope)
+    val closing: StateFlow<Map<String, Long>> = grace.until
     val closed = MutableStateFlow(0)
 
     fun closable(session: CodeSession, status: CodeStatus?): Boolean =
         session.backend == "claude" && (session.live != null || status?.type == "busy")
 
-    fun close(session: CodeSession) {
-        val id = session.id
-        if (closeJobs.containsKey(id)) return
-        closing.value = closing.value + (id to System.currentTimeMillis() + CLOSE_GRACE_MS)
-        closeJobs[id] = store.scope.launch {
-            val mine = coroutineContext[Job]
-            try {
-                delay(CLOSE_GRACE_MS)
-                committed += id
-                val client = client(session.backend) ?: throw IOException("desktop unreachable")
-                client.close(id, session.directory)
-                forgetLive(id)
-                closed.value += 1
-                refreshListSoon()
-            } catch (err: kotlinx.coroutines.CancellationException) {
-                throw err
-            } catch (err: Exception) {
-                store.report(humanize(err))
-            } finally {
-                if (closeJobs[id] === mine) {
-                    closeJobs.remove(id)
-                    committed -= id
-                    closing.value = closing.value - id
-                }
-            }
-        }
+    fun close(session: CodeSession) = grace.start(session.id) {
+        run {
+            val client = client(session.backend) ?: throw IOException("desktop unreachable")
+            client.close(session.id, session.directory)
+            forgetLive(session.id)
+            closed.value += 1
+            refreshListSoon()
+        }.join()
     }
 
-    fun undoClose(id: String) {
-        if (id in committed) return
-        closeJobs.remove(id)?.cancel()
-        closing.value = closing.value - id
-    }
+    fun undoClose(id: String) = grace.undo(id)
 
     private fun forgetLive(id: String) {
         tell(id, null)

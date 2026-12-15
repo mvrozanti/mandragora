@@ -55,20 +55,15 @@ private fun WatcherHead(store: Store, watcher: Watcher, working: Boolean) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WatcherActions(store: Store, watcher: Watcher, armed: Boolean, usable: Boolean) {
+private fun WatcherActions(store: Store, watcher: Watcher, usable: Boolean) {
     val scheme = MaterialTheme.colorScheme
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (watcher.openTriggerCount > 0) ChatChip("accept all", scheme.primary, scheme.onPrimary, usable) { store.watch.ackAll(watcher.id) }
         ChatChip(if (watcher.enabled) "pause" else "resume", scheme.surfaceContainerHigh, scheme.onSurface, usable) { store.watch.toggle(watcher.id) }
         ChatChip("poll now", scheme.surfaceContainerHigh, scheme.onSurface, usable) { store.watch.poll(watcher.id) }
         val places = store.watch.places(watcher)
-        val dropText = when {
-            armed -> "tap again"
-            watcher.watchId != null && places > 1 -> "delete · $places places"
-            else -> "delete"
-        }
-        val tone = if (armed) scheme.error else scheme.errorContainer
-        ChatChip(dropText, tone, if (armed) scheme.onError else scheme.onErrorContainer, usable) { store.watch.tapDelete(watcher) }
+        val dropText = if (places > 1) "delete · $places places" else "delete"
+        ChatChip(dropText, scheme.errorContainer, scheme.onErrorContainer, usable) { store.watch.delete(watcher) }
     }
 }
 
@@ -92,9 +87,14 @@ internal fun WatcherRow(
     expanded: Boolean,
     triggers: List<WatchTrigger>?,
     working: Boolean,
-    armed: Boolean,
+    deletingUntil: Long?,
     enabled: Boolean,
 ) {
+    if (deletingUntil != null) {
+        val places = store.watch.places(watcher)
+        GraceRow(watcher.title, "deleting", if (places > 1) "all $places places" else null, deletingUntil) { store.watch.undoDelete(watcher) }
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
@@ -111,7 +111,7 @@ internal fun WatcherRow(
             Text(condition, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         }
         watcher.lastError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.error, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-        WatcherActions(store, watcher, armed, enabled && !working)
+        WatcherActions(store, watcher, enabled && !working)
         WatcherFired(store, triggers, enabled)
     }
 }

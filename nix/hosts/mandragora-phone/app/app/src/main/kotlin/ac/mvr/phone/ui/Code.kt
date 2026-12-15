@@ -50,12 +50,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.unit.IntOffset
-import ac.mvr.phone.state.CLOSE_GRACE_MS
 import kotlin.math.roundToInt
 
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -300,48 +298,6 @@ private fun SwipeToClose(enabled: Boolean, onClose: () -> Unit, content: @Compos
 }
 
 @Composable
-private fun ClosingRow(session: CodeSession, busy: Boolean, until: Long, onUndo: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    var left by remember(until) { mutableLongStateOf(until - System.currentTimeMillis()) }
-    LaunchedEffect(until) {
-        while (left > 0) {
-            delay(50)
-            left = until - System.currentTimeMillis()
-        }
-    }
-    val share = (left.toFloat() / CLOSE_GRACE_MS).coerceIn(0f, 1f)
-    val seconds = ((left + 999) / 1000).coerceAtLeast(0)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(scheme.errorContainer)
-            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(session.title.ifBlank { "untitled" }, style = MaterialTheme.typography.bodyLarge, color = scheme.onErrorContainer)
-            Label(
-                if (seconds > 0) "closing on the desktop in $seconds s" + (if (busy) " · its turn stops" else "") else "closing on the desktop…",
-                color = scheme.onErrorContainer.copy(alpha = 0.8f),
-            )
-            Box(
-                modifier = Modifier
-                    .padding(top = 6.dp)
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .clip(CircleShape)
-                    .background(scheme.onErrorContainer.copy(alpha = 0.2f)),
-            ) {
-                Box(modifier = Modifier.fillMaxWidth(share).fillMaxHeight().background(scheme.onErrorContainer))
-            }
-        }
-        if (left > 0) Chip("undo", scheme.onErrorContainer, scheme.errorContainer, onTap = onUndo)
-    }
-}
-
-@Composable
 private fun SessionRow(
     session: CodeSession,
     status: CodeStatus?,
@@ -352,7 +308,8 @@ private fun SessionRow(
     onTap: () -> Unit,
 ) {
     if (closingUntil != null) {
-        ClosingRow(session, status?.type == "busy", closingUntil, onUndo)
+        val stops = if (status?.type == "busy") "its turn stops" else null
+        GraceRow(session.title.ifBlank { "untitled" }, "closing on the desktop", stops, closingUntil, onUndo)
         return
     }
     SwipeToClose(enabled = onClose != null, onClose = { onClose?.invoke() }) {

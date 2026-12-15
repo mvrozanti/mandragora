@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -168,7 +167,7 @@ fun WatchScreen(store: Store, onCollapse: () -> Unit) {
     val expanded by store.watch.expanded.collectAsStateWithLifecycle()
     val triggers by store.watch.triggers.collectAsStateWithLifecycle()
     val working by store.watch.working.collectAsStateWithLifecycle()
-    val armed by store.watch.armed.collectAsStateWithLifecycle()
+    val deleting by store.watch.deleting.collectAsStateWithLifecycle()
     val composing by store.watch.composing.collectAsStateWithLifecycle()
     val said by store.watch.said.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf("") }
@@ -179,7 +178,6 @@ fun WatchScreen(store: Store, onCollapse: () -> Unit) {
             delay(15_000)
         }
     }
-    DisposableEffect(Unit) { onDispose { store.watch.disarm() } }
     val live = reachable && fresh
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader("watch", reachable, onCollapse)
@@ -215,7 +213,7 @@ fun WatchScreen(store: Store, onCollapse: () -> Unit) {
                             expanded = expanded == watcher.id,
                             triggers = triggers[watcher.id],
                             working = watcher.id in working,
-                            armed = armed == watcher.id,
+                            deletingUntil = deleting[watcher.dropKey],
                             enabled = live,
                         )
                     }

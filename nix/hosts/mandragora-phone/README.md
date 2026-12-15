@@ -437,8 +437,8 @@ also arrive in the inbox):
 | "accept all" | accepts every open trigger of the watcher | watch |
 | "pause" / "resume" | stops or restarts its polling | watch |
 | "poll now" | polls it at once | watch |
-| "delete", first tap | arms it; it reads "tap again" | watch |
-| "delete", second tap | deletes the watch and every place it watches | watch |
+| "delete" | the row, and every other place of the same watch, turns into "deleting in 5 s" with a draining line and an "undo" chip, the same countdown as closing a session; only when the five seconds run out is the watch deleted, with every place it watches | watch |
+| "undo" on a counting row | keeps the watch; nothing was sent | watch |
 | a trigger's title | opens its link | browser |
 | the box at the bottom, send | builds a new watch from a sentence, as the bot's quick compose did | watch |
 

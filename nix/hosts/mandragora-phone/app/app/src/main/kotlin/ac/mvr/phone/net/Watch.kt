@@ -25,6 +25,9 @@ data class Watcher(
     val state: String = "waiting",
 ) {
     val title: String get() = name.ifBlank { condition ?: "$kind · $target" }
+
+    // What a delete takes: the whole watch, which every place it watches shares.
+    val dropKey: String get() = if (watchId != null) "watch-$watchId" else "watcher-$id"
 }
 
 @Serializable

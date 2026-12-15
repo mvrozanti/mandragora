@@ -1,14 +1,13 @@
 package ac.mvr.phone.state
 
+import ac.mvr.phone.logic.Grace
 import ac.mvr.phone.net.WatchClient
 import ac.mvr.phone.net.WatchHealth
 import ac.mvr.phone.net.WatchTrigger
 import ac.mvr.phone.net.Watcher
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import java.io.IOException
 import java.time.Instant
 
@@ -33,8 +32,8 @@ class WatchStore(private val store: Store) {
     private val triggersFlow = MutableStateFlow<Map<Long, List<WatchTrigger>>>(emptyMap())
     val triggers: StateFlow<Map<Long, List<WatchTrigger>>> = triggersFlow
 
-    private val armedFlow = MutableStateFlow<Long?>(null)
-    val armed: StateFlow<Long?> = armedFlow
+    private val grace = Grace(store.scope)
+    val deleting: StateFlow<Map<String, Long>> = grace.until
 
     private val workingFlow = MutableStateFlow<Set<Long>>(emptySet())
     val working: StateFlow<Set<Long>> = workingFlow
@@ -44,8 +43,6 @@ class WatchStore(private val store: Store) {
 
     private val saidFlow = MutableStateFlow<String?>(null)
     val said: StateFlow<String?> = saidFlow
-
-    private var armJob: Job? = null
 
     suspend fun refresh() {
         runCatching {
@@ -94,34 +91,21 @@ class WatchStore(private val store: Store) {
         refresh()
     }
 
-    fun tapDelete(watcher: Watcher) {
-        if (armedFlow.value == watcher.id) {
-            armJob?.cancel()
-            armedFlow.value = null
-            drop(watcher)
-            return
-        }
-        armedFlow.value = watcher.id
-        armJob?.cancel()
-        armJob = store.scope.launch {
-            delay(4_000)
-            if (armedFlow.value == watcher.id) armedFlow.value = null
-        }
+    fun delete(watcher: Watcher) = grace.start(watcher.dropKey) {
+        store.act { drop(watcher) }.join()
     }
 
-    fun disarm() {
-        armJob?.cancel()
-        armedFlow.value = null
-    }
+    fun undoDelete(watcher: Watcher) = grace.undo(watcher.dropKey)
 
     fun places(watcher: Watcher): Int {
         val watch = watcher.watchId ?: return 1
         return watchersFlow.value?.count { it.watchId == watch } ?: 1
     }
 
-    private fun drop(watcher: Watcher) = busy(watcher.id) {
+    private suspend fun drop(watcher: Watcher) {
         val watch = watcher.watchId
         val dropped = readable { if (watch != null) client.dropWatch(watch) else client.dropWatcher(watcher.id) }
+        watchersFlow.value = watchersFlow.value?.filterNot { it.dropKey == watcher.dropKey }
         if (expandedFlow.value == watcher.id) expandedFlow.value = null
         val places = "${dropped.places} place${if (dropped.places == 1) "" else "s"}"
         saidFlow.value = if (watch != null) "stopped watching ${dropped.condition ?: watcher.title} · $places" else "removed ${watcher.title}"
