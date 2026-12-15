@@ -461,7 +461,7 @@ let
         (mkRow 40 "Who — by program name" yWho)
         (mkTs {
           id = 41;
-          title = "CPU by program";
+          title = "CPU by program — % of one core";
           targets = [ (mkT 0 x.namedCpu "{{groupname}}") ];
           gridPos = pos 0 (yWho + 1) 12 8;
           description = "Named by process-exporter matchers: firefox, kitty, claude, claude-deepseek, hyprland, ea-desktop. One series per program, not per PID and not per cgroup path.";
@@ -555,14 +555,14 @@ let
         })
         (mkStat {
           id = 56;
-          title = "RX today";
+          title = "RX, last 24 h";
           expr = x.rxToday;
           gridPos = pos 12 (ySys + 17) 6 7;
           unit = "bytes";
         })
         (mkStat {
           id = 57;
-          title = "TX today";
+          title = "TX, last 24 h";
           expr = x.txToday;
           gridPos = pos 18 (ySys + 17) 6 7;
           unit = "bytes";
@@ -1096,7 +1096,7 @@ let
     (mkPanel "io-pressure" "stat" "I/O pressure" "percent" [ (tgt xd.psiIo "") ])
     (mkPanel "mem-pressure" "stat" "Memory pressure" "percent" [ (tgt xd.psiMem "") ])
     (mkPanel "cpu-pressure" "stat" "CPU pressure" "percent" [ (tgt xd.psiCpu "") ])
-    (mkPanel "load-core" "stat" "Load per core" "short" [ (tgt xd.loadPc "") ])
+    (mkPanel "load-core" "stat" "Load per core" "percent" [ (tgt xd.loadPc "") ])
     (mkPanel "disk-busy" "stat" "nvme0n1 busy" "percent" [ (tgt xd.diskUtil "") ])
     (mkPanel "mem-used" "stat" "Memory used" "percent" [ (tgt xd.memUsed "") ])
     (mkPanel "pressure" "chart" "Pressure — % of wall time tasks lose" "percent" [
@@ -1115,7 +1115,9 @@ let
     (mkPanel "swap-used" "stat" "Swap used" "decgbytes" [ (tgt xd.swapUsed "") ])
     (mkPanel "load1m" "stat" "Load 1m" "short" [ (tgt xd.load1 "") ])
     (mkPanel "uptime" "stat" "Uptime" "s" [ (tgt xd.uptime "") ])
-    (mkPanel "cpu-prog" "chart" "CPU by program" "percent" [ (tgt xd.namedCpu "{{groupname}}") ])
+    (mkPanel "cpu-prog" "chart" "CPU by program — % of one core" "percent" [
+      (tgt xd.namedCpu "{{groupname}}")
+    ])
     (mkPanel "mem-prog" "bar" "Memory by program" "bytes" [ (tgt xd.namedMem "{{groupname}}") ])
     (mkPanel "swap-prog" "bar" "Swapped out by program" "bytes" [ (tgt xd.namedSwap "{{groupname}}") ])
     (mkPanel "majflt-prog" "bar" "Major faults/s by program" "short" [
@@ -1143,8 +1145,8 @@ let
       (tgt xd.swapOut "out")
       (tgt xd.swapIn "in")
     ])
-    (mkPanel "rx-today" "stat" "RX today" "bytes" [ (tgt xd.rxToday "") ])
-    (mkPanel "tx-today" "stat" "TX today" "bytes" [ (tgt xd.txToday "") ])
+    (mkPanel "rx-today" "stat" "RX, last 24 h" "bytes" [ (tgt xd.rxToday "") ])
+    (mkPanel "tx-today" "stat" "TX, last 24 h" "bytes" [ (tgt xd.txToday "") ])
     (mkPanel "ebpf-rx" "chart" "Top 10 cgroups — WAN TCP RX" "Bps" [ (tgt xd.ebpfRx "{{cgroup}}") ])
     (mkPanel "ebpf-tx" "chart" "Top 10 cgroups — WAN TCP TX" "Bps" [ (tgt xd.ebpfTx "{{cgroup}}") ])
     (mkPanel "cpu-temp" "chart" "CPU temperature" "celsius" [ (tgt xd.cpuTemps "{{label}}") ])

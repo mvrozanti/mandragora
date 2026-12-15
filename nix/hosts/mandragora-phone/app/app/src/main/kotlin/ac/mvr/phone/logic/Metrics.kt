@@ -4,6 +4,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.floor
 
 private const val KIB = 1024.0
 private const val MIB = KIB * 1024
@@ -11,13 +12,13 @@ private const val GIB = MIB * 1024
 private const val TIB = GIB * 1024
 
 fun metricLabel(value: Double, unit: String): String = when (unit) {
-    "percent" -> "%.0f%%".format(Locale.ROOT, value)
+    "percent" -> (if (abs(value) < 10) "%.1f%%" else "%.0f%%").format(Locale.ROOT, value)
     "celsius" -> "%.0f°C".format(Locale.ROOT, value)
     "decgbytes" -> "%.1f G".format(Locale.ROOT, value)
     "s" -> durationLabel(value)
     "bytes" -> bytesLabel(value)
     "Bps" -> bytesLabel(value) + "/s"
-    else -> if (abs(value) >= 100) "%.0f".format(Locale.ROOT, value) else "%.1f".format(Locale.ROOT, value)
+    else -> (if (abs(value) >= 100 || value == floor(value)) "%.0f" else "%.1f").format(Locale.ROOT, value)
 }
 
 fun bytesLabel(value: Double): String {

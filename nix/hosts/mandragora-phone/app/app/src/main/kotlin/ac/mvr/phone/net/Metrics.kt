@@ -14,6 +14,7 @@ data class MetricSeries(
     val size: Int get() = points.size
     fun ts(index: Int): Long = points[index][0].jsonPrimitive.long
     fun value(index: Int): Double = points[index][1].jsonPrimitive.double
+    fun times(): List<Long> = points.indices.map { ts(it) }
     fun last(): Double? = if (points.isEmpty()) null else value(points.size - 1)
 }
 

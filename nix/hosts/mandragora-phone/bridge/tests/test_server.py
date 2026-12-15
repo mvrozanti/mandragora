@@ -4,6 +4,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1167,3 +1168,73 @@ def test_share_proxy_refuses_a_body_over_the_limit(bridge, share, monkeypatch):
     status, body = fetch(f"{bridge}/api/share/api/paste", data=b"content=toolong", headers={"Content-Type": "application/x-www-form-urlencoded"})
     assert (status, body["error"]) == (400, "file too large")
     assert share.seen == []
+
+
+class FakeVictoria(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+    def do_GET(self):
+        owner = cast(VictoriaServer, self.server)
+        url = urllib.parse.urlparse(self.path)
+        params = dict(urllib.parse.parse_qsl(url.query))
+        owner.seen.append((url.path.rsplit("/", 1)[-1], params))
+        body = json.dumps({"data": {"result": owner.rows}}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class VictoriaServer(ThreadingHTTPServer):
+    seen: list[tuple[str, dict]]
+    rows: list[dict]
+
+
+@pytest.fixture
+def victoria(tmp_path, monkeypatch):
+    fake = VictoriaServer(("127.0.0.1", 0), FakeVictoria)
+    fake.seen, fake.rows = [], []
+    threading.Thread(target=fake.serve_forever, daemon=True).start()
+    manifest = tmp_path / "panels.json"
+    manifest.write_text(json.dumps({"panels": [
+        {"key": "cpu", "kind": "chart", "unit": "percent", "targets": [{"expr": "rate(cpu[5m])", "legend": "{{groupname}}"}]},
+        {"key": "mem", "kind": "bar", "unit": "bytes", "targets": [{"expr": "mem", "legend": "{{groupname}}"}]},
+    ]}))
+    monkeypatch.setattr(server, "VICTORIA_URL", f"http://127.0.0.1:{fake.server_address[1]}")
+    monkeypatch.setattr(server, "METRICS_JSON", str(manifest))
+    monkeypatch.setattr(server, "metrics_cache", {})
+    yield fake
+    fake.shutdown()
+    fake.server_close()
+
+
+def test_metrics_answers_the_range_asked_for_even_right_after_another(bridge, victoria):
+    for asked, got in (("1h", "1h"), ("7d", "7d"), ("1h", "1h"), ("nonsense", "6h")):
+        assert fetch(f"{bridge}/api/metrics?range={asked}")[1]["range"] == got
+    assert len([path for path, _ in victoria.seen if path == "query_range"]) == 3
+
+
+def test_metrics_rate_window_covers_the_step(victoria):
+    server.metrics_payload("1h")
+    server.metrics_payload("7d")
+    asked = [params for path, params in victoria.seen if path == "query_range"]
+    assert [(params["query"], params["step"]) for params in asked] == [("rate(cpu[300s])", "30"), ("rate(cpu[5040s])", "5040")]
+
+
+def test_metrics_bars_are_current_values_heaviest_first(victoria):
+    victoria.rows = [
+        {"metric": {"groupname": "small"}, "value": [100, "1"]},
+        {"metric": {"groupname": "a" * 32 + "-app.py"}, "value": [100, "9"]},
+        {"metric": {"groupname": "broken"}, "value": [100, "NaN"]},
+    ]
+    bars = server.metrics_payload("7d")["panels"][1]["series"]
+    assert bars == [{"label": "app.py", "points": [[100, 9.0]]}, {"label": "small", "points": [[100, 1.0]]}]
+
+
+def test_metrics_cgroup_legends_name_the_unit():
+    root = "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice"
+    assert server.render_legend("{{cgroup}}", {"cgroup": f"{root}/seafile-daemon.service"}) == "seafile-daemon"
+    assert server.render_legend("{{cgroup}}", {"cgroup": f"{root}/app-firefox-99999999.scope"}) == "firefox"
+    assert server.render_legend("{{cgroup}}", {"cgroup": f"{root}/tmux-spawn-dead0000-none.scope"}) == "pane dead"
+    assert server.render_legend("", {"cgroup": root}) == ""

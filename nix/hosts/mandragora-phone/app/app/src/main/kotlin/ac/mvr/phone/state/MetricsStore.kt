@@ -17,7 +17,10 @@ class MetricsStore(private val store: Store) {
 
     suspend fun refresh() {
         try {
-            stateFlow.value = store.bridge.metrics(rangeFlow.value)
+            val asked = rangeFlow.value
+            val feed = store.bridge.metrics(asked)
+            if (rangeFlow.value != asked) return
+            stateFlow.value = feed
             freshFlow.value = true
         } catch (err: IOException) {
             freshFlow.value = false

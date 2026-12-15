@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import http.client
 import json
+import math
 import os
 import re
 import shutil
@@ -112,10 +113,12 @@ METRICS_TTL = 10
 METRICS_POINTS = 120
 METRICS_RANGES = {"1h": 3600, "6h": 21600, "24h": 86400, "7d": 604800}
 METRICS_DEFAULT_RANGE = "6h"
+METRICS_WINDOW = 300
 
 SINK_LINE = re.compile(r"^\s*│\s*(?P<default>\*)?\s*(?P<id>\d+)\.\s+(?P<name>.+?)\s+\[vol:\s*(?P<vol>[\d.]+)(?P<muted>\s+MUTED)?\]\s*$")
 LRC_LINE = re.compile(r"^\[(\d+):(\d+(?:\.\d+)?)\](.*)$")
 LEGEND_PLACEHOLDER = re.compile(r"\{\{([a-zA-Z0-9_]+)\}\}")
+STORE_HASH = re.compile(r"^[0-9a-z]{32}-")
 
 volume_lock = threading.Lock()
 lease_lock = threading.Lock()
@@ -125,8 +128,8 @@ money_lock = threading.Lock()
 money_last: dict | None = None
 hub_lock = threading.Lock()
 hub_cache: dict = {"at": 0.0, "payload": None, "refreshing": False}
-metrics_lock = threading.Lock()
-metrics_cache: dict = {"at": 0.0, "payload": None, "refreshing": False}
+metrics_locks = {key: threading.Lock() for key in METRICS_RANGES}
+metrics_cache: dict[str, dict] = {}
 INBOX_FILE = STATE_DIR / "inbox.json"
 INBOX_KEEP = 300
 INBOX_WAIT_MAX = 50
@@ -995,47 +998,78 @@ def hub_state() -> dict:
     return payload
 
 
+def cgroup_title(path: str) -> str:
+    cg = Path(path)
+    if not cg.name.startswith("tmux-spawn-"):
+        return unit_title(cg.name)
+    pane = "pane " + cg.name.removeprefix("tmux-spawn-")[:4]
+    comm, _ = heaviest_comm(cg)
+    return f"{comm} ({pane})" if comm else pane
+
+
+def legend_value(key: str, value: str) -> str:
+    if key == "cgroup":
+        return cgroup_title(value)
+    return STORE_HASH.sub("", value)
+
+
 def render_legend(legend: str, metric: dict) -> str:
     if not legend:
         return ""
-    return LEGEND_PLACEHOLDER.sub(lambda match: str(metric.get(match.group(1), match.group(1))), legend)
+    return LEGEND_PLACEHOLDER.sub(lambda match: legend_value(match.group(1), str(metric.get(match.group(1), match.group(1)))), legend)
 
 
 def metrics_manifest() -> dict:
-    return load_json(METRICS_JSON, {"range": {"default": METRICS_DEFAULT_RANGE, "options": list(METRICS_RANGES)}, "panels": []})
+    return load_json(METRICS_JSON, {"panels": []})
 
 
-def victoria_range(expr: str, start: int, end: int, step: int) -> list[dict]:
-    query = urllib.parse.urlencode({"query": expr, "start": start, "end": end, "step": step})
-    data = fetch_json(f"{VICTORIA_URL}/api/v1/query_range?{query}", timeout=15)
+def metrics_points(values: list) -> list[list]:
+    points = []
+    for ts, value in values:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(number):
+            points.append([int(ts), number])
+    return points
+
+
+def victoria_rows(endpoint: str, params: dict) -> list[dict]:
+    data = fetch_json(f"{VICTORIA_URL}/api/v1/{endpoint}?{urllib.parse.urlencode(params)}", timeout=15)
     rows = []
     for row in (data or {}).get("data", {}).get("result", []):
-        points = []
-        for ts, value in row.get("values") or []:
-            try:
-                points.append([int(ts), float(value)])
-            except (TypeError, ValueError):
-                continue
-        rows.append({"metric": row.get("metric") or {}, "points": points})
+        values = row.get("values") or ([row["value"]] if row.get("value") else [])
+        rows.append({"metric": row.get("metric") or {}, "points": metrics_points(values)})
     return rows
 
 
-def metrics_payload(query: dict) -> dict:
-    manifest = metrics_manifest()
-    range_key = str(query.get("range") or manifest.get("range", {}).get("default") or METRICS_DEFAULT_RANGE)
-    seconds = METRICS_RANGES.get(range_key, METRICS_RANGES[METRICS_DEFAULT_RANGE])
+def victoria_now(expr: str) -> list[dict]:
+    rows = [row for row in victoria_rows("query", {"query": expr}) if row["points"]]
+    return sorted(rows, key=lambda row: row["points"][-1][1], reverse=True)
+
+
+def victoria_range(expr: str, seconds: int) -> list[dict]:
     end = int(time.time())
-    start = end - seconds
-    step = max(int(seconds / METRICS_POINTS), 1)
+    step = max(seconds // METRICS_POINTS, 1)
+    # a 5m rate sampled every 84 minutes would leave most of a 7d chart unmeasured
+    window = f"[{max(step, METRICS_WINDOW)}s]"
+    return victoria_rows("query_range", {"query": expr.replace("[5m]", window), "start": end - seconds, "end": end, "step": step})
+
+
+def metrics_payload(range_key: str) -> dict:
     panels = []
-    for panel in manifest.get("panels", []):
+    for panel in metrics_manifest().get("panels", []):
+        kind = panel.get("kind", "chart")
         series = []
         for target in panel.get("targets", []):
-            for row in victoria_range(target.get("expr", ""), start, end, step):
+            expr = target.get("expr", "")
+            rows = victoria_range(expr, METRICS_RANGES[range_key]) if kind == "chart" else victoria_now(expr)
+            for row in rows:
                 series.append({"label": render_legend(target.get("legend", ""), row["metric"]), "points": row["points"]})
         panels.append({
             "key": panel.get("key", ""),
-            "kind": panel.get("kind", "chart"),
+            "kind": kind,
             "title": panel.get("title", ""),
             "unit": panel.get("unit", "short"),
             "series": series,
@@ -1044,20 +1078,13 @@ def metrics_payload(query: dict) -> dict:
 
 
 def metrics_state(query: dict) -> dict:
-    with metrics_lock:
-        cached = metrics_cache["payload"]
-        if cached is not None and (time.time() - metrics_cache["at"] < METRICS_TTL or metrics_cache["refreshing"]):
-            return cached
-        metrics_cache["refreshing"] = True
-    try:
-        payload = metrics_payload(query)
-        with metrics_lock:
-            metrics_cache["at"] = time.time()
-            metrics_cache["payload"] = payload
-    finally:
-        with metrics_lock:
-            metrics_cache["refreshing"] = False
-    return payload
+    asked = str(query.get("range") or "")
+    range_key = asked if asked in METRICS_RANGES else METRICS_DEFAULT_RANGE
+    with metrics_locks[range_key]:
+        cached = metrics_cache.get(range_key)
+        if cached is None or time.time() - cached["ts"] >= METRICS_TTL:
+            cached = metrics_cache[range_key] = metrics_payload(range_key)
+    return cached
 
 
 def app_state() -> dict:

@@ -101,7 +101,7 @@ fun MetricsScreen(store: Store, onCollapse: () -> Unit) {
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(panels, key = { it.key }) { panel -> MetricPanelView(panel, range) }
+                items(panels, key = { it.key }) { panel -> MetricPanelView(panel, feed?.range ?: range) }
             }
         }
         Notice(store, Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
