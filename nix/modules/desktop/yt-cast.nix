@@ -10,13 +10,24 @@ let
   ];
   escapeSystemdSpecifiers = lib.replaceStrings [ "%" ] [ "%%" ];
   ssdpGroup = "239.255.255.250";
+  # yt-cast-receiver 2.1.0 is broken against YouTube's current lounge API
+  # (upstream breakage, no fixed release yet). Disabled so it stops
+  # crash-looping and paging the phone on every boot; the
+  # yt-cast-upstream-watch timer below pages once when a fixed release lands,
+  # and re-enabling is flipping this flag back to true plus the version bump.
+  ytCastEnabled = false;
   igmpKeepalive = pkgs.writers.writePython3Bin "igmp-keepalive" {
     flakeIgnore = [ "E501" ];
   } (builtins.readFile ../../snippets/igmp-keepalive.py);
+  watchBin = pkgs.writers.writePython3Bin "yt-cast-upstream-watch" {
+    flakeIgnore = [ "E501" ];
+  } (builtins.readFile ../../snippets/yt-cast-upstream-watch.py);
+  notifyBin = import ../../pkgs/mandragora-notify.nix { inherit pkgs; };
 in
 {
   systemd.user.services.yt-cast = {
     description = "yt-cast-mpv — YouTube Cast receiver advertising mandragora-desktop over DIAL";
+    enable = ytCastEnabled;
     wantedBy = [ "hyprland-session.target" ];
     partOf = [ "hyprland-session.target" ];
     after = [ "hyprland-session.target" ];
@@ -72,6 +83,36 @@ in
         "AF_NETLINK"
       ];
       MemoryMax = "64M";
+    };
+  };
+
+  systemd.user.services.yt-cast-upstream-watch = {
+    description = "Page once when a yt-cast-receiver release newer than the pinned one lands";
+    path = [
+      pkgs.curl
+      pkgs.jq
+      pkgs.coreutils
+      pkgs.libnotify
+    ];
+    environment = {
+      MANDRAGORA_REPO = "/etc/nixos/mandragora";
+      MANDRAGORA_NOTIFY_BIN = "${notifyBin}/bin/mandragora-notify";
+      MANDRAGORA_NOTIFY_SOURCE = "yt-cast";
+      MANDRAGORA_NOTIFY_TITLE = "yt-cast";
+    };
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${watchBin}/bin/yt-cast-upstream-watch";
+    };
+  };
+
+  systemd.user.timers.yt-cast-upstream-watch = {
+    description = "Daily: is there a fixed yt-cast-receiver release?";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "daily";
+      Persistent = true;
+      RandomizedDelaySec = "2h";
     };
   };
 
