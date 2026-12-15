@@ -214,7 +214,7 @@ data class ZoxideList(val ok: Boolean = false, val home: String = "", val entrie
 data class CodeProvider(val id: String, val name: String = id, val models: Map<String, JsonObject> = emptyMap())
 
 @Serializable
-data class SessionSettings(val providerID: String? = null, val modelID: String? = null, val mode: String = "default", val effort: String? = null)
+data class SessionSettings(val providerID: String? = null, val modelID: String? = null, val mode: String = "auto", val effort: String? = null)
 
 @Serializable
 data class CodeProviders(
