@@ -47,7 +47,8 @@ sent or deleted, each stack's `.gitignore` protects remote-only runtime state
 from `--delete`. A `.no-deploy` marker or `RETIRED.md` keeps a stack out of the
 driver entirely: `cv`, `fin`, `ofin` build from external repos and are deployed
 by running their guarded `deploy.sh`; `loki`, `manifold`, `seafile`
-hold live-only state; `music` publishes renders, not repository files.
+hold live-only state. `music` deploys its page here; its map and previews come
+from the desktop through `compose/music/publish.sh`.
 
 Enrolled 2026-10-12 (live verified equal to master): axon, demo, filebrowser,
 fly, food, gokapi, gource, hub, kl, lenia, logs, meme, mvr-api, nb,
@@ -108,7 +109,7 @@ Several stacks are thin **reverse-proxy shims**: an `alpine` container that only
 |---|---|---|---|
 | `stt` | `stt.mvr.ac` | Speech-to-text UI | `100.115.80.79:8091` |
 | `meme` | `meme.mvr.ac` | Meme search + tagger | `100.115.80.79:8093` |
-| `music` | `music.mvr.ac` | Emotion-tagging music explorer | `100.115.80.79:8094` |
+| `music` | `music.mvr.ac` | Song map, plus the emotion explorer at `/emotion/` | `./static`, `100.115.80.79:8094` |
 | `kl` | `kl.mvr.ac` | (desktop service) | `100.115.80.79:6900` |
 | `semantic` | `semantic.mvr.ac` | LLM semantic-arithmetic visualizer (API + web split) | `100.115.80.79:8000` / `:3001` |
 | `voice` | `voice.mvr.ac` | (desktop voice service) — **live-only, not in repo** | `100.115.80.79` |

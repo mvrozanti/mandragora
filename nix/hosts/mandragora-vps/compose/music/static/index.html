@@ -3,26 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>music.mvr.ac — songs, taken apart</title>
-<meta name="description" content="A visual essay for every song: waveform, spectrum, harmony, rhythm, texture, structure, stereo field, feeling, chaos, grammar.">
-<link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css">
+<meta name="theme-color" content="">
+<title>Song map</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="css/map.css">
+<script src="theme.js" data-endpoint="/api/theme" data-poll="0"></script>
 </head>
-<body class="index">
-<header class="masthead">
-  <p class="brand mono">music.mvr.ac</p>
-  <h1 class="site-title">Songs, taken apart.</h1>
-  <p class="site-sub">Each track is dissected into eleven chapters of signal, structure, feeling and grammar — a printed monograph crossed with a laboratory instrument. Choose a record.</p>
-</header>
-<main>
-  <section id="tiles" class="tiles" aria-label="tracks"></section>
-  <p id="empty" class="empty mono" hidden>no tracks yet</p>
-</main>
-<footer class="site-foot">
-  <span class="mono">an mvr.ac instrument</span>
-  <nav class="mono"><a href="https://hub.mvr.ac">hub.mvr.ac</a><a href="/emotion/">the explorer</a></nav>
-</footer>
-<noscript><p class="status mono">this instrument needs javascript</p></noscript>
-<script type="module" src="js/index.js"></script>
+<body>
+<canvas id="map" aria-label="Map of every song; songs near each other sound alike"></canvas>
+<div class="find">
+  <input id="find" class="mv-input" type="search" placeholder="Find a song or artist" autocomplete="off" spellcheck="false" aria-label="Find a song or artist">
+  <p id="status" role="status">Loading the songs</p>
+</div>
+<p id="scale" hidden>Numbers are distances: 0 is the same sound, 100 is two random songs.</p>
+<div id="tip" hidden></div>
+<audio id="peek" preload="auto" loop></audio>
+<script type="module" src="js/map.js"></script>
 </body>
 </html>

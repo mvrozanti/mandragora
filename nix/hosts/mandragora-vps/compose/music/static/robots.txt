@@ -1,4 +1,2 @@
 User-agent: *
-Allow: /
-Disallow: /audio/
-Disallow: /emotion/
+Disallow: /

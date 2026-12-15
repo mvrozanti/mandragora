@@ -18,17 +18,17 @@ services:
       caddy.header.-Server: ""
       caddy.encode: zstd gzip
       caddy.redir: "/emotion /emotion/ 308"
-      caddy.@gated.path: "${MUSIC_GATED_PATHS:-/audio/*}"
+      caddy.forward_auth: "authelia:9091"
+      caddy.forward_auth.uri: "/api/authz/forward-auth"
+      caddy.forward_auth.copy_headers: "Remote-User Remote-Groups Remote-Name Remote-Email"
+      caddy.@theme.path: "/api/theme /api/theme/*"
       caddy.0_handle_path: "/emotion/*"
-      caddy.0_handle_path.forward_auth: "authelia:9091"
-      caddy.0_handle_path.forward_auth.uri: "/api/authz/forward-auth"
-      caddy.0_handle_path.forward_auth.copy_headers: "Remote-User Remote-Groups Remote-Name Remote-Email"
       caddy.0_handle_path.reverse_proxy: "${MUSIC_UPSTREAM:-100.115.80.79:8094}"
-      caddy.1_handle: "@gated"
-      caddy.1_handle.forward_auth: "authelia:9091"
-      caddy.1_handle.forward_auth.uri: "/api/authz/forward-auth"
-      caddy.1_handle.forward_auth.copy_headers: "Remote-User Remote-Groups Remote-Name Remote-Email"
-      caddy.1_handle.reverse_proxy: "{{upstreams 80}}"
+      caddy.1_handle: "@theme"
+      caddy.1_handle.rewrite: "* /api/theme?colors=1"
+      caddy.1_handle.reverse_proxy: "host.docker.internal:6684"
+      caddy.1_handle.reverse_proxy.transport: http
+      caddy.1_handle.reverse_proxy.transport.dial_timeout: "2s"
       caddy.2_handle.reverse_proxy: "{{upstreams 80}}"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost/"]
