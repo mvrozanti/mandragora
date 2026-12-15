@@ -24,12 +24,19 @@ in
       Type = "simple";
       ExecStart = "${pkgs.yt-cast-mpv}/bin/yt-cast-mpv";
       Restart = "on-failure";
-      RestartSec = "10s";
-      # Startup needs to reach YouTube's lounge API once; without internet the
-      # pairing call fails uncaught and the process exits. Back off instead of
-      # crash-looping, and keep retrying so it self-heals when the net returns.
-      RestartSteps = 4;
-      RestartMaxDelaySec = "5min";
+      RestartSec = "1min";
+      # Startup reaches YouTube's lounge API once; without internet, or while
+      # YouTube's API rejects the pairing session (upstream breakage in
+      # yt-cast-receiver 2.1.0, no fixed release yet), the process exits
+      # uncaught. Back off exponentially so a transient outage self-heals,
+      # but bound the retries so a multi-day upstream breakage stops
+      # crash-looping and stops paging the phone. Once the start limit is
+      # hit the unit stays failed until a reboot or:
+      #   systemctl --user reset-failed yt-cast && systemctl --user restart yt-cast
+      RestartSteps = 6;
+      RestartMaxDelaySec = "1h";
+      StartLimitIntervalSec = "1day";
+      StartLimitBurst = 12;
       Environment = [
         "YT_CAST_DEVICE_NAME=${deviceName}"
         "YT_CAST_PORT=${toString port}"
