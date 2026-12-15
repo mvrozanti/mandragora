@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Notify (once) when a yt-cast-receiver release newer than the pinned one lands.
 
 yt-cast-receiver 2.1.0 is broken against YouTube's current lounge API, so the
