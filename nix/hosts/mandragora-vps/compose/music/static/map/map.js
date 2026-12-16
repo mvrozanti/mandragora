@@ -106,7 +106,7 @@ function paint() {
   ctx.clearRect(0, 0, W, H);
   const near = picked >= 0 ? D.nn[picked] : [], artistSongs = sameArtist(hover);
   const quiet = picked >= 0 || found || artistSongs.length > 1;
-  const r = Math.min(9 + view.z * 0.5, 15);
+  const r = Math.max(3.5, Math.min(W * 0.006 + view.z * 0.3, 13));
 
   ctx.globalAlpha = quiet ? 0.5 : 1;
   if (picked >= 0 && prox) {
