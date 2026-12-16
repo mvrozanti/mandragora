@@ -106,6 +106,8 @@ NOTIFY_SEND = os.environ.get("PHONE_BRIDGE_NOTIFY_SEND", "notify-send")
 FORWARD_FILE = Path(os.environ.get("PHONE_BRIDGE_FORWARD_FILE") or STATE_DIR / "forward.json")
 FORWARD_CHANGED = ["pkill", "-RTMIN+16", "-x", r"(\.waybar-wrapped|waybar)"]
 PROC_ROOT = Path(os.environ.get("PHONE_BRIDGE_PROC", "/proc"))
+# The value is the Firefox profile name (declared in home.nix); a notification
+# for these packages is suppressed while that profile runs on the desktop.
 DESK_TWINS = {"com.whatsapp": "whatsapp", "com.whatsapp.w4b": "whatsapp"}
 VICTORIA_URL = os.environ.get("PHONE_BRIDGE_VICTORIA", "http://127.0.0.1:8428")
 METRICS_JSON = os.environ.get("PHONE_BRIDGE_METRICS_JSON")

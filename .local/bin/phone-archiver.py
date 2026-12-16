@@ -86,6 +86,8 @@ def download_router(_path):
     return DOWNLOAD_ROOT
 
 
+# Each label pairs with a DRAINED label in phone-media.py and a
+# PhoneInbox/<label> tmpfiles dir; keep them in sync.
 BUCKETS = [
     ("dcim", camera_router),
     ("pictures", camera_router),

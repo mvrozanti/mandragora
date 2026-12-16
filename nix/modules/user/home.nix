@@ -29,6 +29,16 @@ let
     ]
   );
   walToRgbEnv = pkgs.python3.withPackages (ps: with ps; [ openrgb-python ]);
+  kioskFirefox = {
+    settings = {
+      "toolkit.legacyUserProfileCustomizations.stylesheets" = true;
+      "browser.tabs.inTitlebar" = 0;
+      "browser.uidensity" = 1;
+      "widget.wayland.vsync.enabled" = false;
+      "gfx.webrender.compositor" = false;
+    };
+    userChrome = builtins.readFile ../../snippets/firefox-userchrome-kiosk.css;
+  };
 in
 {
   imports = [
@@ -280,6 +290,8 @@ in
       pkgs.writeShellScriptBin "steam" "exec app-scope --name steam -- /run/current-system/sw/bin/steam \"$@\""
     ))
     (pkgs.writeShellScriptBin "smart-launch" (builtins.readFile ../../../.local/bin/smart-launch.sh))
+    (pkgs.writeShellScriptBin "whatsapp-web" (builtins.readFile ../../../.local/bin/whatsapp-web.sh))
+    (pkgs.writeShellScriptBin "chess-com" (builtins.readFile ../../../.local/bin/chess-com.sh))
     (pkgs.writeShellScriptBin "open-follow" (builtins.readFile ../../../.local/bin/open-follow.sh))
     (pkgs.writeShellScriptBin "obsidian-launch" (
       builtins.readFile ../../../.local/bin/obsidian-launch.sh
@@ -503,29 +515,13 @@ in
       };
       userChrome = builtins.readFile ../../snippets/firefox-userchrome-default.css;
     };
-    profiles.chess = {
+    profiles.chess = kioskFirefox // {
       id = 2;
       name = "chess";
-      settings = {
-        "toolkit.legacyUserProfileCustomizations.stylesheets" = true;
-        "browser.tabs.inTitlebar" = 0;
-        "browser.uidensity" = 1;
-        "widget.wayland.vsync.enabled" = false;
-        "gfx.webrender.compositor" = false;
-      };
-      userChrome = builtins.readFile ../../snippets/firefox-userchrome-kiosk.css;
     };
-    profiles.whatsapp = {
+    profiles.whatsapp = kioskFirefox // {
       id = 1;
       name = "whatsapp";
-      settings = {
-        "toolkit.legacyUserProfileCustomizations.stylesheets" = true;
-        "browser.tabs.inTitlebar" = 0;
-        "browser.uidensity" = 1;
-        "widget.wayland.vsync.enabled" = false;
-        "gfx.webrender.compositor" = false;
-      };
-      userChrome = builtins.readFile ../../snippets/firefox-userchrome-kiosk.css;
     };
   };
 

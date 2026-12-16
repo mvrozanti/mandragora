@@ -960,9 +960,10 @@ def test_a_phone_notification_shows_on_the_desktop(desktop):
     assert shown() == ["--print-id|--app-name|Telegram|--icon|phone|--|ana|-oi|"]
 
 
-def test_whatsapp_stays_on_the_phone_while_it_is_open_on_the_desktop(desktop):
+@pytest.mark.parametrize("package", ["com.whatsapp", "com.whatsapp.w4b"])
+def test_whatsapp_stays_on_the_phone_while_it_is_open_on_the_desktop(desktop, package):
     launch, shown = desktop
-    note = {"package": "com.whatsapp", "app": "WhatsApp", "title": "ana", "text": "oi"}
+    note = {"package": package, "app": "WhatsApp", "title": "ana", "text": "oi"}
     assert server.phone_notify(note)["shown"] is True
     launch(11, ".firefox-wrapped", "-P", "whatsapp", "--new-instance", "--url", "https://web.whatsapp.com")
     assert server.phone_notify(note) == {"shown": False, "reason": "WhatsApp is open on the desktop"}

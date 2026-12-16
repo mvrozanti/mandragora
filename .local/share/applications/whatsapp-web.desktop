@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=WhatsApp
-Exec=env MOZ_ENABLE_WAYLAND=0 MOZ_APP_REMOTINGNAME=whatsapp-web firefox -P whatsapp --new-instance --url https://web.whatsapp.com
+Exec=smart-launch whatsapp-web whatsapp-web
 Icon=@icon@
 Type=Application
 Categories=Network;InstantMessaging;

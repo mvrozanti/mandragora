@@ -17,6 +17,8 @@ INBOX = Path(os.environ.get("PHONE_MEDIA_INBOX", "~/Pictures/PhoneInbox")).expan
 ARCHIVE_INDEX = Path(os.environ.get("PHONE_MEDIA_ARCHIVE_INDEX", "~/.cache/phone-archiver-hashes.json")).expanduser()
 LEDGER = Path(os.environ.get("PHONE_MEDIA_LEDGER", "~/.local/state/phone-media/archive.json")).expanduser()
 RETENTION_DAYS = int(os.environ.get("PHONE_MEDIA_RETENTION_DAYS", "30"))
+# Each label pairs with a BUCKETS key in phone-archiver.py and a
+# PhoneInbox/<label> tmpfiles dir; a rename must touch all three files.
 DRAINED = (
     ("Android/media/com.whatsapp/WhatsApp/Media/", "whatsapp"),
     ("DCIM/", "dcim"),
