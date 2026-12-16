@@ -108,6 +108,7 @@ SCREEN_REVIEW_ROWS = ["Submit answers", "Cancel"]
 SCREEN_MORE = re.compile(r"^\s*([↑↓]) \d+ more\b")
 OWN_ROW = "Type something else"
 SCREEN_OWN = re.compile(r"^type something(?: else)?\.?$", re.I)
+SCREEN_HELD = re.compile(r"^\s*Send or clear your message to answer\b.*ctrl\+s to stash\s*$")
 SCREEN_ASK = re.compile(r"^\s*Ask(?:\s{2,}| · )")
 SCREEN_SUBMIT = re.compile(r"^\s*(❯)?\s*(?:Submit|Next)\s*$")
 SCREEN_BORDER = re.compile(r"^│ ?")
@@ -117,6 +118,7 @@ SCREEN_MENU_END = re.compile(r"enter to (?:confirm|select|continue)|esc to (?:ex
 SCREEN_STEP_SECONDS = 0.15
 # Ctrl+U clears one wrapped line at a time, and a dictated answer can fill a dozen.
 SCREEN_REPEATS = 40
+SCREEN_FREE_TRIES = 16
 SCREEN_KEYS = {"escape": "Escape", "next": "Right", "previous": "Left", "up": "Up", "down": "Down", "enter": "Enter"}
 # A screen no parser reads still goes out with keys that drive it, so a card never arrives without a way to answer.
 SCREEN_RAW_OPTIONS = [
@@ -2166,6 +2168,17 @@ async def screens(request: web.Request) -> web.Response:
     return web.json_response(list(bridge_of(request).screens.values()))
 
 
+async def free_dialog(bridge: Bridge, sid: str, live: dict, pane: str) -> dict | None:
+    """Sets the half-typed prompt aside and returns the dialog once the keyboard is on it."""
+    await asyncio.to_thread(tmux, "send-keys", "-t", pane, "C-s")
+    for _ in range(SCREEN_FREE_TRIES):
+        await asyncio.sleep(SCREEN_STEP_SECONDS)
+        now = await bridge.sync_screen(sid, live, patient=False)
+        if now is not None and not now.get("held") and any(option["current"] for option in now["options"]):
+            return now
+    return None
+
+
 async def press_screen(request: web.Request) -> web.Response:
     bridge = bridge_of(request)
     sid = request.match_info["sid"]
@@ -2186,13 +2199,18 @@ async def press_screen(request: web.Request) -> web.Response:
             return json_error("that option is gone", 409)
     elif key not in SCREEN_KEYS:
         return json_error("unknown key", 400)
-    steps = screen_keys(current, key, said)
-    if steps is None:
-        return json_error("the desktop's cursor is not on that question's choices; answer it there", 409)
     try:
         pane = await asyncio.to_thread(pane_of, int(live["pid"]))
         if pane is None:
             return json_error("that session runs outside tmux; answer it there", 409)
+        if current.get("held"):
+            # Until the half-typed prompt is set aside, every key would be typed into it instead of reaching the dialog.
+            current = await free_dialog(bridge, sid, live, pane)
+            if current is None:
+                return json_error("the desktop prompt holds a draft that ctrl+s could not set aside; clear it there", 409)
+        steps = screen_keys(current, key, said)
+        if steps is None:
+            return json_error("the desktop's cursor is not on that question's choices; answer it there", 409)
         await asyncio.to_thread(press_into, pane, steps)
     except (RuntimeError, OSError, subprocess.SubprocessError, ValueError) as err:
         return json_error(f"could not reach the desktop terminal: {str(err)[:120]}", 503)
@@ -3029,7 +3047,21 @@ def pending_tools(sid: str) -> list[dict]:
     return pending
 
 
+def held_at(lines: list[str]) -> int | None:
+    """The line under a dialog that a half-typed prompt keeps the keyboard from. The prompt box has to follow it, since a transcript can quote the line."""
+    at = next((n for n in range(len(lines) - 1, -1, -1) if SCREEN_HELD.match(lines[n])), None)
+    if at is None:
+        return None
+    rule = next((n for n in range(at + 1, len(lines)) if SCREEN_RULE.match(lines[n])), None)
+    return at if rule is not None and rule + 1 < len(lines) and lines[rule + 1].startswith("❯") else None
+
+
 def read_screen(screen: str, pending: list[dict], previous: dict | None) -> dict | None:
+    lines = screen.splitlines()
+    at = held_at(lines)
+    if at is not None:
+        parsed = read_screen("\n".join(lines[:at]), pending, previous)
+        return parsed and parsed | {"held": True}
     questions = asked_questions(pending)
     asked = read_question([line.rstrip() for line in screen.splitlines()], questions, previous) if questions else None
     if asked is not None:
@@ -3043,7 +3075,7 @@ def read_screen(screen: str, pending: list[dict], previous: dict | None) -> dict
 
 def screen_id(sid: str, parsed: dict, pending: list[dict]) -> str:
     # A dialog can show a moment before its call reaches the transcript; naming the call makes the fuller reading a new screen.
-    seed = json.dumps([sid, [tool["name"] for tool in pending], parsed["body"], [(o["key"], o["label"], o["current"], o.get("checked"), o.get("picked")) for o in parsed["options"]], parsed.get("below")], ensure_ascii=False)
+    seed = json.dumps([sid, [tool["name"] for tool in pending], parsed["body"], [(o["key"], o["label"], o["current"], o.get("checked"), o.get("picked")) for o in parsed["options"]], parsed.get("below"), parsed.get("held", False)], ensure_ascii=False)
     return "scr_" + sha1(seed.encode("utf-8")).hexdigest()[:16]
 
 
@@ -3080,6 +3112,7 @@ def screen_payload(sid: str, live: dict, previous: dict | None) -> dict | None:
         "asked": parsed.get("asked", False),
         "solo": parsed.get("solo", False),
         "known": parsed.get("known", {}),
+        "held": parsed.get("held", False),
         "raw": parsed.get("raw", False),
     }
 

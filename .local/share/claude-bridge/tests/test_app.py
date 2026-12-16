@@ -1193,3 +1193,52 @@ def test_a_dialog_seen_before_its_call_is_read_again_once_the_call_is_there(monk
     late = app.screen_payload("s1", {"pid": 1}, early)
     assert late is not None and late["tabs"] and late["title"] == ASKED[0]["question"]
     assert app.screen_payload("s1", {"pid": 1}, late) is late
+
+
+HELD = f"""  Send or clear your message to answer · ctrl+s to stash
+
+{RULE}
+❯ 1. half typed
+{RULE}
+  [Opus 5.5] │ m
+  ⏵⏵ auto mode on (shift+tab to cycle)
+"""
+
+
+def test_a_dialog_kept_waiting_by_a_half_typed_prompt_says_so():
+    footer = "  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel\n"
+    held = asked_screen(ASK_MULTI.replace(footer, HELD).replace("  ❯ 1.", "    1."))
+    assert held["held"] and held["title"] == ASKED[0]["question"]
+    assert [o["label"] for o in held["options"][:2]] == ["Drop quality, don't stop", "A save-data switch"]
+    assert not any(o["current"] for o in held["options"])
+    assert app.screen_id("s1", held, []) != app.screen_id("s1", held | {"held": False}, [])
+    permission = app.read_screen(PERMISSION.replace(" ❯ 1.", "   1.") + HELD, [{"name": "Bash", "input": {}}], None)
+    assert permission is not None and permission["held"] and [o["key"] for o in permission["options"]] == ["1", "2", "3"]
+
+
+def test_a_transcript_quoting_the_held_line_does_not_hold_the_dialog():
+    quoted = "  Send or clear your message to answer · ctrl+s to stash\n" + ASK_MULTI
+    assert not asked_screen(quoted).get("held")
+
+
+class HeldBridge:
+    """A bridge whose dialog is seen held, then half drawn, then free."""
+
+    def __init__(self, *seen: dict | None):
+        self.seen = list(seen)
+
+    async def sync_screen(self, sid: str, live: dict, patient: bool = True) -> dict | None:
+        return self.seen.pop(0) if len(self.seen) > 1 else self.seen[0]
+
+
+def test_a_held_dialog_is_freed_with_one_ctrl_s(monkeypatch):
+    sent = []
+    monkeypatch.setattr(app, "tmux", lambda *args: sent.append(args))
+    monkeypatch.setattr(app, "SCREEN_STEP_SECONDS", 0)
+    held = asked_screen(ASK_MULTI + HELD)
+    free = asked_screen(ASK_MULTI)
+    undrawn = free | {"options": [o | {"current": False} for o in free["options"]]}
+    freed = app.asyncio.run(app.free_dialog(cast(app.Bridge, HeldBridge(held, None, undrawn, free)), "s1", {}, "%1"))
+    assert freed is free
+    assert sent == [("send-keys", "-t", "%1", "C-s")]
+    assert app.asyncio.run(app.free_dialog(cast(app.Bridge, HeldBridge(held)), "s1", {}, "%1")) is None
