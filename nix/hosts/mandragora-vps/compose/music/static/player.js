@@ -58,6 +58,7 @@ function load(at = 0) {
   title.firstElementChild.textContent = document.title = s.t;
   title.title = s.t;
   $('length').textContent = clock(s.s);
+  document.body.classList.remove('idle');
   fitTitle(title); sayArtist(); showTime(); showShape(i);
   list.querySelector('[aria-current]')?.removeAttribute('aria-current');
   rows[i].firstChild.setAttribute('aria-current', 'true');
@@ -233,6 +234,7 @@ const narrow = matchMedia('(max-width: 760px)'), tab = () => document.body.datas
 
 function layOut() {
   document.body.classList.toggle('compact', tab() !== 'player' || (narrow.matches && document.body.classList.contains('songs')));
+  document.body.classList.toggle('idle', current() < 0);
   $('songs').setAttribute('aria-expanded', String(document.body.classList.contains('songs')));
   title.removeAttribute('style'); fitTitle(title);
   const wide = $('viz').clientWidth, hidden = narrow.matches || document.body.classList.contains('immersive') ? 0 : 96;
