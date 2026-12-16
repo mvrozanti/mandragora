@@ -187,6 +187,7 @@ data class ScreenAsk(
     val step: Int = -1,
     val review: Boolean = false,
     val multiple: Boolean = false,
+    val solo: Boolean = false,
 )
 
 @Serializable

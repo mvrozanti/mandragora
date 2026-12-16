@@ -104,12 +104,19 @@ SCREEN_TAB = re.compile(r"^([☐☒✔])\s+(.+)$")
 SCREEN_BOX = re.compile(r"^\[([ ✔])\]\s+(.*)$")
 SCREEN_ASIDE = re.compile(r"^chat about this$", re.I)
 SCREEN_REVIEW = "Review your answers"
+SCREEN_REVIEW_ROWS = ["Submit answers", "Cancel"]
+SCREEN_MORE = re.compile(r"^\s*([↑↓]) \d+ more\b")
+OWN_ROW = "Type something else"
+SCREEN_OWN = re.compile(r"^type something(?: else)?\.?$", re.I)
+SCREEN_ASK = re.compile(r"^\s*Ask(?:\s{2,}| · )")
 SCREEN_SUBMIT = re.compile(r"^\s*(❯)?\s*(?:Submit|Next)\s*$")
 SCREEN_BORDER = re.compile(r"^│ ?")
 SCREEN_PICKED = re.compile(r"\s+✔$")
 SCREEN_CURSOR = re.compile(r"^(\s*)❯\s+(\S.*?)\s*$")
 SCREEN_MENU_END = re.compile(r"enter to (?:confirm|select|continue)|esc to (?:exit|cancel|go back)", re.I)
 SCREEN_STEP_SECONDS = 0.15
+# Ctrl+U clears one wrapped line at a time, and a dictated answer can fill a dozen.
+SCREEN_REPEATS = 40
 SCREEN_KEYS = {"escape": "Escape", "next": "Right", "previous": "Left", "up": "Up", "down": "Down", "enter": "Enter"}
 # A screen no parser reads still goes out with keys that drive it, so a card never arrives without a way to answer.
 SCREEN_RAW_OPTIONS = [
@@ -1382,7 +1389,7 @@ class Bridge:
                 "header": item.get("header", ""),
                 "options": [{"label": o.get("label", ""), "description": o.get("description", "")} for o in item.get("options") or [] if isinstance(o, dict)],
                 "multiple": bool(item.get("multiSelect")),
-                "custom": False,
+                "custom": True,
             })
         payload = {"id": "que_" + uuid.uuid4().hex[:16], "sessionID": sid, "questions": questions}
         ask = Ask("question", payload, asyncio.get_running_loop().create_future())
@@ -1394,7 +1401,8 @@ class Bridge:
         self.bus.emit("question.replied", {"sessionID": sid, "requestID": payload["id"], "answers": answers})
         chosen = {}
         for question, picked in zip(questions, answers, strict=False):
-            chosen[question["question"]] = ", ".join(picked)
+            if picked:
+                chosen[question["question"]] = ", ".join(picked)
         return PermissionResultAllow(updated_input={**data, "answers": chosen})
 
     def reply(self, ask_id: str, value) -> bool:
@@ -2591,6 +2599,8 @@ def press_into(pane: str, steps: list[tuple[str, str]]) -> None:
             time.sleep(SCREEN_STEP_SECONDS)
         if kind == "text":
             tmux("send-keys", "-t", pane, "-l", "--", value)
+        elif kind == "repeat":
+            tmux("send-keys", "-t", pane, "-N", str(SCREEN_REPEATS), value)
         else:
             tmux("send-keys", "-t", pane, value)
 
@@ -2729,6 +2739,155 @@ def parse_screen(screen: str) -> dict | None:
     }
 
 
+def squashed(text: str) -> str:
+    return re.sub(r"[\W_]+", "", text)
+
+
+def option_rows(lines: list[str]) -> list[tuple[int, int, str]]:
+    """Each numbered row as (line, number, label), leaving out numbered lists inside a question or a description."""
+    hits = [(n, match) for n, line in enumerate(lines) if (match := SCREEN_OPTION.match(line))]
+    if not hits:
+        return []
+    column = next((m.start(2) for n, m in hits if "❯" in lines[n][: m.start(2)]), min(m.start(2) for _, m in hits))
+    rows: list[tuple[int, int, str]] = []
+    for n, match in hits:
+        number = int(match.group(2))
+        if match.start(2) != column:
+            continue
+        rows = [*rows, (n, number, match.group(3))] if rows and number == rows[-1][1] + 1 else [(n, number, match.group(3))]
+    return rows
+
+
+def question_done(bar: str | None, headers: list[str]) -> list[bool] | None:
+    if bar is None:
+        return None
+    at = match.end() if (match := SCREEN_ASK.match(bar)) else 0
+    done = []
+    for header in headers:
+        found = bar.find(header, at)
+        if found < 0:
+            return None
+        at = found + len(header)
+        done.append(re.match(r'"? ✔', bar[at:]) is not None)
+    return done
+
+
+def question_shown(questions: list[dict], rows: list[tuple[int, int, str]], prose: str, cut: set[str], previous: dict | None) -> int | None:
+    """Which question the rows on screen belong to. A short window hides rows and words, and says so with "↑ 2 more"."""
+    said = squashed(prose)
+    fits = []
+    for n, question in enumerate(questions):
+        labels = [str(o.get("label", "")) for o in question["options"]]
+        numbers = [number for _, number, _ in rows]
+        if numbers[-1] > len(labels) + 1 or (numbers[0] != 1 and "↑" not in cut) or (numbers[-1] <= len(labels) and "↓" not in cut):
+            continue
+        if any((SCREEN_BOX.match(raw) is not None) != bool(question.get("multiSelect")) for _, _, raw in rows):
+            continue
+        shown = [(labels[number - 1], raw) for _, number, raw in rows if number <= len(labels)]
+        if not all(squashed(label).startswith(squashed(SCREEN_PICKED.sub("", SCREEN_BOX.sub(r"\2", raw)))) for label, raw in shown):
+            continue
+        worded = bool(said) and squashed(str(question["question"])).endswith(said)
+        held = previous is not None and previous.get("title") == question["question"]
+        if shown or worded or held:
+            fits.append((worded, held, -n))
+    return -max(fits)[2] if fits else None
+
+
+def read_question(lines: list[str], questions: list[dict], previous: dict | None) -> dict | None:
+    """The question dialog Claude Code draws since 2.1.348. What was asked comes from the call itself; the pane only
+    says which question shows and what is picked, so wrapping, cropping or a new look cannot garble the card."""
+    # A named session draws a rule under the dialog as well, so it lies between the two rules around its last row.
+    last = max((n for n, line in enumerate(lines) if SCREEN_OPTION.match(line)), default=0)
+    rules = [n for n, line in enumerate(lines) if SCREEN_RULE.match(line)]
+    region = lines[max((n + 1 for n in rules if n < last), default=0) : min((n for n in rules if n > last), default=len(lines))]
+    rows = option_rows(region)
+    if not rows or not questions or any(SCREEN_TABS.match(line) for line in region):
+        return None
+    top = rows[0][0]
+    above = [line for line in region[:top] if line.strip() and not SCREEN_MORE.match(line)]
+    # The tab bar wraps in a narrow window and its first lines scroll away in a short one, so it ends at "Submit", wherever it starts.
+    ends = next((n + 1 for n, line in enumerate(above) if line.endswith("Submit") and not line.lstrip().startswith("│")), 0)
+    ends = ends or int(bool(above) and SCREEN_ASK.match(above[0]) is not None)
+    bar = " ".join([above[0].rstrip(), *(line.strip() for line in above[1:ends])]) if ends and SCREEN_ASK.match(above[0]) else None
+    words = above[ends:]
+    prose = [line.strip().removeprefix("│").strip() for line in words if line.lstrip().startswith("│")] or [line.strip() for line in words[-1:]]
+    cut = {match.group(1) for line in region if (match := SCREEN_MORE.match(line))}
+    cursor = next((n for n, line in enumerate(region) if line.lstrip().startswith("❯")), None)
+    below = cursor is not None and SCREEN_SUBMIT.match(region[cursor]) is not None
+    headers = [str(q.get("header", "")) for q in questions]
+    several = len(questions) > 1
+    done = question_done(bar, headers) if several else [False]
+    if done is None:
+        kept = [step["done"] for step in (previous or {}).get("steps") or []]
+        done = kept[: len(headers)] if len(kept) == len(headers) + 1 else [False] * len(headers)
+    shared = {"body": textwrap.dedent("\n".join(region[:top])).strip(), "context": "", "below": below, "asked": True, "solo": not several}
+
+    if [raw for _, _, raw in rows] == SCREEN_REVIEW_ROWS:
+        answers: list[str] = []
+        for line in words:
+            if re.match(r"^ {2}\S.*?:\s{2,}\S", line) or not answers:
+                answers.append(re.sub(r":\s{2,}", ": ", line.strip(), count=1))
+            else:
+                answers[-1] += " " + line.strip()
+        options = [
+            {"key": str(number), "label": raw, "detail": "", "text": False, "value": "", "current": n == cursor, "checked": None, "picked": False, "aside": False}
+            for n, number, raw in rows
+        ]
+        steps = [{"label": h, "done": d} for h, d in zip(headers, done, strict=True)] + [{"label": "Submit", "done": False}]
+        return {**shared, "question": SCREEN_REVIEW, "title": SCREEN_REVIEW, "context": "\n".join(answers), "options": options, "tabs": True, "steps": steps, "step": len(headers), "review": True, "multiple": False, "known": (previous or {}).get("known") or {}}
+
+    index = question_shown(questions, rows, " ".join(prose), cut, previous)
+    if index is None:
+        return None
+    asked = questions[index]
+    multiple = bool(asked.get("multiSelect"))
+    title = str(asked["question"])
+    known = (previous or {}).get("known") or {}
+    before = {o["key"]: o for o in known.get(title, [])}
+    seen: dict[int, tuple[int, str]] = {}
+    for k, (n, number, _) in enumerate(rows):
+        column = len(region[n]) - len(region[n].lstrip(" ❯"))
+        block = [region[n].lstrip(" ❯")]
+        for line in region[n + 1 : rows[k + 1][0] if k + 1 < len(rows) else len(region)]:
+            if not line.strip() or indent_of(line) <= column or SCREEN_SUBMIT.match(line) or SCREEN_MORE.match(line):
+                break
+            block.append(line.strip())
+        seen[number] = (n, " ".join(block))
+    options = []
+    for number, given in enumerate([*asked["options"], None], start=1):
+        key = str(number)
+        option = {"key": key, "label": OWN_ROW, "detail": "", "text": given is None, "value": "", "current": False, "checked": False if multiple else None, "picked": False, "aside": False}
+        if given is not None:
+            option |= {"label": str(given.get("label", "")), "detail": str(given.get("description") or "")}
+        if number not in seen:
+            options.append(option if key not in before else before[key] | {"current": False})
+            continue
+        at, text = seen[number]
+        raw = re.sub(r"^\d\.\s+", "", text)
+        box = SCREEN_BOX.match(raw)
+        shown = box.group(2) if box else raw
+        if given is None:
+            option["picked"] = not multiple and SCREEN_PICKED.search(shown) is not None
+            own = SCREEN_PICKED.sub("", shown) if option["picked"] else shown
+            option |= {"label": own, "value": "" if SCREEN_OWN.match(own) else own}
+        else:
+            option["picked"] = "".join(shown.split()).removeprefix("".join(option["label"].split())).startswith("✔")
+        if box:
+            option["checked"] = box.group(1) != " "
+        options.append(option | {"current": at == cursor})
+    steps = []
+    if several or multiple:
+        done[index if several else 0] = any(o["checked"] or o["picked"] or o["value"] for o in options)
+        steps = [{"label": h, "done": d} for h, d in zip(headers, done, strict=True)] + [{"label": "Submit", "done": False}]
+    return {**shared, "question": title, "title": title, "options": options, "tabs": bool(steps), "steps": steps, "step": index if steps else -1, "review": False, "multiple": multiple, "known": {**known, title: options}}
+
+
+def asked_questions(pending: list[dict]) -> list[dict]:
+    given = next((tool["input"].get("questions") for tool in pending if tool["name"] == "AskUserQuestion"), None)
+    found = [q for q in given if isinstance(q, dict) and q.get("question")] if isinstance(given, list) else []
+    return [{**q, "options": [o for o in q.get("options") or [] if isinstance(o, dict)]} for q in found]
+
+
 def own_answer(options: list[dict]) -> None:
     listed = [option for option in options if not option["aside"]]
     if not listed or listed[-1]["detail"]:
@@ -2763,7 +2922,7 @@ def screen_keys(screen: dict, key: str, said: str | None) -> list[tuple[str, str
             return None
         return [("key", "Down" if target > at else "Up")] * abs(target - at) + [("key", "Enter")]
     words = " ".join((said or "").split())
-    if not screen.get("tabs"):
+    if not screen.get("tabs") and not screen.get("asked"):
         if not key.isdigit():
             return [("key", SCREEN_KEYS[key])]
         return [("key", key)] + ([("text", words), ("key", "Enter")] if words else [])
@@ -2775,6 +2934,10 @@ def screen_keys(screen: dict, key: str, said: str | None) -> list[tuple[str, str
     while at is not None and at > 0 and (at >= len(listed) or listed[at].get("text")):
         steps.append(("key", "Up"))
         at -= 1
+    if key == "next" and screen.get("solo"):
+        # A lone question has no tab to the right; its Submit line sits right under the choices.
+        start = cursor_row(screen, listed)
+        return None if start is None else [("key", "Down")] * (len(listed) - start) + [("key", "Enter")]
     if not key.isdigit():
         return steps + [("key", SCREEN_KEYS[key])]
     target = next((n for n, option in enumerate(listed) if option["key"] == key), None)
@@ -2787,12 +2950,13 @@ def screen_keys(screen: dict, key: str, said: str | None) -> list[tuple[str, str
         steps.append(("key", key))
     else:
         return None
-    if option.get("value"):
-        steps += [("key", "C-e"), ("key", "C-u")]
+    if option.get("value") or screen.get("asked"):
+        steps += [("key", "C-e"), ("repeat", "C-u")]
     if words:
         steps.append(("text", words))
     if multiple:
-        steps.append(("key", "Up"))
+        # A short window scrolls the row away with the cursor, and the card could not show what was typed.
+        steps += [] if screen.get("asked") else [("key", "Up")]
     elif words:
         steps.append(("key", "Enter"))
     return steps
@@ -2865,8 +3029,21 @@ def pending_tools(sid: str) -> list[dict]:
     return pending
 
 
-def screen_id(sid: str, parsed: dict) -> str:
-    seed = json.dumps([sid, parsed["body"], [(o["key"], o["label"], o["current"], o.get("checked")) for o in parsed["options"]]], ensure_ascii=False)
+def read_screen(screen: str, pending: list[dict], previous: dict | None) -> dict | None:
+    questions = asked_questions(pending)
+    asked = read_question([line.rstrip() for line in screen.splitlines()], questions, previous) if questions else None
+    if asked is not None:
+        return asked
+    parsed = parse_screen(screen)
+    # Only a question is open, yet no reader knows its look: raw keys beat a card with no way forward.
+    if parsed is not None and questions and len(pending) == 1 and not parsed["tabs"] and not any(o["aside"] for o in parsed["options"]):
+        return None
+    return parsed
+
+
+def screen_id(sid: str, parsed: dict, pending: list[dict]) -> str:
+    # A dialog can show a moment before its call reaches the transcript; naming the call makes the fuller reading a new screen.
+    seed = json.dumps([sid, [tool["name"] for tool in pending], parsed["body"], [(o["key"], o["label"], o["current"], o.get("checked"), o.get("picked")) for o in parsed["options"]], parsed.get("below")], ensure_ascii=False)
     return "scr_" + sha1(seed.encode("utf-8")).hexdigest()[:16]
 
 
@@ -2875,14 +3052,14 @@ def screen_payload(sid: str, live: dict, previous: dict | None) -> dict | None:
     if pane is None:
         return None
     screen = tmux("capture-pane", "-p", "-J", "-t", pane)
-    parsed = parse_screen(screen)
+    pending = pending_tools(sid)
+    parsed = read_screen(screen, pending, previous)
     if parsed is None:
         tail = [line.rstrip() for line in screen.splitlines() if line.strip()][-25:]
         parsed = {"body": textwrap.dedent("\n".join(tail)).strip(), "question": "", "title": "", "context": "", "options": SCREEN_RAW_OPTIONS, "tabs": False, "steps": [], "raw": True}
-    ask_id = screen_id(sid, parsed)
+    ask_id = screen_id(sid, parsed, pending)
     if previous is not None and previous["id"] == ask_id:
         return previous
-    pending = pending_tools(sid)
     plan = next((text for tool in pending if tool["name"] == "ExitPlanMode" and (text := plan_text(tool["input"]))), None)
     return {
         "id": ask_id,
@@ -2895,11 +3072,14 @@ def screen_payload(sid: str, live: dict, previous: dict | None) -> dict | None:
         "options": parsed["options"],
         "tabs": parsed["tabs"],
         "steps": parsed["steps"],
-        "step": screen_step(parsed, pending),
+        "step": parsed["step"] if "step" in parsed else screen_step(parsed, pending),
         "review": parsed.get("review", False),
         "multiple": parsed.get("multiple", False),
         "below": parsed.get("below", False),
         "arrows": parsed.get("arrows", False),
+        "asked": parsed.get("asked", False),
+        "solo": parsed.get("solo", False),
+        "known": parsed.get("known", {}),
         "raw": parsed.get("raw", False),
     }
 

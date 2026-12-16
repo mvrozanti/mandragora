@@ -1496,7 +1496,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(screens, key = { "x" + it.sessionID }) { ask -> ScreenCard(ask) { key, text -> code.press(ask, key, text) } }
+            items(screens, key = { "x" + it.sessionID }) { ask -> ScreenCard(ask) { key, text, then -> code.press(ask, key, text, then) } }
             items(questions, key = { "q" + it.id }) { ask -> QuestionCard(ask, onAnswer = { code.answer(ask, it) }, onReject = { code.rejectQuestion(ask) }) }
             items(asks, key = { "p" + it.id }) { ask -> PermissionCard(ask) { code.allow(ask, it) } }
             items(pendingHere.asReversed(), key = { "s" + it.id }) { p -> PendingBubble(p.text, p.queued) { code.unqueue(p.id) } }

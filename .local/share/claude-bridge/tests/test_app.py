@@ -265,8 +265,8 @@ def test_checkboxes_come_without_their_boxes():
 
 def test_ticking_a_box_makes_a_new_screen():
     ticked = CHECKBOXES.replace("[ ] Verification", "[✔] Verification")
-    assert app.screen_id("s1", parsed_screen(ticked)) != app.screen_id("s1", parsed_screen(CHECKBOXES))
-    assert app.screen_id("s1", parsed_screen(CHECKBOXES)) == app.screen_id("s1", parsed_screen(CHECKBOXES))
+    assert app.screen_id("s1", parsed_screen(ticked), []) != app.screen_id("s1", parsed_screen(CHECKBOXES), [])
+    assert app.screen_id("s1", parsed_screen(CHECKBOXES), []) == app.screen_id("s1", parsed_screen(CHECKBOXES), [])
 
 def test_the_review_keeps_its_title_above_the_answers():
     unanswered = parsed_screen(REVIEW)
@@ -564,14 +564,14 @@ def test_a_digit_in_a_text_row_would_be_typed_so_the_cursor_leaves_it_first():
 def test_a_multiple_choice_answer_is_typed_in_its_row_without_enter():
     parsed = parsed_screen(PETS_TYPED.replace("❯ 3. [✔] rats", "  3. [✔] rats").replace("  1. [✔] Cats", "❯ 1. [✔] Cats"))
     assert app.screen_keys(parsed, "3", " mice  ") == [
-        ("key", "Down"), ("key", "Down"), ("key", "C-e"), ("key", "C-u"), ("text", "mice"), ("key", "Up"),
+        ("key", "Down"), ("key", "Down"), ("key", "C-e"), ("repeat", "C-u"), ("text", "mice"), ("key", "Up"),
     ]
-    assert app.screen_keys(parsed, "3", "") == [("key", "Down"), ("key", "Down"), ("key", "C-e"), ("key", "C-u"), ("key", "Up")]
+    assert app.screen_keys(parsed, "3", "") == [("key", "Down"), ("key", "Down"), ("key", "C-e"), ("repeat", "C-u"), ("key", "Up")]
 
 
 def test_a_single_choice_answer_is_reached_by_arrows_once_it_holds_text():
     assert app.screen_keys(parsed_screen(FOOD_PICKED), "3", "burritos") == [
-        ("key", "Down"), ("key", "Down"), ("key", "C-e"), ("key", "C-u"), ("text", "burritos"), ("key", "Enter"),
+        ("key", "Down"), ("key", "Down"), ("key", "C-e"), ("repeat", "C-u"), ("text", "burritos"), ("key", "Enter"),
     ]
     assert app.screen_keys(parsed_screen(FOOD_OPEN), "3", "tacos") == [("key", "Down"), ("key", "Down"), ("text", "tacos"), ("key", "Enter")]
 
@@ -1017,3 +1017,179 @@ def test_a_session_error_reaches_the_journal(capsys):
     out = capsys.readouterr().out
     assert "s1" in out and "it broke" in out
     assert "idle" not in out
+
+
+RULE = "─" * 70
+ASKED = [
+    {"question": "What should happen on a weak signal? Tick nothing and it always waits.", "header": "Weak signal", "multiSelect": True, "options": [
+        {"label": "Drop quality, don't stop", "description": "some songs play compressed"},
+        {"label": "A save-data switch", "description": "1. one more button\n2. half the data"},
+    ]},
+    {"question": "How much may each device keep?", "header": "Offline", "multiSelect": False, "options": [
+        {"label": "250 songs (Recommended)", "description": "grows to 1.9 GB"},
+        {"label": "About 120 songs", "description": "stays at 0.9 GB"},
+    ]},
+]
+ASK_MULTI = f"""● Measuring first.
+{RULE}
+  Ask  Weak signal   Offline   Submit
+
+  │ What should happen on a weak signal? Tick nothing and it always
+  │ waits.
+  ❯ 1. [ ] Drop quality, don't stop
+           some songs play compressed
+    2. [ ] A save-data switch
+           1. one more button
+           2. half the data
+    3. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel
+"""
+ASK_SINGLE = f"""{RULE}
+  Ask  Weak signal ✔   Offline ✔   Submit
+
+  How much may each device keep?
+    1. 250 songs (Recommended)
+       grows to 1.9 GB
+  ❯ 2. About 120 songs ✔
+       stays at 0.9 GB
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+"""
+ASK_REVIEW = f"""{RULE}
+  Ask  Weak signal ✔   Offline   Submit
+
+  Weak signal:  "Drop quality, don't stop", "my own words that go on until
+                they wrap"
+  Offline:      Not answered
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+"""
+ASK_LONE = f"""{RULE}
+  Ask · Weak signal
+
+  │ What should happen on a weak signal? Tick nothing and it always
+  │ waits.
+    1. [✔] Drop quality, don't stop
+           some songs play compressed
+  ❯ 2. [ ] A save-data switch
+           1. one more button
+           2. half the data
+    3. [ ] Type something else
+       Submit
+
+  ↑/↓ to navigate · space to toggle · esc to cancel
+"""
+ASK_CUT = """  │ waits.
+    ↑ 1 more
+  ❯ 2. [✔] A save-data switch
+           1. one more button
+           2. half the data
+    ↓ 1 more
+       Next
+ ↑ 4 more lines · Option 2 selected
+  ←/→ to switch · space to toggle · esc to cancel
+"""
+
+
+def asked_screen(screen: str, questions: list[dict] = ASKED, previous: dict | None = None) -> dict:
+    result = app.read_screen(screen, [{"name": "AskUserQuestion", "input": {"questions": questions}}], previous)
+    assert result is not None
+    return result
+
+
+def test_a_redrawn_question_dialog_keeps_its_way_forward():
+    parsed = asked_screen(ASK_MULTI)
+    assert (parsed["title"], parsed["context"], parsed["step"], parsed["tabs"], parsed["multiple"]) == (ASKED[0]["question"], "", 0, True, True)
+    assert parsed["steps"] == [{"label": "Weak signal", "done": False}, {"label": "Offline", "done": False}, {"label": "Submit", "done": False}]
+    assert [(o["key"], o["label"], o["checked"], o["text"], o["value"]) for o in parsed["options"]] == [
+        ("1", "Drop quality, don't stop", False, False, ""),
+        ("2", "A save-data switch", False, False, ""),
+        ("3", "Type something else", False, True, ""),
+    ]
+    assert parsed["options"][1]["detail"] == "1. one more button\n2. half the data"
+    assert app.screen_keys(parsed, "next", None) == [("key", "Right")]
+    single = asked_screen(ASK_SINGLE)
+    assert (single["title"], single["step"], single["multiple"]) == (ASKED[1]["question"], 1, False)
+    assert [(o["picked"], o["checked"]) for o in single["options"]] == [(False, None), (True, None), (False, None)]
+    assert [step["done"] for step in single["steps"]] == [True, True, False]
+
+
+def test_a_rule_under_the_dialog_does_not_hide_it():
+    for screen in (ASK_MULTI, ASK_REVIEW):
+        assert asked_screen(f"{screen}{RULE}\n\n") == asked_screen(screen)
+
+
+def test_a_redrawn_review_lists_one_answer_per_line():
+    parsed = asked_screen(ASK_REVIEW)
+    assert (parsed["title"], parsed["review"], parsed["step"]) == (app.SCREEN_REVIEW, True, 2)
+    assert parsed["context"] == 'Weak signal: "Drop quality, don\'t stop", "my own words that go on until they wrap"\nOffline: Not answered'
+    assert app.screen_keys(parsed, "1", None) == [("key", "1")]
+    assert app.screen_keys(parsed, "previous", None) == [("key", "Left")]
+
+
+def test_a_lone_multiple_choice_is_sent_from_its_submit_line():
+    parsed = asked_screen(ASK_LONE, ASKED[:1])
+    assert parsed["tabs"] and parsed["solo"]
+    assert app.screen_keys(parsed, "next", None) == [("key", "Down"), ("key", "Down"), ("key", "Enter")]
+    on_submit = asked_screen(ASK_LONE.replace("  ❯ 2.", "    2.").replace("       Submit", "  ❯    Submit"), ASKED[:1])
+    assert app.screen_keys(on_submit, "next", None) == [("key", "Enter")]
+    assert app.screen_keys(asked_screen(ASK_LONE.replace("  ❯ 2.", "    2."), ASKED[:1]), "next", None) is None
+
+
+def test_a_lone_single_choice_needs_no_steps():
+    lone = ASK_SINGLE.replace("Ask  Weak signal ✔   Offline ✔   Submit", "Ask · Offline")
+    parsed = asked_screen(lone, ASKED[1:])
+    assert (parsed["tabs"], parsed["steps"], parsed["step"]) == (False, [], -1)
+    assert app.screen_keys(parsed, "3", "60 songs") == [("key", "Down"), ("key", "C-e"), ("repeat", "C-u"), ("text", "60 songs"), ("key", "Enter")]
+
+
+def test_a_wrapped_typed_answer_is_read_whole_and_cleared_whole():
+    typed = ASK_MULTI.replace("  ❯ 1.", "    1.").replace("    3. [ ] Type something else", "  ❯ 3. [✔] wait for the signal and\n           2. tell me about it")
+    parsed = asked_screen(typed)
+    assert parsed["options"][2]["value"] == "wait for the signal and 2. tell me about it"
+    assert app.screen_keys(parsed, "3", "wait") == [("key", "Up"), ("key", "Down"), ("key", "C-e"), ("repeat", "C-u"), ("text", "wait")]
+
+
+def test_a_short_window_hides_rows_but_not_from_the_card():
+    before = asked_screen(ASK_MULTI.replace("[ ] Drop", "[✔] Drop"))
+    parsed = asked_screen(ASK_CUT, previous=before)
+    assert (parsed["title"], parsed["step"]) == (ASKED[0]["question"], 0)
+    assert [(o["label"], o["checked"], o["current"]) for o in parsed["options"]] == [
+        ("Drop quality, don't stop", True, False), ("A save-data switch", True, True), ("Type something else", False, False),
+    ]
+    assert [o["checked"] for o in asked_screen(ASK_CUT)["options"]] == [False, True, False]
+
+
+def test_another_dialog_on_top_of_a_question_is_read_as_itself():
+    pending = [{"name": "AskUserQuestion", "input": {"questions": ASKED}}, {"name": "Bash", "input": {"command": "rm -rf build"}}]
+    parsed = app.read_screen(PERMISSION, pending, None)
+    assert parsed is not None and parsed["title"] == "Do you want to proceed?"
+    assert app.read_screen(ASK_MULTI, [], None) is not None
+
+
+def test_a_question_drawn_in_an_unknown_way_falls_back_to_raw_keys():
+    unknown = "  Which one?\n  ❯ 1) Drop quality\n    2) Save data\n"
+    assert app.read_screen(unknown, [{"name": "AskUserQuestion", "input": {"questions": ASKED}}], None) is None
+    renamed = ASK_MULTI.replace("Drop quality, don't stop", "Option A")
+    assert app.read_screen(renamed, [{"name": "AskUserQuestion", "input": {"questions": ASKED}}], None) is None
+    old = [{"question": "Which output format do you want for this task?", "header": "Format", "options": []}, {"question": "Which areas should I include in the work?", "header": "Scope", "options": []}]
+    assert asked_screen(QUESTION, old)["tabs"]
+
+
+def test_a_dialog_seen_before_its_call_is_read_again_once_the_call_is_there(monkeypatch):
+    pending: list[dict] = []
+    monkeypatch.setattr(app, "pane_of", lambda pid: "%1")
+    monkeypatch.setattr(app, "tmux", lambda *args: ASK_LONE)
+    monkeypatch.setattr(app, "pending_tools", lambda sid: pending)
+    early = app.screen_payload("s1", {"pid": 1}, None)
+    assert early is not None and not early["tabs"]
+    pending.append({"name": "AskUserQuestion", "input": {"questions": ASKED[:1]}})
+    late = app.screen_payload("s1", {"pid": 1}, early)
+    assert late is not None and late["tabs"] and late["title"] == ASKED[0]["question"]
+    assert app.screen_payload("s1", {"pid": 1}, late) is late

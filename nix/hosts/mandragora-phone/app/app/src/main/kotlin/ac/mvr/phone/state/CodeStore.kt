@@ -947,12 +947,14 @@ class CodeStore(private val store: Store) {
         questionsFlow.value = questionsFlow.value.filter { it.id != question.id }
     }
 
-    fun press(ask: ScreenAsk, key: String, text: String? = null) = run {
+    // `then` is a second key for the same question, pressed once the first has landed: typed words go in before the dialog moves on.
+    fun press(ask: ScreenAsk, key: String, text: String? = null, then: String? = null) = run {
         val dir = directory ?: return@run
         val client = currentClient() ?: return@run
         if (!replying.add(ask.id)) return@run
         try {
-            val next = client.press(ask.sessionID, dir, ask.id, key, text)
+            val landed = client.press(ask.sessionID, dir, ask.id, key, text)
+            val next = if (then != null && landed?.title == ask.title) client.press(ask.sessionID, dir, landed.id, then, null) else landed
             if (currentFlow.value?.id == ask.sessionID) screensFlow.value = screensFlow.value.filter { it.sessionID != ask.sessionID } + listOfNotNull(next)
         } catch (err: IOException) {
             val fresh = runCatching { client.screens(dir) }.getOrDefault(emptyList()).filter { it.sessionID == ask.sessionID }

@@ -46,7 +46,8 @@ fun correction(questions: List<String>, before: List<List<String>>, after: List<
         val was = before.getOrElse(index) { emptyList() }
         val now = after.getOrElse(index) { emptyList() }
         when {
-            now.isEmpty() || now == was -> null
+            now == was -> null
+            now.isEmpty() -> "for \"${questions[index]}\" I meant none of them, not ${quoted(was)}"
             was.isEmpty() -> "for \"${questions[index]}\" I meant ${quoted(now)}"
             else -> "for \"${questions[index]}\" I meant ${quoted(now)}, not ${quoted(was)}"
         }

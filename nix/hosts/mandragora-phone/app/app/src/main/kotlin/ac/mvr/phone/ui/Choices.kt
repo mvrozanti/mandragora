@@ -1,12 +1,17 @@
 package ac.mvr.phone.ui
 
+import ac.mvr.phone.logic.OWN_ANSWER
 import ac.mvr.phone.logic.choiceOf
+import ac.mvr.phone.logic.complete
 import ac.mvr.phone.logic.nextLabel
 import ac.mvr.phone.logic.ownAnswerSeed
 import ac.mvr.phone.logic.submitKey
 import ac.mvr.phone.logic.stepLabel
 import ac.mvr.phone.logic.toggled
+import ac.mvr.phone.logic.unsavedRow
+import ac.mvr.phone.logic.withOwn
 import ac.mvr.phone.net.QuestionAsk
+import ac.mvr.phone.net.QuestionInfo
 import ac.mvr.phone.net.ScreenAsk
 import ac.mvr.phone.net.ScreenOption
 import ac.mvr.phone.net.ScreenStep
@@ -30,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,8 +55,10 @@ private const val CONTEXT_LINES = 12
 @Composable
 private fun Steps(steps: List<ScreenStep>, at: Int) {
     val scheme = MaterialTheme.colorScheme
+    val scroll = rememberScrollState()
+    LaunchedEffect(at, scroll.maxValue) { if (at >= 0 && steps.size > 1) scroll.animateScrollTo(scroll.maxValue * at / (steps.size - 1)) }
     Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(scroll),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -116,19 +124,22 @@ internal fun leadOf(single: Boolean, multiple: Boolean, chosen: Boolean): Lead =
 }
 
 @Composable
-private fun ScreenActions(ask: ScreenAsk, onPress: (String, String?) -> Unit) {
+private fun ScreenActions(ask: ScreenAsk, words: Boolean, onMove: (String) -> Unit, onPress: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Actions {
-        ask.options.filter { it.aside }.forEach { aside -> Quiet(aside.label.lowercase()) { onPress(aside.key, null) } }
-        Quiet("cancel") { onPress("escape", null) }
+        ask.options.filter { it.aside }.forEach { aside -> Quiet(aside.label.lowercase()) { onPress(aside.key) } }
+        Quiet("cancel") { onPress("escape") }
         if (ask.tabs) {
             val back = ask.step != 0
-            IconButton(onClick = { onPress("previous", null) }, enabled = back) {
+            IconButton(onClick = { onMove("previous") }, enabled = back) {
                 Icon(Icons.Filled.ChevronLeft, "back", tint = if (back) scheme.onSurfaceVariant else scheme.outlineVariant)
             }
-            nextLabel(ask.step, ask.steps.size)?.let { Forward(it) { onPress("next", null) } }
+            val picked = words || ask.options.any { it.checked == true }
+            nextLabel(ask.step, ask.steps.size, straight = ask.solo && picked)?.let { Forward(it) { onMove("next") } }
+        } else if (words) {
+            Forward("send") { onMove("next") }
         }
-        if (ask.review) submitKey(ask.options.filterNot { it.aside }.map { it.key to it.label })?.let { key -> Forward("submit") { onPress(key, null) } }
+        if (ask.review) submitKey(ask.options.filterNot { it.aside }.map { it.key to it.label })?.let { key -> Forward("submit") { onPress(key) } }
     }
 }
 
@@ -145,35 +156,57 @@ private fun Heading(ask: ScreenAsk) {
 }
 
 @Composable
-fun ScreenCard(ask: ScreenAsk, onPress: (String, String?) -> Unit) {
+private fun ScreenRow(option: ScreenOption, onTap: () -> Unit) {
+    val choice = choiceOf(option.label)
+    val detail = if (option.text && option.value.isNotEmpty()) "your own answer · tap to change it" else option.detail
+    ChoiceRow(choice.label, detail, leadOf(option), choice.recommended, onTap)
+}
+
+@Composable
+fun ScreenCard(ask: ScreenAsk, onPress: (key: String, text: String?, then: String?) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    var typing by remember(ask.sessionID, ask.title) { mutableStateOf<String?>(null) }
-    var said by remember(ask.sessionID, ask.title) { mutableStateOf(TextFieldValue("")) }
+    var typing by remember(ask.sessionID, ask.title, ask.context) { mutableStateOf<String?>(null) }
+    var said by remember(ask.sessionID, ask.title, ask.context) { mutableStateOf(TextFieldValue("")) }
+    val unsaved = unsavedRow(ask.options, typing, said.text, ask.multiple)
+    fun send(key: String, then: String?) {
+        typing = null
+        onPress(key, said.text.trim(), then)
+    }
+    // A single choice moves on by itself once its answer is in, so only a multiple choice needs the second key.
+    fun move(key: String) = if (unsaved != null && (ask.multiple || key == "next")) send(unsaved.key, key.takeIf { ask.multiple }) else onPress(key, null, null)
+    fun edit(option: ScreenOption) {
+        val seed = ownAnswerSeed(option.value, said.text)
+        said = TextFieldValue(seed, TextRange(seed.length))
+        typing = option.key
+    }
     ChoiceCard {
         if (ask.steps.isNotEmpty()) Steps(ask.steps, ask.step)
         ask.plan?.let { MarkdownText(it, scheme) }
         Heading(ask)
         if (!ask.review) ask.options.filterNot { it.aside }.forEach { option ->
             if (typing == option.key) {
-                OwnAnswer(said, clearable = ask.multiple && option.value.isNotEmpty(), onChange = { said = it }) {
-                    typing = null
-                    onPress(option.key, said.text.trim())
-                }
+                OwnAnswer(said, clearable = ask.multiple && option.value.isNotEmpty(), onChange = { said = it }) { send(option.key, null) }
             } else {
-                val choice = choiceOf(option.label)
-                val detail = if (option.text && option.value.isNotEmpty()) "your own answer · tap to change it" else option.detail
-                ChoiceRow(choice.label, detail, leadOf(option), choice.recommended) {
-                    if (!option.text) {
-                        onPress(option.key, null)
-                    } else {
-                        val seed = ownAnswerSeed(option.value, said.text)
-                        said = TextFieldValue(seed, TextRange(seed.length))
-                        typing = option.key
-                    }
-                }
+                ScreenRow(option) { if (option.text) edit(option) else onPress(option.key, null, null) }
             }
         }
-        ScreenActions(ask, onPress)
+        // A lambda, not ::move: references to a local function compare equal across recompositions, and the buttons would keep answering the previous question.
+        ScreenActions(ask, words = unsaved != null, onMove = { move(it) }) { onPress(it, null, null) }
+    }
+}
+
+@Composable
+private fun OwnRow(question: QuestionInfo, own: String, onOwn: (String) -> Unit) {
+    var typing by remember(question) { mutableStateOf(false) }
+    var said by remember(question) { mutableStateOf(TextFieldValue("")) }
+    if (typing) {
+        OwnAnswer(said, clearable = own.isNotEmpty(), onChange = { said = it; onOwn(it.text) }) { typing = false }
+        return
+    }
+    val lead = if (question.multiple && own.isNotEmpty()) Lead.CHECKED else if (own.isNotEmpty()) Lead.PICKED else Lead.WRITE
+    ChoiceRow(own.ifEmpty { OWN_ANSWER }, if (own.isEmpty()) "" else "your own answer · tap to change it", lead, recommended = false) {
+        said = TextFieldValue(own, TextRange(own.length))
+        typing = true
     }
 }
 
@@ -182,26 +215,26 @@ fun QuestionCard(ask: QuestionAsk, onAnswer: (List<List<String>>) -> Unit, onRej
     val scheme = MaterialTheme.colorScheme
     var picks by remember(ask.id) { mutableStateOf<Map<Int, List<String>>>(emptyMap()) }
     val single = ask.questions.size == 1 && !ask.questions[0].multiple
+    val answers = ask.questions.indices.map { picks[it] ?: emptyList() }
     ChoiceCard {
         ask.questions.forEachIndexed { index, question ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (question.header.isNotBlank()) Label(question.header, color = scheme.tertiary)
                 Text(question.question, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+                val now = answers[index]
+                val offered = question.options.map { it.label }
                 question.options.forEach { option ->
-                    val now = picks[index] ?: emptyList()
                     val choice = choiceOf(option.label)
                     ChoiceRow(choice.label, option.description, leadOf(single, question.multiple, option.label in now), choice.recommended) {
                         if (single) onAnswer(listOf(listOf(option.label))) else picks = picks + (index to toggled(now, option.label, question.multiple))
                     }
                 }
+                if (question.custom) OwnRow(question, now.firstOrNull { it !in offered }.orEmpty()) { picks = picks + (index to withOwn(now, offered, it, question.multiple)) }
             }
         }
         Actions {
             Quiet("skip") { onReject() }
-            if (!single) {
-                val complete = ask.questions.indices.all { !picks[it].isNullOrEmpty() }
-                Forward("answer", enabled = complete) { onAnswer(ask.questions.indices.map { picks[it] ?: emptyList() }) }
-            }
+            if (!single || answers[0].isNotEmpty()) Forward("answer", enabled = complete(ask.questions.map { it.multiple }, answers)) { onAnswer(answers) }
         }
     }
 }

@@ -86,8 +86,16 @@ class AskedTest {
     }
 
     @Test
-    fun nothingChangedOrNothingPickedSendsNothing() {
+    fun nothingChangedSendsNothing() {
         assertNull(correction(listOf("Which?"), listOf(listOf("Blue")), listOf(listOf("Blue"))))
-        assertNull(correction(listOf("Extras?"), listOf(listOf("Salt")), listOf(emptyList())))
+        assertNull(correction(listOf("Extras?"), listOf(emptyList()), listOf(emptyList())))
+    }
+
+    @Test
+    fun takingEveryTickOffIsACorrectionToo() {
+        assertEquals(
+            "Correction to my answer: for \"Extras?\" I meant none of them, not \"Salt\".",
+            correction(listOf("Extras?"), listOf(listOf("Salt")), listOf(emptyList())),
+        )
     }
 }
