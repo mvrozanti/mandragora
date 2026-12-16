@@ -3,25 +3,23 @@ import { SCENE_NAMES, Visualizer } from './viz.js';
 
 const $ = id => document.getElementById(id);
 const audio = $('audio'), list = $('list'), find = $('find'), note = $('note'), title = $('title');
-const store = window.SongStore;
 
-const LISTENED = 8, AHEAD_CHUNKS = 40, REFILL_EVERY = 15000, REST = 3000, GRACE = 400, MEMORY = 'mv-player';
+const SLOW = 1500, DEAD = 8000, REMEMBER_EVERY = 15000, REST = 3000, GRACE = 400, MEMORY = 'mv-player';
 const SIGN_IN = `https://auth.${location.hostname.split('.').slice(1).join('.')}/?rd=${encodeURIComponent(location.href)}`;
 
 let songs = [], rows = [], queue = [], place = -1;
-let wanted = false, resumeAt = 0, misses = 0, retry = 0, slow = 0, fillTimer = 0;
-let filling = null, drawn = -1;
+let wanted = false, resumeAt = 0, misses = 0, retry = 0, slow = 0, fed = 0;
+let drawn = -1;
 
 // Hovering the map borrows the player: the bar shows the map's clip while the player's own song waits.
 // Leaving gives the player back (release), clicking keeps the song in it (keep).
 let preview = null, leaving = 0;
 
 const fold = s => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const url = i => `/songs/${songs[i].p}.webm`;
+const url = i => `/songs/${songs[i].p}.m4a`;
 const shapeUrl = i => `/shapes/${songs[i].p}.json`;
 const current = () => queue[place] ?? -1;
 const onAir = () => preview ? preview.i : current();
-const upNext = () => queue[(place + 1) % queue.length];
 const shuffling = () => $('shuffle').getAttribute('aria-pressed') === 'true';
 
 function remember() {
@@ -68,7 +66,7 @@ function showSong() {
 
 function load(at = 0) {
   const i = current();
-  clearTimeout(retry); filling?.abort(); filling = null;
+  clearTimeout(retry); clearTimeout(slow);
   resumeAt = at;
   audio.src = url(i);
   showSong();
@@ -192,28 +190,28 @@ function jump(t) {
   if (preview) return take(t);
   if (current() < 0) return;
   if (audio.readyState) audio.currentTime = t; else resumeAt = t;
-  filling?.abort(); filling = null;
   showTime();
 }
 
-async function fill() {
-  if (filling || !wanted || audio.currentTime < LISTENED || !navigator.serviceWorker?.controller) return;
-  const mine = filling = new AbortController(), next = upNext(), fraction = audio.currentTime / length();
-  try {
-    const whole = await store.keepAhead(url(current()), fraction, AHEAD_CHUNKS, mine.signal);
-    if (whole && !navigator.connection?.saveData) await Promise.all([fetch(shapeUrl(next)), store.keepAhead(url(next), 0, AHEAD_CHUNKS, mine.signal)]);
-    await store.evict();
-  } catch {} finally {
-    if (filling === mine) filling = null;
-  }
+// A browser waits forever on a connection that went quiet without closing. As long as bytes still
+// arrive, a slow song is left alone: starting over would throw away what it has.
+function starve() {
+  clearTimeout(slow);
+  fed = Date.now();
+  slow = setTimeout(function check() {
+    if (!wanted || audio.error || audio.readyState > 2) return;
+    say('Waiting for the network', true);
+    if (Date.now() - fed > DEAD) return recover();
+    slow = setTimeout(check, 1000);
+  }, SLOW);
 }
 
 async function recover() {
-  if (current() < 0 || !audio.error) return;
+  if (current() < 0) return;
   clearTimeout(retry);
-  const at = audio.currentTime || resumeAt;
+  const at = resumeAt || audio.currentTime || 0;
   let status = 0, type = '';
-  try { ({ status, type } = await fetch(url(current()), { method: 'HEAD', cache: 'no-store', redirect: 'manual' })); } catch {}
+  try { ({ status, type } = await fetch(url(current()), { method: 'HEAD', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(DEAD) })); } catch {}
   // The login answers with a redirect, which the browser reports as status 0, just like a dead network.
   if (type === 'opaqueredirect' || status === 401 || status === 403) {
     say('Signed out. ', true);
@@ -233,7 +231,8 @@ audio.onloadedmetadata = () => {
   resumeAt = 0;
   showTime();
 };
-audio.ontimeupdate = () => { showTime(); if (!filling && audio.currentTime > LISTENED && !fillTimer) fillTimer = setTimeout(() => { fillTimer = 0; fill(); }, 500); };
+audio.ontimeupdate = showTime;
+audio.onprogress = () => { fed = Date.now(); };
 // The tabs go quiet only once the song is really heard: until then, and for a visitor who may not
 // play whole songs, the map's clip is the only sound there is.
 audio.onplaying = () => {
@@ -243,13 +242,13 @@ audio.onplaying = () => {
   visuals.hearSong(); watch(); misses = 0; clearTimeout(slow);
   showSong();
 };
-audio.onwaiting = () => { clearTimeout(slow); slow = setTimeout(() => { if (wanted && audio.readyState < 3) say('Waiting for the network', true); }, 1500); };
+audio.onwaiting = starve;
 audio.onended = () => step(1);
 audio.onerror = recover;
 audio.onpause = () => { if (!audio.ended && !audio.error && wanted && !audio.seeking && !preview) { wanted = false; paintState(); } };
-setInterval(() => { if (wanted) { remember(); fill(); } }, REFILL_EVERY);
+setInterval(() => { if (wanted) remember(); }, REMEMBER_EVERY);
 addEventListener('pagehide', remember);
-addEventListener('online', () => { if (audio.error) recover(); });
+addEventListener('online', () => { if (wanted && audio.readyState < 3) recover(); });
 
 $('play').onclick = toggle;
 $('prev').onclick = () => step(-1);
@@ -257,7 +256,6 @@ $('next').onclick = () => step(1);
 $('shuffle').onclick = () => {
   $('shuffle').setAttribute('aria-pressed', String(!shuffling()));
   if (current() >= 0) lineUp([...queue].sort((a, b) => a - b), current());
-  filling?.abort(); filling = null;
   remember();
 };
 
@@ -394,19 +392,24 @@ function drawList() {
   list.replaceChildren(...rows);
 }
 
+// Songs were kept on the device until 2026-12-16. Nothing is now, so whatever an older visit left goes,
+// and the page starts over without the worker that kept it.
+async function forgetKeptSongs() {
+  if ('caches' in window) await Promise.all((await caches.keys()).map(k => caches.delete(k)));
+  const workers = await navigator.serviceWorker?.getRegistrations() ?? [];
+  if (!workers.length) return;
+  await Promise.all(workers.map(w => w.unregister()));
+  location.reload();
+  await new Promise(() => {});
+}
+
 async function begin() {
+  await forgetKeptSongs().catch(() => {});
   readInk();
   const last = recall();
   if (SCENE_NAMES.includes(last.scene)) { $('scenes').value = last.scene; visuals.choose(last.scene); }
   if (!last.song) document.body.classList.add('songs');
   openTab();
-  if ('serviceWorker' in navigator) {
-    await navigator.serviceWorker.register('/sw.js').catch(() => {});
-    await Promise.race([
-      navigator.serviceWorker.controller || new Promise(ok => navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true })),
-      new Promise(ok => setTimeout(ok, 2500)),
-    ]);
-  }
   const r = await fetch('/data/songs.json');
   if (!r.ok) throw new Error(`songs.json answered ${r.status}`);
   songs = (await r.json()).map(s => ({ ...s, find: fold(`${s.a} ${s.t}`) }));
@@ -415,7 +418,6 @@ async function begin() {
   const i = songs.findIndex(s => s.p === last.song);
   $('shuffle').setAttribute('aria-pressed', String(last.shuffle ?? true));
   if (i >= 0) { lineUp(songs.map((_, k) => k), i); load(last.at || 0); }
-  store.forgetAllBut(songs.map((_, k) => url(k))).catch(() => {});
 }
 
 begin().catch(e => { $('count').textContent = 'The songs could not be loaded. Reload to try again.'; console.error(e); });

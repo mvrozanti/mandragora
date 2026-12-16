@@ -278,12 +278,16 @@ function keyColor(name) {
   return i < 0 ? TOK.muted : CAT[i % 8];
 }
 
+let songURL = "";
+
 async function probeAudio() {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 6000);
   try {
-    const r = await fetch("audio/" + encodeURIComponent(slug) + ".mp3",
-      { method: "HEAD", redirect: "manual", signal: ac.signal });
+    const id = (await (await fetch("/data/tracks.json", { signal: ac.signal })).json())[slug];
+    if (!id) return false;
+    songURL = "/songs/" + id + ".m4a";
+    const r = await fetch(songURL, { method: "HEAD", redirect: "manual", signal: ac.signal });
     return r.ok;
   } catch (e) {
     return false;
@@ -306,7 +310,7 @@ function setupAudio(ok) {
   }
   state.useAudio = true;
   audioEl.preload = "metadata";
-  audioEl.src = "audio/" + encodeURIComponent(slug) + ".mp3";
+  audioEl.src = songURL;
   if (params.get("debug")) {
     for (const ev of ["seeking", "seeked", "stalled", "waiting", "suspend", "error", "canplay", "playing"]) {
       audioEl.addEventListener(ev, () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SITE="${MUSIC_SITE:-$HOME/Music/.emotion/site}"
+SITE="${MUSIC_SITE:-$HOME/.local/state/music-site}"
 VIZ_OUT="${VIZ_OUT:-$HOME/Music/.viz/out}"
 REMOTE="${REMOTE:-opc@mandragora-vps}"
 REMOTE_DIR="${REMOTE_DIR:-/home/opc/music/static}"
@@ -21,12 +21,10 @@ analyses() {
   local to="$REMOTE:$REMOTE_DIR/analyses"
   if [ $# -eq 0 ]; then
     send "$VIZ_OUT/tracks/" "$to/tracks/"
-    send "$VIZ_OUT/audio/" "$to/audio/"
     return
   fi
   for slug in "$@"; do
     send "$VIZ_OUT/tracks/$slug/" "$to/tracks/$slug/"
-    send "$VIZ_OUT/audio/$slug.mp3" "$to/audio/$slug.mp3"
   done
   send "$VIZ_OUT/tracks/manifest.json" "$to/tracks/manifest.json"
 }

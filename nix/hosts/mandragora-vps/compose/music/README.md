@@ -4,7 +4,7 @@ Three tabs in one public shell; music keeps playing across them.
 
 | Tab | What it is |
 |---|---|
-| Player | the whole library, streamed as ~96 kb/s Opus and cached by a service worker, with a beat-driven visualizer |
+| Player | the whole library, each song streamed with its file's own sound data and never kept on the device, with a beat-driven visualizer |
 | Map | every song as a dot, placed by how it sounds; hovering borrows the player for a preview, clicking keeps the song in it |
 | Analyses | the old per-song essay, at `/analyses/` |
 
@@ -12,10 +12,19 @@ Three tabs in one public shell; music keeps playing across them.
 |---|---|---|
 | `/`, `/map/`, `/data/*`, `/clips/*`, `/shapes/*` | public | the shell, the map, the list, the 30 s previews, the beat shapes |
 | `/songs/*` | Authelia | the full songs — the one thing kept behind login (distribution) |
-| `/analyses/` | public | the essay visuals (transformative) |
-| `/analyses/audio/*` | Authelia | full MP3s |
+| `/analyses/` | public | the essay visuals (transformative); their sound is `/songs/*`, looked up in `/data/tracks.json` |
 | `/api/theme` | public | desktop palette, `?colors=1`, for `theme.js` |
 | `/emotion/*` | Authelia | prefix-stripped proxy to desktop `emotion-web` — must stay gated, it reaches the desktop and can spawn GPU jobs |
+
+## Sound
+
+Full songs are the original MP3 or AAC data, copied into an M4A wrapper and
+never re-encoded. The wrapper is there for its exact index: jumping inside the
+raw MP3s left the clock up to 1.3 s off the sound in Chrome and 9 s in Firefox,
+and the visuals follow the clock. On a connection that cannot keep up the
+player waits; there is no lower quality to fall back to. `/songs/*` and
+`/clips/*` are sent `no-store`, and `sw.js` only removes the worker that used
+to keep songs offline. Map previews are 64 kb/s Opus.
 
 ## Two things are deployed separately
 
