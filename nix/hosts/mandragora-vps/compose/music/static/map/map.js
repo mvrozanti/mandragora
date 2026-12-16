@@ -108,7 +108,7 @@ function paint() {
   ctx.clearRect(0, 0, W, H);
   const near = picked >= 0 ? D.nn[picked] : [], artistSongs = sameArtist(hover);
   const quiet = picked >= 0 || found || artistSongs.length > 1;
-  const r = Math.min(4 + view.z * 0.5, 9);
+  const r = Math.min(6 + view.z * 0.6, 12);
 
   ctx.globalAlpha = quiet ? 0.5 : 1;
   if (picked >= 0 && prox) for (let i = 0; i < D.songs.length; i++) if (i !== picked) dot(i, r, proxColor(i));
