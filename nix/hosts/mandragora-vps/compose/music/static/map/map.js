@@ -20,13 +20,27 @@ const sameArtist = i => i < 0 ? [] : byArtist.get(D.songs[i].k) || [i];
 function readTheme() {
   const css = getComputedStyle(document.documentElement), token = n => css.getPropertyValue(`--mv-${n}`).trim();
   ink = { bg: token('bg'), text: token('text'), dim: token('text-dim'), ghost: token('text-ghost'), accent: token('accent'), near: token('tone-3') };
-  sans = token('font-sans');
+  sans = token('font-sans') + ', "DejaVu Sans", "Noto Sans", sans-serif';
 }
 
 function distance(a, b) {
   let sum = 0;
   for (let k = 0, p = a * D.dims, q = b * D.dims; k < D.dims; k++) { const d = vec[p + k] - vec[q + k]; sum += d * d; }
   return Math.round(Math.sqrt(sum) * D.scale / D.typical * 100);
+}
+
+function lerpHex(a, b, t) {
+  const pa = a.slice(1).match(/../g).map(x => parseInt(x, 16));
+  const pb = b.slice(1).match(/../g).map(x => parseInt(x, 16));
+  return '#' + pa.map((v, i) => Math.round(v + (pb[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
+
+// Every dot is coloured by its TRUE distance to the selected song, so what looks
+// bright is genuinely close even when the 2D layout has to bend it far away.
+let prox = null;
+function proxColor(i) {
+  const d = prox[i], t = Math.min(Math.max((d - 55) / 55, 0), 1);
+  return lerpHex(ink.accent, ink.ghost, t);
 }
 
 const unit = () => Math.min(W, H) * 0.47;
@@ -96,7 +110,8 @@ function paint() {
   const r = Math.min(3.2 + view.z * 0.4, 7);
 
   ctx.globalAlpha = quiet ? 0.38 : 0.8;
-  for (let i = 0; i < D.songs.length; i++) dot(i, r, ink.ghost);
+  if (picked >= 0 && prox) for (let i = 0; i < D.songs.length; i++) if (i !== picked) dot(i, r, proxColor(i));
+  else for (let i = 0; i < D.songs.length; i++) dot(i, r, ink.ghost);
   ctx.globalAlpha = 1;
   if (found) for (const i of found) dot(i, r + 1.5, ink.accent);
 
@@ -193,6 +208,7 @@ function leave() {
 function pick(i) {
   picked = i; found = null; hover = -1; find.value = ''; status.textContent = ''; tip.hidden = true;
   $('scale').hidden = i < 0;
+  prox = i < 0 ? null : D.songs.map((_, j) => distance(i, j));
   if (i >= 0) fly(frame([i, ...D.nn[i]], Math.min(W, H) * 0.16, 14));
   draw();
 }
