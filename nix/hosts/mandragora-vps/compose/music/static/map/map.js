@@ -3,7 +3,6 @@ const canvas = $('map'), ctx = canvas.getContext('2d');
 const find = $('find'), status = $('status'), tip = $('tip'), peek = $('peek');
 
 const LABEL_ZOOM = 3, REGION_ZOOM = 7, HOVER_DELAY = 90, REACH = 14;
-const SOUND_HINT = 'Click anywhere once to turn sound on';
 
 let D = null, vec = null, names = [], byArtist = new Map();
 let W = 0, H = 0, view = { x: 0, y: 0, z: 1 }, framed = false, queued = false, flight = 0;
@@ -173,7 +172,6 @@ function showTip(i, x, y) {
   if (i < 0) return;
   tip.replaceChildren(line('b', title(i)), line('span', artist(i)));
   if (picked >= 0 && picked !== i) tip.append(line('div', `${distance(picked, i)} from ${title(picked)}`));
-  if (needsClick) tip.append(line('div', SOUND_HINT));
   const w = tip.offsetWidth, h = tip.offsetHeight;
   const left = Math.min(x + 14, W - w - 8), top = y + 18 + h > H ? y - h - 12 : y + 18;
   tip.style.transform = `translate(${left}px, ${top}px)`;
@@ -191,7 +189,6 @@ function play(i) {
   peek.play().then(() => { needsClick = false; }, e => {
     if (e.name !== 'NotAllowedError' || needsClick) return;
     needsClick = true;
-    if (!tip.hidden) tip.append(line('div', SOUND_HINT));
   });
 }
 
