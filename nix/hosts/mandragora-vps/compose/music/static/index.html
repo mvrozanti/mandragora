@@ -2,24 +2,45 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="">
-<title>Song map</title>
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="theme.css">
-<link rel="stylesheet" href="components.css">
-<link rel="stylesheet" href="css/map.css">
-<script src="theme.js" data-endpoint="/api/theme" data-poll="0"></script>
+<title>Music</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/flex.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/components.css">
+<link rel="stylesheet" href="/player.css">
+<script src="/theme.js" data-endpoint="/api/theme" data-poll="0"></script>
 </head>
-<body>
-<canvas id="map" aria-label="Map of every song; songs near each other sound alike"></canvas>
-<div class="find">
-  <input id="find" class="mv-input" type="search" placeholder="Find a song or artist" autocomplete="off" spellcheck="false" aria-label="Find a song or artist">
-  <p id="status" role="status">Loading the songs</p>
-</div>
-<p id="scale" hidden>Numbers are distances: 0 is the same sound, 100 is two random songs.</p>
-<div id="tip" hidden></div>
-<audio id="peek" preload="auto" loop></audio>
-<script type="module" src="js/map.js"></script>
+<body data-tab="player">
+<canvas id="viz" aria-hidden="true"></canvas>
+<nav id="tabs" class="mv-tabs" aria-label="Sections">
+  <a class="mv-tabs__tab" href="#player">Player</a>
+  <a class="mv-tabs__tab" href="#map">Map</a>
+  <a class="mv-tabs__tab" href="#analyses">Analyses</a>
+</nav>
+<section id="library" aria-label="Songs">
+  <div id="finder"><input id="find" class="mv-input" type="search" placeholder="Find a song or artist" autocomplete="off" spellcheck="false" aria-label="Find a song or artist"><p id="count" role="status">Loading the songs</p></div>
+  <ol id="list"></ol>
+</section>
+<section id="deck" aria-label="Now playing">
+  <div id="now"><h1 id="title"><span>Pick a song</span></h1><p id="note" role="status"></p></div>
+  <div id="controls">
+    <button id="prev" class="key" type="button" aria-label="Previous song"><svg viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM20 5v14L9.5 12z"/></svg></button>
+    <button id="play" class="key" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path class="when-paused" d="M7.5 4.5v15l12.5-7.5z"/><path class="when-playing" d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg></button>
+    <button id="next" class="key" type="button" aria-label="Next song"><svg viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5zM4 5l10.5 7L4 19z"/></svg></button>
+    <button id="shuffle" class="key" type="button" aria-label="Shuffle" aria-pressed="true"><svg viewBox="0 0 24 24" class="line"><path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M13.5 10c1-1.7 2.2-3 4-3H21M18 4l3 3-3 3M18 14l3 3-3 3"/></svg></button>
+    <p id="clock"><span id="at">0:00</span> <span id="length">0:00</span></p>
+    <button id="songs" class="key" type="button" aria-label="Show the songs" aria-expanded="false"><svg viewBox="0 0 24 24" class="line"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+    <label id="scene"><span>Visual</span><select id="scenes" aria-label="Visual"><option value="">Follows the music</option></select></label>
+    <button id="full" class="key" type="button" aria-label="Full screen"><svg viewBox="0 0 24 24" class="line"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+  </div>
+  <div id="seek" role="slider" tabindex="0" aria-label="Position in the song" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><canvas></canvas><output id="peek" hidden></output></div>
+</section>
+<iframe id="map" title="Map" data-src="/map/" hidden></iframe>
+<iframe id="analyses" title="Analyses" data-src="/analyses/" hidden></iframe>
+<audio id="audio" preload="auto"></audio>
+<script src="/store.js"></script>
+<script type="module" src="/player.js"></script>
 </body>
 </html>

@@ -25,7 +25,7 @@
 
     { "name": "mpd", "host": "mpd.mvr.ac", "group": "media", "desc": "myMPD · queue, library", "access": "priv", "where": "desk" },
     { "name": "ytdl", "host": "ytdl.mvr.ac", "group": "media", "desc": "yt-dlp · mp3 or mp4 · desktop or phone", "access": "priv", "where": "desk" },
-    { "name": "song map", "host": "music.mvr.ac", "group": "media", "desc": "every song, placed by how it sounds", "access": "priv", "where": "vps" },
+    { "name": "music", "host": "music.mvr.ac", "group": "media", "desc": "listen, map and analyse every song", "access": "priv", "where": "vps" },
     { "name": "voice", "host": "voice.mvr.ac", "group": "media", "desc": "live voice morph · dsp + rvc", "access": "priv", "where": "vps" },
     { "name": "meme", "host": "meme.mvr.ac", "group": "media", "desc": "meme search · caption text + tags · tagged nightly", "access": "priv", "where": "vps" },
 

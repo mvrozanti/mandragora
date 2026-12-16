@@ -1,27 +1,33 @@
-# `music.mvr.ac` — song map
+# `music.mvr.ac` — player, map, analyses
 
-Every song in the library as a dot, placed by how it sounds. Hover a dot to
-hear it and light up the artist; click it to see its 10 closest songs.
+Three tabs in one login-gated shell; music keeps playing across them.
 
-| Path | Backing |
+| Tab | What it is |
 |---|---|
-| `/` | the page (`static/`, this repo) |
-| `/data/map.json`, `/clips/*.ogg` | built on the desktop, gitignored here |
-| `/api/theme` | desktop palette, for `theme.js` |
-| `/emotion/*` | prefix-stripped proxy to the desktop `emotion-web` at `${MUSIC_UPSTREAM:-100.115.80.79:8094}` |
+| Player | the whole library, streamed as ~96 kb/s Opus and cached by a service worker, with a beat-driven visualizer |
+| Map | every song as a dot, placed by how it sounds |
+| Analyses | the old per-song essay, at `/analyses/` |
 
-The whole host sits behind Authelia: the map lists the entire library, and the
-previews are commercial music.
+| Path | Auth | Backing |
+|---|---|---|
+| `/` | Authelia | the shell (`static/`, this repo) |
+| `/songs/*`, `/clips/*`, `/data/*`, `/shapes/*` | Authelia | built on the desktop, gitignored here |
+| `/analyses/` | public | the essay visuals (transformative) |
+| `/analyses/audio/*` | Authelia | full MP3s |
+| `/api/theme` | public | desktop palette, for `theme.js` |
+| `/emotion/*` | Authelia | prefix-stripped proxy to desktop `emotion-web` at `${MUSIC_UPSTREAM:-100.115.80.79:8094}` |
 
 ## Two things are deployed separately
 
 - **The page** goes out with `mandragora-switch`, like any enrolled stack.
-- **The map and previews** name every song, so they never enter this public
-  repo. `~/Music/.emotion/map.sh` listens to new songs, rebuilds both, and runs
-  `./publish.sh` to send them.
+- **The library data** names every song, so it never enters this public repo.
+  `~/Music/.emotion/map.sh` listens to new songs and rebuilds the map, the
+  previews, the whole-song audio and the beat shapes; then
+  `./publish.sh songs` sends them, and `./publish.sh analyses [slug…]` sends
+  the essay bundles.
 
 Songs listed in `~/Music/.emotion/blacklist.txt` (one filename per line) are
-left out of the map, the neighbour lists and the previews.
+left out of the player, the map and the previews.
 
 ## Emotion upstream
 

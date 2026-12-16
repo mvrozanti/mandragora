@@ -109,7 +109,7 @@ Several stacks are thin **reverse-proxy shims**: an `alpine` container that only
 |---|---|---|---|
 | `stt` | `stt.mvr.ac` | Speech-to-text UI | `100.115.80.79:8091` |
 | `meme` | `meme.mvr.ac` | Meme search + tagger | `100.115.80.79:8093` |
-| `music` | `music.mvr.ac` | Song map, plus the emotion explorer at `/emotion/` | `./static`, `100.115.80.79:8094` |
+| `music` | `music.mvr.ac` | Player + song map, the essay at `/analyses/`, emotion explorer at `/emotion/` | `./static`, `100.115.80.79:8094` |
 | `kl` | `kl.mvr.ac` | (desktop service) | `100.115.80.79:6900` |
 | `semantic` | `semantic.mvr.ac` | LLM semantic-arithmetic visualizer (API + web split) | `100.115.80.79:8000` / `:3001` |
 | `voice` | `voice.mvr.ac` | (desktop voice service) — **live-only, not in repo** | `100.115.80.79` |

@@ -171,7 +171,7 @@ function play(i) {
   clearTimeout(peekTimer);
   peeking = i;
   if (i < 0) { peek.pause(); return; }
-  peek.src = `clips/${D.songs[i].p}.ogg`;
+  peek.src = `/clips/${D.songs[i].p}.ogg`;
   peek.play().then(() => { needsClick = false; }, e => {
     if (e.name !== 'NotAllowedError' || needsClick) return;
     needsClick = true;
@@ -214,6 +214,7 @@ function zoomAt(x, y, factor) {
 }
 
 function resize() {
+  if (!innerWidth) return;
   const ratio = devicePixelRatio || 1;
   W = innerWidth; H = innerHeight;
   canvas.width = W * ratio; canvas.height = H * ratio;
@@ -275,7 +276,7 @@ addEventListener('mv-theme', () => { readTheme(); draw(); });
 
 async function start() {
   readTheme();
-  const r = await fetch('data/map.json');
+  const r = await fetch('/data/map.json');
   if (!r.ok) throw new Error(`map.json answered ${r.status}`);
   const data = await r.json();
   vec = new Int16Array(Uint8Array.from(atob(data.vec), c => c.charCodeAt(0)).buffer);

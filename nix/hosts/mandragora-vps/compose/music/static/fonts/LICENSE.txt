@@ -1,0 +1,2 @@
+flex.woff2 is a subset of Roboto Flex (https://github.com/googlefonts/roboto-flex),
+Copyright 2017 The Roboto Flex Project Authors, SIL Open Font License 1.1 (https://openfontlicense.org).
