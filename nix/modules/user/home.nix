@@ -53,7 +53,6 @@ in
     ./money-menu.nix
     ./rss-menu.nix
     ./ea-reaper.nix
-    ./gl-fallback-watch.nix
     ./link-speed-watch.nix
     ./hyprland-session-watch.nix
     ./mail-menu.nix
