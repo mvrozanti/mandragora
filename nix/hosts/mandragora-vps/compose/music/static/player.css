@@ -1,3 +1,12 @@
+/* Layout states, set on <body> by player.js:
+   .playing   audio is running (drives the play/pause glyph)
+   .idle      no song loaded; the now-playing bar is hidden on phones
+   .songs     the song list is open (phones only)
+   .compact   slim chrome: a non-player tab, or the list view on a phone
+   .immersive fullscreen
+   .resting   fullscreen with no recent pointer/keyboard activity
+   The grid: desktop is tabs+library on the left, the stage on the right;
+   phones are a single stage column with the tabs pinned to the bottom. */
 @font-face { font-family: "Flex"; src: url("/fonts/flex.woff2") format("woff2"); font-weight: 400 900; font-stretch: 25% 151%; font-display: swap; }
 
 :root { --shelf: 400px; --edge: 40px; }
@@ -88,10 +97,9 @@ body.immersive.resting #deck { opacity: 0; }
 @media (max-width: 760px) {
   body.idle #deck { display: none; }
   :root { --edge: 20px; }
-  body { grid-template: "stage" 1fr "tabs" auto / 1fr; }
+  body { grid-template: "stage" 1fr / 1fr; padding-bottom: var(--mv-tap); }
   #viz { width: 100%; margin-left: 0; height: 100%; }
   #tabs { position: fixed; left: 0; right: 0; bottom: 0; padding: 0 var(--mv-space-2); background: var(--mv-bg); z-index: 3; }
-  body { padding-bottom: var(--mv-tap); }
   #tabs::before, #library::before { display: none; }
   #tabs .mv-tabs__tab { flex: 1; justify-content: center; border-bottom: 0; border-top: 2px solid transparent; }
   #tabs .mv-tabs__tab[aria-current="page"] { border-top-color: var(--mv-accent); }
@@ -109,7 +117,7 @@ body.immersive.resting #deck { opacity: 0; }
   .compact #controls { display: flex; grid-area: controls; padding: 0; }
   .compact #seek { grid-area: seek; height: 26px; margin: 0 calc(-1 * var(--mv-space-2)) 0 calc(-1 * var(--mv-space-4)); }
   .compact :is(#prev, #shuffle) { display: none; }
-  body:not([data-tab="player"]) { grid-template: "view" 1fr "deck" auto "tabs" auto / 1fr; }
+  body:not([data-tab="player"]) { grid-template: "view" 1fr "deck" auto / 1fr; }
   body:not([data-tab="player"]) #songs { display: none; }
 
   body[data-tab="player"].compact { grid-template: "library" 1fr "deck" auto "tabs" auto / 1fr; }

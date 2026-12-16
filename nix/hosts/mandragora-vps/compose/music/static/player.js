@@ -9,7 +9,7 @@ const LISTENED = 8, AHEAD_CHUNKS = 40, REFILL_EVERY = 15000, REST = 3000, MEMORY
 const SIGN_IN = `https://auth.${location.hostname.split('.').slice(1).join('.')}/?rd=${encodeURIComponent(location.href)}`;
 
 let songs = [], rows = [], queue = [], place = -1;
-let wanted = false, resumeAt = 0, misses = 0, retry = 0, slow = 0;
+let wanted = false, resumeAt = 0, misses = 0, retry = 0, slow = 0, fillTimer = 0;
 let filling = null;
 
 const fold = s => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -58,10 +58,10 @@ function load(at = 0) {
   title.firstElementChild.textContent = document.title = s.t;
   title.title = s.t;
   $('length').textContent = clock(s.s);
-  document.body.classList.remove('idle');
   fitTitle(title); sayArtist(); showTime(); showShape(i);
   list.querySelector('[aria-current]')?.removeAttribute('aria-current');
   rows[i].firstChild.setAttribute('aria-current', 'true');
+  layOut();
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: s.t, artist: s.a });
 }
 
@@ -168,7 +168,7 @@ async function recover() {
 }
 
 audio.onloadedmetadata = () => { if (resumeAt) { audio.currentTime = resumeAt; resumeAt = 0; } showTime(); };
-audio.ontimeupdate = () => { showTime(); if (!filling && audio.currentTime > LISTENED) fill.due ??= setTimeout(() => { fill.due = null; fill(); }, 500); };
+audio.ontimeupdate = () => { showTime(); if (!filling && audio.currentTime > LISTENED && !fillTimer) fillTimer = setTimeout(() => { fillTimer = 0; fill(); }, 500); };
 audio.onplaying = () => { visuals.hearSong(); watch(); misses = 0; clearTimeout(slow); sayArtist(); };
 audio.onwaiting = () => { clearTimeout(slow); slow = setTimeout(() => { if (wanted && audio.readyState < 3) say('Waiting for the network', true); }, 1500); };
 audio.onended = () => step(1);
@@ -233,6 +233,7 @@ for (const frame of document.querySelectorAll('iframe')) frame.onload = () => {
 const narrow = matchMedia('(max-width: 760px)'), tab = () => document.body.dataset.tab;
 
 function layOut() {
+  // The one place the body state classes are derived, so they cannot drift.
   document.body.classList.toggle('compact', tab() !== 'player' || (narrow.matches && document.body.classList.contains('songs')));
   document.body.classList.toggle('idle', current() < 0);
   $('songs').setAttribute('aria-expanded', String(document.body.classList.contains('songs')));
