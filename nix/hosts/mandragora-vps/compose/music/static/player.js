@@ -5,17 +5,22 @@ const $ = id => document.getElementById(id);
 const audio = $('audio'), list = $('list'), find = $('find'), note = $('note'), title = $('title');
 const store = window.SongStore;
 
-const LISTENED = 8, AHEAD_CHUNKS = 40, REFILL_EVERY = 15000, REST = 3000, MEMORY = 'mv-player';
+const LISTENED = 8, AHEAD_CHUNKS = 40, REFILL_EVERY = 15000, REST = 3000, GRACE = 400, MEMORY = 'mv-player';
 const SIGN_IN = `https://auth.${location.hostname.split('.').slice(1).join('.')}/?rd=${encodeURIComponent(location.href)}`;
 
 let songs = [], rows = [], queue = [], place = -1;
 let wanted = false, resumeAt = 0, misses = 0, retry = 0, slow = 0, fillTimer = 0;
-let filling = null;
+let filling = null, drawn = -1;
+
+// Hovering the map borrows the player: the bar shows the map's clip while the player's own song waits.
+// Leaving gives the player back (release), clicking keeps the song in it (keep).
+let preview = null, leaving = 0;
 
 const fold = s => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const url = i => `/songs/${songs[i].p}.webm`;
 const shapeUrl = i => `/shapes/${songs[i].p}.json`;
 const current = () => queue[place] ?? -1;
+const onAir = () => preview ? preview.i : current();
 const upNext = () => queue[(place + 1) % queue.length];
 const shuffling = () => $('shuffle').getAttribute('aria-pressed') === 'true';
 
@@ -42,45 +47,56 @@ function lineUp(ids, first) {
 const shown = () => songs.map((_, i) => i).filter(i => !rows[i].hidden);
 
 function say(text = '', trouble = false) {
+  if (trouble && onAir() !== current()) return;
   note.replaceChildren(text);
   note.classList.toggle('is-trouble', trouble);
 }
 
 function sayArtist() {
-  say(current() < 0 ? '' : songs[current()].a || 'artist unknown');
+  say(onAir() < 0 ? '' : songs[onAir()].a || 'artist unknown');
+}
+
+function showSong() {
+  const i = onAir(), s = songs[i];
+  title.firstElementChild.textContent = s ? s.t : 'Pick a song';
+  title.title = s ? s.t : '';
+  document.title = s ? s.t : 'Music';
+  $('length').textContent = clock(s ? s.s : 0);
+  if (s && 'mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: s.t, artist: s.a });
+  fitTitle(title); sayArtist(); showTime(); showShape(i); paintState();
 }
 
 function load(at = 0) {
-  const i = current(), s = songs[i];
+  const i = current();
   clearTimeout(retry); filling?.abort(); filling = null;
   resumeAt = at;
   audio.src = url(i);
-  title.firstElementChild.textContent = document.title = s.t;
-  title.title = s.t;
-  $('length').textContent = clock(s.s);
-  fitTitle(title); sayArtist(); showTime(); showShape(i);
+  showSong();
   list.querySelector('[aria-current]')?.removeAttribute('aria-current');
   rows[i].firstChild.setAttribute('aria-current', 'true');
   layOut();
-  if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: s.t, artist: s.a });
 }
 
 async function showShape(i) {
+  if (i === drawn) return;
+  drawn = i;
   horizon.setShape(null); visuals.setSong();
+  if (i < 0) return;
   try {
     const { shape, beats, force, cuts } = await (await fetch(shapeUrl(i))).json();
-    if (current() !== i) return;
+    if (drawn !== i) return;
     const unpack = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
     let sum = 0;
     horizon.setShape(unpack(shape));
     visuals.setSong({ cuts, force: Float32Array.from(unpack(force), f => f / 255), beats: Float32Array.from(new Uint16Array(unpack(beats).buffer), step => (sum += step) / 100) });
-  } catch {}
+  } catch { if (drawn === i) drawn = -1; }
 }
 
 function start() {
   wanted = true;
+  if (onAir() !== current()) return paintState();
+  if (audio.error) load(time());
   visuals.open().catch(() => {});
-  for (const f of document.querySelectorAll('iframe')) f.contentDocument?.querySelectorAll('audio').forEach(a => a.pause());
   audio.play().catch(e => { if (e.name === 'NotAllowedError') { wanted = false; paintState(); } });
   paintState();
 }
@@ -91,20 +107,60 @@ function pause() {
   paintState();
 }
 
-function playSong(i, ids = shown()) {
+function playSong(i, ids = shown(), at = 0) {
+  if (preview && preview.i !== i) silence();
   document.body.classList.remove('songs'); layOut();
   lineUp(ids.includes(i) ? ids : [i, ...ids], i);
-  load(); start(); remember();
+  load(at); start(); remember();
+}
+
+function borrow(clip) {
+  const i = songs.findIndex(s => s.p === clip.dataset.song);
+  clearTimeout(leaving);
+  if (i < 0) return;
+  if (i === current() && wanted && audio.readyState > 2) { clip.pause(); return release(); }
+  preview = { i, clip };
+  if (i !== current()) audio.pause();
+  showSong();
+}
+
+function silence() {
+  clearTimeout(leaving);
+  const clip = preview?.clip;
+  preview = null;
+  clip?.pause();
+}
+
+function release() {
+  if (!preview) return;
+  silence(); showSong();
+  if (wanted) start();
+}
+
+function keep(i) {
+  if (i < 0) return;
+  if (preview && preview.i !== i) silence();
+  if (!preview && i === current() && wanted) { showSong(); return start(); }
+  playSong(i, shown(), preview ? time() : songs[i].c);
+}
+
+// The bar's controls act on what it shows, so using one on a preview moves that song into the player.
+function take(at = time()) {
+  const { i } = preview;
+  silence();
+  playSong(i, shown(), at);
 }
 
 function step(by) {
+  if (preview) take();
   if (!queue.length) return;
-  if (by < 0 && audio.currentTime > 3) { audio.currentTime = 0; return; }
+  if (by < 0 && time() > 3) return jump(0);
   place = (place + by + queue.length) % queue.length;
   load(); start(); remember();
 }
 
 function toggle() {
+  if (preview) take();
   if (wanted) return pause();
   if (current() < 0) {
     const ids = shown();
@@ -115,14 +171,15 @@ function toggle() {
 }
 
 function paintState() {
-  document.body.classList.toggle('playing', wanted);
-  $('play').setAttribute('aria-label', wanted ? 'Pause' : 'Play');
-  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = wanted ? 'playing' : 'paused';
+  const on = wanted || !!preview;
+  document.body.classList.toggle('playing', on);
+  $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
+  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
 }
 
-const length = () => Number.isFinite(audio.duration) ? audio.duration : songs[current()]?.s || 0;
+const length = () => !preview && Number.isFinite(audio.duration) ? audio.duration : songs[onAir()]?.s || 0;
 
-const time = () => resumeAt || audio.currentTime || 0;
+const time = () => preview ? songs[preview.i].c + preview.clip.currentTime : resumeAt || audio.currentTime || 0;
 
 function showTime() {
   $('at').textContent = clock(time());
@@ -132,6 +189,7 @@ function showTime() {
 }
 
 function jump(t) {
+  if (preview) return take(t);
   if (current() < 0) return;
   if (audio.readyState) audio.currentTime = t; else resumeAt = t;
   filling?.abort(); filling = null;
@@ -152,6 +210,7 @@ async function fill() {
 
 async function recover() {
   if (current() < 0 || !audio.error) return;
+  clearTimeout(retry);
   const at = audio.currentTime || resumeAt;
   let status = 0;
   try { status = (await fetch(url(current()), { method: 'HEAD', cache: 'no-store', redirect: 'manual' })).status; } catch {}
@@ -167,13 +226,26 @@ async function recover() {
   retry = setTimeout(() => { load(at); if (wanted) start(); }, Math.min(1000 * 2 ** misses++, 20000));
 }
 
-audio.onloadedmetadata = () => { if (resumeAt) { audio.currentTime = resumeAt; resumeAt = 0; } showTime(); };
+audio.onloadedmetadata = () => {
+  const at = preview && preview.i === current() ? time() : resumeAt;
+  if (at) audio.currentTime = at;
+  resumeAt = 0;
+  showTime();
+};
 audio.ontimeupdate = () => { showTime(); if (!filling && audio.currentTime > LISTENED && !fillTimer) fillTimer = setTimeout(() => { fillTimer = 0; fill(); }, 500); };
-audio.onplaying = () => { visuals.hearSong(); watch(); misses = 0; clearTimeout(slow); sayArtist(); };
+// The tabs go quiet only once the song is really heard: until then, and for a visitor who may not
+// play whole songs, the map's clip is the only sound there is.
+audio.onplaying = () => {
+  if (audio.paused) return;
+  silence();
+  for (const f of document.querySelectorAll('iframe')) f.contentDocument?.querySelectorAll('audio').forEach(a => a.pause());
+  visuals.hearSong(); watch(); misses = 0; clearTimeout(slow);
+  showSong();
+};
 audio.onwaiting = () => { clearTimeout(slow); slow = setTimeout(() => { if (wanted && audio.readyState < 3) say('Waiting for the network', true); }, 1500); };
 audio.onended = () => step(1);
 audio.onerror = recover;
-audio.onpause = () => { if (!audio.ended && !audio.error && wanted && !audio.seeking && !yielded) { wanted = false; paintState(); } };
+audio.onpause = () => { if (!audio.ended && !audio.error && wanted && !audio.seeking && !preview) { wanted = false; paintState(); } };
 setInterval(() => { if (wanted) { remember(); fill(); } }, REFILL_EVERY);
 addEventListener('pagehide', remember);
 addEventListener('online', () => { if (audio.error) recover(); });
@@ -190,7 +262,7 @@ $('shuffle').onclick = () => {
 
 if ('mediaSession' in navigator) {
   const on = (what, act) => { try { navigator.mediaSession.setActionHandler(what, act); } catch {} };
-  on('play', start); on('pause', pause); on('previoustrack', () => step(-1)); on('nexttrack', () => step(1));
+  on('play', start); on('pause', () => preview ? toggle() : pause()); on('previoustrack', () => step(-1)); on('nexttrack', () => step(1));
   on('seekto', d => jump(d.seekTime));
 }
 
@@ -214,20 +286,18 @@ addEventListener('keydown', e => {
   else if (e.key === 'v') nextScene();
 });
 
-let yielded = false, back = 0;
-for (const frame of document.querySelectorAll('iframe')) frame.onload = () => {
-  const page = frame.contentDocument;
-  page?.addEventListener('play', () => {
-    clearTimeout(back);
-    if (!wanted) return;
-    yielded = frame.id === 'map';
-    if (yielded) audio.pause(); else pause();
-  }, true);
+$('analyses').onload = () => $('analyses').contentDocument?.addEventListener('play', () => { silence(); pause(); showSong(); }, true);
+
+$('map').onload = () => {
+  release();
+  const page = $('map').contentDocument;
+  page?.addEventListener('play', e => borrow(e.target), true);
+  page?.addEventListener('timeupdate', () => { if (preview) showTime(); }, true);
   page?.addEventListener('pause', () => {
-    if (!yielded) return;
-    clearTimeout(back);
-    back = setTimeout(() => { yielded = false; if (wanted) start(); }, 400);
+    clearTimeout(leaving);
+    if (preview) leaving = setTimeout(release, GRACE);
   }, true);
+  page?.addEventListener('keep', e => keep(songs.findIndex(s => s.p === e.detail)));
 };
 
 const narrow = matchMedia('(max-width: 760px)'), tab = () => document.body.dataset.tab;
@@ -235,6 +305,7 @@ const narrow = matchMedia('(max-width: 760px)'), tab = () => document.body.datas
 function layOut() {
   // The one place the body state classes are derived, so they cannot drift.
   document.body.classList.toggle('compact', tab() !== 'player' || (narrow.matches && document.body.classList.contains('songs')));
+  // Not onAir(): a bar that came and went with each hover would resize the map under the cursor.
   document.body.classList.toggle('idle', current() < 0);
   $('songs').setAttribute('aria-expanded', String(document.body.classList.contains('songs')));
   title.removeAttribute('style'); fitTitle(title);

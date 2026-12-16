@@ -187,6 +187,7 @@ function play(i) {
   clearTimeout(peekTimer);
   peeking = i;
   if (i < 0) { peek.pause(); return; }
+  peek.dataset.song = D.songs[i].p;
   peek.src = `/clips/${D.songs[i].p}.ogg`;
   peek.play().then(() => { needsClick = false; }, e => {
     if (e.name !== 'NotAllowedError' || needsClick) return;
@@ -277,6 +278,7 @@ canvas.onpointerup = canvas.onpointercancel = e => {
   const i = songAt(e.clientX, e.clientY);
   if (e.pointerType !== 'mouse' || needsClick) play(i);
   pick(i);
+  if (i >= 0) document.dispatchEvent(new CustomEvent('keep', { detail: D.songs[i].p }));
 };
 canvas.onpointerleave = e => { if (D && e.pointerType === 'mouse') leave(); };
 

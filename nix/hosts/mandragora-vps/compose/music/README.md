@@ -1,11 +1,11 @@
 # `music.mvr.ac` — player, map, analyses
 
-Three tabs in one login-gated shell; music keeps playing across them.
+Three tabs in one public shell; music keeps playing across them.
 
 | Tab | What it is |
 |---|---|
 | Player | the whole library, streamed as ~96 kb/s Opus and cached by a service worker, with a beat-driven visualizer |
-| Map | every song as a dot, placed by how it sounds |
+| Map | every song as a dot, placed by how it sounds; hovering borrows the player for a preview, clicking keeps the song in it |
 | Analyses | the old per-song essay, at `/analyses/` |
 
 | Path | Auth | Backing |
