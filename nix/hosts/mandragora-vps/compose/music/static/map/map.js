@@ -109,8 +109,11 @@ function paint() {
   const r = Math.min(9 + view.z * 0.5, 15);
 
   ctx.globalAlpha = quiet ? 0.5 : 1;
-  if (picked >= 0 && prox) for (let i = 0; i < D.songs.length; i++) if (i !== picked) dot(i, r, proxColor(i));
-  else for (let i = 0; i < D.songs.length; i++) dot(i, r, ink.text);
+  if (picked >= 0 && prox) {
+    for (let i = 0; i < D.songs.length; i++) if (i !== picked) dot(i, r, proxColor(i));
+  } else {
+    for (let i = 0; i < D.songs.length; i++) dot(i, r, ink.text);
+  }
   ctx.globalAlpha = 1;
   if (found) for (const i of found) dot(i, r + 1.5, ink.accent);
 
