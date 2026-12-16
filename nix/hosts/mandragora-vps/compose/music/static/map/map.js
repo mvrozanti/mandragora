@@ -77,6 +77,7 @@ function fly(to) {
 
 function dot(i, r, fill) {
   ctx.beginPath(); ctx.arc(sx(i), sy(i), r, 0, 7); ctx.fillStyle = fill; ctx.fill();
+  if (r > 2) { ctx.strokeStyle = ink.bg; ctx.lineWidth = 1; ctx.stroke(); }
 }
 
 function ringed(i, r, fill) {
@@ -109,9 +110,9 @@ function paint() {
   const quiet = picked >= 0 || found || artistSongs.length > 1;
   const r = Math.min(4 + view.z * 0.5, 9);
 
-  ctx.globalAlpha = quiet ? 0.38 : 0.8;
+  ctx.globalAlpha = quiet ? 0.5 : 1;
   if (picked >= 0 && prox) for (let i = 0; i < D.songs.length; i++) if (i !== picked) dot(i, r, proxColor(i));
-  else for (let i = 0; i < D.songs.length; i++) dot(i, r, ink.dim);
+  else for (let i = 0; i < D.songs.length; i++) dot(i, r, ink.text);
   ctx.globalAlpha = 1;
   if (found) for (const i of found) dot(i, r + 1.5, ink.accent);
 
