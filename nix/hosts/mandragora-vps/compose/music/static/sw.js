@@ -1,12 +1,17 @@
 importScripts('/store.js');
 
 const { CHUNK, SignedOut, Missing, chunk } = self.SongStore;
-const SHELL = /^\/($|player\.|viz\.js|horizon\.js|store\.js|theme\.|components\.css|favicon\.svg|map\/|data\/)/;
+const SHELL = /^\/($|player\.|viz\.js|horizon\.js|store\.js|theme\.|components\.css|favicon\.svg)/;
+const SHELL_CACHE = 'shell-v2', FIXED_CACHE = 'fixed-v2';
 const FIXED = /^\/(shapes|fonts)\//;
 const PATIENCE = 4000;
 
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  const keys = await caches.keys();
+  await Promise.all(keys.filter(k => (k.startsWith('shell') || k.startsWith('fixed')) && k !== SHELL_CACHE && k !== FIXED_CACHE).map(k => caches.delete(k)));
+  await self.clients.claim();
+})()));
 
 async function song(request, url) {
   const asked = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('range') || '');
@@ -38,7 +43,7 @@ async function song(request, url) {
 }
 
 async function shell(event) {
-  const cache = await caches.open('shell'), saved = await cache.match(event.request, { ignoreSearch: true });
+  const cache = await caches.open(SHELL_CACHE), saved = await cache.match(event.request, { ignoreSearch: true });
   const live = fetch(event.request).then(async r => {
     if (r.ok && r.type === 'basic' && !r.redirected) await cache.put(event.request, r.clone());
     return r;
@@ -49,7 +54,7 @@ async function shell(event) {
 }
 
 async function fixed(request) {
-  const cache = await caches.open('fixed'), saved = await cache.match(request);
+  const cache = await caches.open(FIXED_CACHE), saved = await cache.match(request);
   if (saved) return saved;
   const r = await fetch(request);
   if (r.ok && r.type === 'basic' && !r.redirected) await cache.put(request, r.clone());
