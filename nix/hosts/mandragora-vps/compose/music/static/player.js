@@ -212,9 +212,10 @@ async function recover() {
   if (current() < 0 || !audio.error) return;
   clearTimeout(retry);
   const at = audio.currentTime || resumeAt;
-  let status = 0;
-  try { status = (await fetch(url(current()), { method: 'HEAD', cache: 'no-store', redirect: 'manual' })).status; } catch {}
-  if (status === 401 || status === 403) {
+  let status = 0, type = '';
+  try { ({ status, type } = await fetch(url(current()), { method: 'HEAD', cache: 'no-store', redirect: 'manual' })); } catch {}
+  // The login answers with a redirect, which the browser reports as status 0, just like a dead network.
+  if (type === 'opaqueredirect' || status === 401 || status === 403) {
     say('Signed out. ', true);
     const a = document.createElement('a');
     a.href = SIGN_IN; a.textContent = 'Sign in';
