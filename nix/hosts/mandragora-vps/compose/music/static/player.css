@@ -90,8 +90,8 @@ body.immersive.resting #deck { opacity: 0; }
   :root { --edge: 20px; }
   body { grid-template: "stage" 1fr "tabs" auto / 1fr; }
   #viz { width: 100%; margin-left: 0; height: 100%; }
-  #tabs { position: fixed; left: 0; right: 0; bottom: 0; padding: 0 var(--mv-space-2) env(safe-area-inset-bottom); background: var(--mv-bg); z-index: 3; }
-  body { padding-bottom: calc(var(--mv-tap) + env(safe-area-inset-bottom)); }
+  #tabs { position: fixed; left: 0; right: 0; bottom: 0; padding: 0 var(--mv-space-2); background: var(--mv-bg); z-index: 3; }
+  body { padding-bottom: var(--mv-tap); }
   #tabs::before, #library::before { display: none; }
   #tabs .mv-tabs__tab { flex: 1; justify-content: center; border-bottom: 0; border-top: 2px solid transparent; }
   #tabs .mv-tabs__tab[aria-current="page"] { border-top-color: var(--mv-accent); }
