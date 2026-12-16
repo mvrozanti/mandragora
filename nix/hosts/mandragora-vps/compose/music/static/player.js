@@ -323,7 +323,7 @@ async function begin() {
   readInk();
   const last = recall();
   if (SCENE_NAMES.includes(last.scene)) { $('scenes').value = last.scene; visuals.choose(last.scene); }
-  if (!last.song) document.body.classList.add('songs');
+  if (!last.song && !narrow.matches) document.body.classList.add('songs');
   openTab();
   if ('serviceWorker' in navigator) {
     await navigator.serviceWorker.register('/sw.js').catch(() => {});
