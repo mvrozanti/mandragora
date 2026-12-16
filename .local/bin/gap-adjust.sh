@@ -6,6 +6,12 @@
 # "all"   adjusts general:gaps_{in,out} globally
 # "local" adjusts gapsin/gapsout for the active workspace only
 delta=5
+STATE_LUA="${XDG_STATE_HOME:-$HOME/.local/state}/hypr/gaps.lua"
+
+persist_all() {
+    mkdir -p "$(dirname "$STATE_LUA")"
+    printf 'return { gaps_out = %d, gaps_in = %d }\n' "$1" "$2" > "$STATE_LUA"
+}
 
 get_global_out() {
     # gaps_out is a 4-tuple ("N N N N"): "css" under the Lua config, "custom" under hyprlang
@@ -41,6 +47,7 @@ apply() {
         fi
     else
         hyprctl eval "hl.config({ general = { gaps_out = $out, gaps_in = $in } })" >/dev/null
+        persist_all "$out" "$in"
     fi
 }
 

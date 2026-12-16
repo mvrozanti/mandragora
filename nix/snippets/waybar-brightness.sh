@@ -6,6 +6,8 @@ STATE_FILE="$STATE_DIR/brightness.env"
 LOCK_FILE="$STATE_DIR/brightness.lock"
 SHADER_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/hypr"
 SHADER_FILE="$SHADER_DIR/brightness.frag"
+HYPR_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/hypr"
+STATE_LUA="$HYPR_STATE_DIR/brightness.lua"
 STEP=5
 MIN=10
 
@@ -45,14 +47,21 @@ EOF
     mv "$tmp_file" "$SHADER_FILE"
 }
 
+write_state_lua() {
+    mkdir -p "$HYPR_STATE_DIR"
+    printf 'return { shader = "%s" }\n' "$1" > "$STATE_LUA"
+}
+
 apply() {
     local pct=$1
     if [[ "$pct" -ge 100 ]]; then
         hyprctl eval 'hl.config({ decoration = { screen_shader = "" } })' >/dev/null
+        write_state_lua ""
         return
     fi
     write_shader "$pct"
     hyprctl eval "hl.config({ decoration = { screen_shader = [==[$SHADER_FILE]==] } })" >/dev/null
+    write_state_lua "$SHADER_FILE"
 }
 
 notify_waybar() {

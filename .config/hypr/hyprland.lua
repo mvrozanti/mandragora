@@ -19,6 +19,11 @@ local function load_optional(path)
 end
 
 local colors = load_optional(home .. "/.cache/matugen/colors-hyprland.lua") or {}
+-- Runtime tweaks (gaps, brightness) are persisted here so a hyprctl reload —
+-- fired when this file changes on switch — re-applies them instead of the
+-- defaults below.
+local gaps_state = load_optional(home .. "/.local/state/hypr/gaps.lua") or {}
+local brightness_state = load_optional(home .. "/.local/state/hypr/brightness.lua") or {}
 
 local mainMod = "SUPER"
 
@@ -66,8 +71,8 @@ hl.config({
     },
 
     general = {
-        gaps_in = 5,
-        gaps_out = 20,
+        gaps_in = gaps_state.gaps_in or 5,
+        gaps_out = gaps_state.gaps_out or 20,
         border_size = 1,
         col = {
             active_border = colors.color1 and { colors = { colors.color1, colors.color2 }, angle = 45 } or nil,
@@ -80,6 +85,7 @@ hl.config({
         rounding = 10,
         active_opacity = 0.90,
         inactive_opacity = 0.90,
+        screen_shader = brightness_state.shader ~= "" and brightness_state.shader or nil,
         blur = {
             enabled = true,
             size = 8,
