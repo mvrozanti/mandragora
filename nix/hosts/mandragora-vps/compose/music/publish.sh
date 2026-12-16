@@ -12,9 +12,9 @@ songs() {
   [ -s "$SITE/data/map.json" ] && [ -s "$SITE/data/songs.json" ] \
     || { echo "nothing built at $SITE: run ~/Music/.emotion/map.sh" >&2; exit 1; }
   # Audio before lists: a list that names a file the server lacks is a song that plays nothing.
-  for folder in clips songs; do send --exclude='*.part' "$SITE/$folder/" "$REMOTE:$REMOTE_DIR/$folder/"; done
+  for folder in clips songs shapes; do send --exclude='*.part' "$SITE/$folder/" "$REMOTE:$REMOTE_DIR/$folder/"; done
   send "$SITE/data/" "$REMOTE:$REMOTE_DIR/data/"
-  for folder in clips songs; do send --exclude='*.part' --delete "$SITE/$folder/" "$REMOTE:$REMOTE_DIR/$folder/"; done
+  for folder in clips songs shapes; do send --exclude='*.part' --delete "$SITE/$folder/" "$REMOTE:$REMOTE_DIR/$folder/"; done
 }
 
 analyses() {
