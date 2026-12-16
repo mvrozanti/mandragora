@@ -11,7 +11,7 @@
 
 :root { --shelf: 400px; --edge: 40px; }
 html, body { height: 100%; overflow: hidden; }
-body { display: grid; height: 100%; min-height: 100vh; font-family: "Flex", var(--mv-font-sans); grid-template: "tabs stage" auto "library stage" 1fr / var(--shelf) 1fr; background: var(--mv-bg); transition: none; }
+body { display: grid; height: 100dvh; font-family: "Flex", var(--mv-font-sans); grid-template: "tabs stage" auto "library stage" 1fr / var(--shelf) 1fr; background: var(--mv-bg); transition: none; }
 [hidden] { display: none !important; }
 p, h1 { margin: 0; }
 
