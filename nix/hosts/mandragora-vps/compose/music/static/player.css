@@ -86,9 +86,7 @@ body.immersive.resting { cursor: none; }
 body.immersive.resting #deck { opacity: 0; }
 
 @media (max-width: 760px) {
-  body.idle:not(.compact) #now, body.idle:not(.compact) #seek { display: none; }
-  body.idle:not(.compact) #controls { grid-template-columns: 1fr; justify-items: end; padding: var(--mv-space-2) var(--mv-space-3) 0; }
-  body.idle:not(.compact) #controls :not(#songs):not(#full) { display: none; }
+  body.idle #deck { display: none; }
   :root { --edge: 20px; }
   body { grid-template: "stage" 1fr "tabs" auto / 1fr; }
   #viz { width: 100%; margin-left: 0; height: 100%; }
