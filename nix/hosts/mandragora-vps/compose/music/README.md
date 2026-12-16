@@ -10,12 +10,12 @@ Three tabs in one login-gated shell; music keeps playing across them.
 
 | Path | Auth | Backing |
 |---|---|---|
-| `/` | Authelia | the shell (`static/`, this repo) |
-| `/songs/*`, `/clips/*`, `/data/*`, `/shapes/*` | Authelia | built on the desktop, gitignored here |
+| `/`, `/map/`, `/data/*`, `/clips/*`, `/shapes/*` | public | the shell, the map, the list, the 30 s previews, the beat shapes |
+| `/songs/*` | Authelia | the full songs — the one thing kept behind login (distribution) |
 | `/analyses/` | public | the essay visuals (transformative) |
 | `/analyses/audio/*` | Authelia | full MP3s |
-| `/api/theme` | public | desktop palette, for `theme.js` |
-| `/emotion/*` | Authelia | prefix-stripped proxy to desktop `emotion-web` at `${MUSIC_UPSTREAM:-100.115.80.79:8094}` |
+| `/api/theme` | public | desktop palette, `?colors=1`, for `theme.js` |
+| `/emotion/*` | Authelia | prefix-stripped proxy to desktop `emotion-web` — must stay gated, it reaches the desktop and can spawn GPU jobs |
 
 ## Two things are deployed separately
 

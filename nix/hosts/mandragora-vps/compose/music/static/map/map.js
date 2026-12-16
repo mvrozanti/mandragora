@@ -93,7 +93,7 @@ function paint() {
   ctx.clearRect(0, 0, W, H);
   const near = picked >= 0 ? D.nn[picked] : [], artistSongs = sameArtist(hover);
   const quiet = picked >= 0 || found || artistSongs.length > 1;
-  const r = Math.min(2.1 + view.z * 0.35, 5);
+  const r = Math.min(3.2 + view.z * 0.4, 7);
 
   ctx.globalAlpha = quiet ? 0.38 : 0.8;
   for (let i = 0; i < D.songs.length; i++) dot(i, r, ink.ghost);
