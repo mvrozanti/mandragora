@@ -120,5 +120,7 @@
     config.lib.file.mkOutOfStoreSymlink "/etc/nixos/mandragora/.claude/hooks/tmux-state.sh";
   home.file.".claude/hooks/ci-gate.py".source =
     config.lib.file.mkOutOfStoreSymlink "/etc/nixos/mandragora/.claude/hooks/ci-gate.py";
+  home.file.".claude/hooks/limit-guard.py".source =
+    config.lib.file.mkOutOfStoreSymlink "/etc/nixos/mandragora/.claude/hooks/limit-guard.py";
   home.file.".local/share/claude-progressbar".source = inputs.claude-progressbar;
 }
