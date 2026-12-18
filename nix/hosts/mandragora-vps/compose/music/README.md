@@ -11,7 +11,7 @@ Three tabs in one public shell; music keeps playing across them.
 | Path | Auth | Backing |
 |---|---|---|
 | `/`, `/map/`, `/data/*`, `/clips/*`, `/shapes/*` | public | the shell, the map, the list, the 30 s previews, the beat shapes |
-| `/songs/*` | Authelia | the full songs — the one thing kept behind login (distribution) |
+| `/songs/*` | public | the full songs — opened 2026-12-18: distribution is the point |
 | `/analyses/` | public | the essay visuals (transformative); their sound is `/songs/*`, looked up in `/data/tracks.json` |
 | `/api/theme` | public | desktop palette, `?colors=1`, for `theme.js` |
 | `/emotion/*` | Authelia | prefix-stripped proxy to desktop `emotion-web` — must stay gated, it reaches the desktop and can spawn GPU jobs |
