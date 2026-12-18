@@ -38,6 +38,7 @@ p, h1 { margin: 0; }
 #list [aria-current] { background: var(--mv-accent-soft); }
 #list [aria-current] b { font-weight: 800; font-stretch: 108%; }
 #list [aria-current] small, #list [aria-current] time { color: var(--mv-text-dim); }
+#list button.pick { box-shadow: inset 0 0 0 2px var(--mv-accent); }
 
 #deck { position: relative; min-width: 0; }
 body:not(.compact) #deck { grid-area: stage; align-self: end; z-index: 1; pointer-events: none; }

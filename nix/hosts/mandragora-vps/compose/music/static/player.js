@@ -5,11 +5,13 @@ const $ = id => document.getElementById(id);
 const audio = $('audio'), list = $('list'), find = $('find'), note = $('note'), title = $('title');
 
 const SLOW = 1500, DEAD = 8000, REMEMBER_EVERY = 15000, REST = 3000, GRACE = 400, MEMORY = 'mv-player';
+const SEEK_SMALL = 5, SEEK_BIG = 30;  // vim w/b and W/B seek steps, in seconds
 const SIGN_IN = `https://auth.${location.hostname.split('.').slice(1).join('.')}/?rd=${encodeURIComponent(location.href)}`;
 
 let songs = [], rows = [], queue = [], place = -1;
 let wanted = false, resumeAt = 0, misses = 0, retry = 0, slow = 0, fed = 0;
 let drawn = -1;
+let repeatMode = 0, cursor = -1;  // repeat 0=off 1=one 2=all; cursor = j/k-highlighted list row
 
 // Hovering the map borrows the player: the bar shows the map's clip while the player's own song waits.
 // Leaving gives the player back (release), clicking keeps the song in it (keep).
@@ -72,6 +74,7 @@ function load(at = 0) {
   showSong();
   list.querySelector('[aria-current]')?.removeAttribute('aria-current');
   rows[i].firstChild.setAttribute('aria-current', 'true');
+  mark(i);
   layOut();
 }
 
@@ -168,6 +171,40 @@ function toggle() {
   start();
 }
 
+function mark(i) {
+  if (cursor >= 0 && rows[cursor]) rows[cursor].firstChild.classList.remove('pick');
+  cursor = i;
+  if (i >= 0 && rows[i]) rows[i].firstChild.classList.add('pick');
+}
+
+function moveCursor(by) {
+  if (tab() !== 'player') location.hash = '#player';
+  showSongs(true);
+  const vis = shown();
+  if (!vis.length) return;
+  let pos = vis.indexOf(cursor);
+  pos = pos < 0 ? (by > 0 ? -1 : 0) : pos;
+  const next = vis[Math.max(0, Math.min(vis.length - 1, pos + by))];
+  mark(next);
+  rows[next].firstChild.scrollIntoView({ block: 'nearest' });
+}
+
+function seekBy(delta) {
+  jump(Math.max(0, Math.min(length(), time() + delta)));
+}
+
+function cycleRepeat() {
+  repeatMode = (repeatMode + 1) % 3;
+  say(`Repeat ${['off', 'one', 'all'][repeatMode]}`);
+}
+
+function toggleShuffle() {
+  $('shuffle').setAttribute('aria-pressed', String(!shuffling()));
+  if (current() >= 0) lineUp([...queue].sort((a, b) => a - b), current());
+  remember();
+  say(shuffling() ? 'Shuffle on' : 'Shuffle off');
+}
+
 function paintState() {
   const on = wanted || !!preview;
   document.body.classList.toggle('playing', on);
@@ -243,7 +280,12 @@ audio.onplaying = () => {
   showSong();
 };
 audio.onwaiting = starve;
-audio.onended = () => step(1);
+audio.onended = () => {
+  if (repeatMode === 1) { load(0); start(); return; }
+  if (repeatMode === 2) { step(1); return; }
+  if (place < queue.length - 1) step(1);
+  else { wanted = false; paintState(); }
+};
 audio.onerror = recover;
 audio.onpause = () => { if (!audio.ended && !audio.error && wanted && !audio.seeking && !preview) { wanted = false; paintState(); } };
 setInterval(() => { if (wanted) remember(); }, REMEMBER_EVERY);
@@ -253,11 +295,7 @@ addEventListener('online', () => { if (wanted && audio.readyState < 3) recover()
 $('play').onclick = toggle;
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
-$('shuffle').onclick = () => {
-  $('shuffle').setAttribute('aria-pressed', String(!shuffling()));
-  if (current() >= 0) lineUp([...queue].sort((a, b) => a - b), current());
-  remember();
-};
+$('shuffle').onclick = toggleShuffle;
 
 if ('mediaSession' in navigator) {
   const on = (what, act) => { try { navigator.mediaSession.setActionHandler(what, act); } catch {} };
@@ -283,6 +321,15 @@ addEventListener('keydown', e => {
   else if (e.key === '/') { e.preventDefault(); location.hash = '#player'; showSongs(true); find.focus(); }
   else if (e.key === 'f') fullScreen();
   else if (e.key === 'v') nextScene();
+  else if (e.key === 'j') moveCursor(1);
+  else if (e.key === 'k') moveCursor(-1);
+  else if (e.key === 'w') seekBy(SEEK_SMALL);
+  else if (e.key === 'W') seekBy(SEEK_BIG);
+  else if (e.key === 'b') seekBy(-SEEK_SMALL);
+  else if (e.key === 'B') seekBy(-SEEK_BIG);
+  else if (e.key === 'r') cycleRepeat();
+  else if (e.key === 's') toggleShuffle();
+  else if (e.key === 'Enter' && !e.target.matches('button, a') && cursor >= 0) { const vis = shown(); if (vis.includes(cursor)) playSong(cursor, vis); }
 });
 
 $('analyses').onload = () => $('analyses').contentDocument?.addEventListener('play', () => { silence(); pause(); showSong(); }, true);
