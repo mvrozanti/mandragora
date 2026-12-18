@@ -154,6 +154,37 @@
     }
     readColors();
 
+    // Label sprites: pre-render each node's label (shadow + text) to a tiny
+    // offscreen canvas once, then drawImage per frame. fillText is CPU-rasterized
+    // and ~2000/frame at zoom collapsed the graph to single-digit fps on high-DPI;
+    // drawImage is GPU-accelerated and cheap. Labels are ~11px on screen at every
+    // zoom, so one fixed-size sprite per node is enough.
+    const labelSprites = new Map();
+    function labelSprite(n) {
+      let s = labelSprites.get(n.id);
+      if (s) return s;
+      const c = document.createElement("canvas");
+      const g = c.getContext("2d");
+      const font = `${11 * dpr}px ui-sans-serif, system-ui, sans-serif`;
+      g.font = font;
+      const w = Math.ceil(g.measureText(n.label).width) + 3 * dpr;
+      const h = 16 * dpr;
+      c.width = w;
+      c.height = h;
+      g.font = font;
+      g.textAlign = "center";
+      g.textBaseline = "top";
+      g.globalAlpha = 0.55;
+      g.fillStyle = colors.labelShadow;
+      g.fillText(n.label, w / 2 + 0.6 * dpr, 0.6 * dpr);
+      g.globalAlpha = 1;
+      g.fillStyle = colors.label;
+      g.fillText(n.label, w / 2, 0);
+      s = { canvas: c, w, h };
+      labelSprites.set(n.id, s);
+      return s;
+    }
+
     mount.querySelector("#counts").textContent =
       `${data.nodes.length} notes · ${data.links.length} links`;
     const legend = mount.querySelector("#legend");
@@ -600,32 +631,27 @@
       }
       ctx.globalAlpha = 1;
 
+      ctx.restore();
+
       const showLabels = transform.k > (COARSE ? 2.6 : 1.6);
       if (showLabels || focusFactor > 0.01) {
-        ctx.font = `${11 * invK}px ui-sans-serif, system-ui, sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "top";
-        const lpad = 60 * invK;
+        const lpad = 60;
         for (const n of data.nodes) {
-          if (n.x < vx0 - lpad || n.x > vx1 + lpad ||
-              n.y < vy0 - lpad || n.y > vy1 + lpad) continue;
+          const sx = n.x * transform.k + transform.x;
+          const sy = (n.y + n.r) * transform.k + transform.y + 2;
+          if (sx < -lpad || sx > W + lpad || sy < -20 || sy > H + 20) continue;
           const lit = n.hot > n.match ? n.hot : n.match;
           const labelAlpha = showLabels
             ? (1 - focusFactor * (1 - lit) * 0.9)
             : lit;
           if (labelAlpha < 0.04) continue;
-          const y = n.y + n.r + 2 * invK;
-          ctx.globalAlpha = labelAlpha * 0.55;
-          ctx.fillStyle = colors.labelShadow;
-          ctx.fillText(n.label, n.x + 0.6 * invK, y + 0.6 * invK);
-          ctx.globalAlpha = labelAlpha;
-          ctx.fillStyle = lit > 0.5 ? colors.label : colors.labelDim;
-          ctx.fillText(n.label, n.x, y);
+          const sprite = labelSprite(n);
+          const dw = sprite.w / dpr, dh = sprite.h / dpr;
+          ctx.globalAlpha = lit > 0.5 ? labelAlpha : labelAlpha * 0.92;
+          ctx.drawImage(sprite.canvas, sx - dw / 2, sy, dw, dh);
         }
         ctx.globalAlpha = 1;
       }
-
-      ctx.restore();
     }
     requestAnimationFrame(draw);
 
@@ -844,6 +870,7 @@
       setTheme: (patch) => {
         if (patch) theme = { ...theme, ...patch };
         readColors();
+        labelSprites.clear();
         computePalette();
         for (const [g, row] of groupRows) row.firstChild.style.background = groupColor[g];
         markDirty();
