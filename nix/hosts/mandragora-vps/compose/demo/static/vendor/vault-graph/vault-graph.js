@@ -106,7 +106,11 @@
     const ctx = canvas.getContext("2d");
     const tooltip = mount.querySelector("#tooltip");
     const COARSE = matchMedia("(pointer: coarse)").matches;
-    const dpr = Math.min(window.devicePixelRatio || 1, COARSE ? 1.5 : 2);
+    // Cap the backing store at 1x. Firefox on NVIDIA reads the whole canvas
+    // back to the CPU every frame (dmabuf is disabled for NVIDIA), so a
+    // 1.667x/2x backing store at 4K makes redraws catastrophically slow.
+    // 1x cuts that readback ~2.8x and is still crisp enough for circles/lines.
+    const dpr = Math.min(window.devicePixelRatio || 1, COARSE ? 1.5 : 1);
 
     let W = 0, H = 0;
     function resize() {
@@ -541,7 +545,10 @@
     }
 
     const hotPaths = new Array(HOT_BUCKETS);
-    const FRAME_MIN_MS = COARSE ? 32 : 0;
+    // Cap desktop redraws at ~60fps. A 120Hz display otherwise redraws the
+    // whole canvas 120x/sec during zoom/pan, and on Firefox/NVIDIA every one
+    // of those is a full CPU readback — halving the rate halves the cost.
+    const FRAME_MIN_MS = COARSE ? 32 : 16.7;
     let lastDraw = 0;
 
     function draw(ts) {
@@ -654,6 +661,20 @@
       }
     }
     requestAnimationFrame(draw);
+
+    // Pre-render label sprites incrementally after the initial settle, so the
+    // first zoom-in (k > 1.6) doesn't stall building ~1100 offscreen canvases
+    // in a single frame. ~8ms of sprite work per slice, off the critical path.
+    let spriteIdx = 0;
+    const prewarmSprites = () => {
+      const deadline = performance.now() + 8;
+      while (spriteIdx < data.nodes.length && performance.now() < deadline) {
+        labelSprite(data.nodes[spriteIdx]);
+        spriteIdx++;
+      }
+      if (spriteIdx < data.nodes.length) setTimeout(prewarmSprites, 16);
+    };
+    setTimeout(prewarmSprites, 3000);
 
     canvas.addEventListener("dblclick", (e) => {
       const r = canvas.getBoundingClientRect();
