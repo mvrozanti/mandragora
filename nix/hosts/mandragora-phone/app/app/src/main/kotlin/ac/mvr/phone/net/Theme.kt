@@ -4,19 +4,19 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 data class Palette(
-    val surface: String = "#13140d",
-    val surfaceContainerLow: String = "#1b1c15",
-    val surfaceContainer: String = "#1f2019",
-    val surfaceContainerHigh: String = "#292b23",
-    val onSurface: String = "#e3e3d7",
-    val onSurfaceVariant: String = "#c6c8b8",
-    val outline: String = "#909284",
-    val outlineVariant: String = "#46483c",
-    val primary: String = "#bbcf81",
-    val onPrimary: String = "#283500",
-    val primaryContainer: String = "#3d4c0d",
-    val secondary: String = "#c3caa9",
-    val tertiary: String = "#a1d0c6",
+    val surface: String = "#131313",
+    val surfaceContainerLow: String = "#1b1b1b",
+    val surfaceContainer: String = "#1f1f1f",
+    val surfaceContainerHigh: String = "#2a2a2a",
+    val onSurface: String = "#e2e2e2",
+    val onSurfaceVariant: String = "#c6c6c6",
+    val outline: String = "#909090",
+    val outlineVariant: String = "#474747",
+    val primary: String = "#c5c5c5",
+    val onPrimary: String = "#2e2e2e",
+    val primaryContainer: String = "#444444",
+    val secondary: String = "#c6c6c6",
+    val tertiary: String = "#c5c5c5",
     val live: Boolean = false,
 )
 
