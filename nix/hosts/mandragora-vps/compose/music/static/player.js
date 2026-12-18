@@ -365,7 +365,7 @@ function showSongs(on = !document.body.classList.contains('songs')) {
 }
 
 function watch() {
-  visuals.run(!document.body.classList.contains('compact') && !document.hidden);
+  visuals.run(!document.body.classList.contains('compact') && !document.hidden && document.hasFocus());
 }
 
 function openTab() {
@@ -420,6 +420,8 @@ for (const what of ['pointermove', 'pointerdown', 'keydown']) addEventListener(w
 addEventListener('mv-theme', readInk);
 addEventListener('resize', layOut);
 document.addEventListener('visibilitychange', watch);
+addEventListener('blur', watch);
+addEventListener('focus', watch);
 document.fonts?.ready.then(layOut);
 addEventListener('hashchange', openTab);
 
