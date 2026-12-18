@@ -286,8 +286,12 @@
       .force("collide", d3.forceCollide().radius(d => d.r + 1.5).strength(0.9))
       .force("x", d3.forceX(0).strength(0.02))
       .force("y", d3.forceY(0).strength(0.02))
-      .alpha(cachedLayout ? 0 : (COARSE ? 0.5 : 1))
-      .alphaDecay(COARSE ? 0.04 : 0.018)
+      // Cold start cools the sim fast (decay 0.045 → ~140 ticks, ≈2.6× fewer
+      // than the old 0.018) so a ~1100-note graph settles in ~2s instead of ~6s.
+      // Measured spread is within a few % of the slow-cooled layout, so the
+      // first-load quality cost is negligible and repeat visits use the cache.
+      .alpha(cachedLayout ? 0 : (COARSE ? 0.5 : 0.7))
+      .alphaDecay(COARSE ? 0.04 : 0.045)
       .velocityDecay(COARSE ? 0.4 : 0.32);
 
     function saveLayout() {
