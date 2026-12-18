@@ -210,7 +210,6 @@ fun MusicCard(store: Store, onOpen: (String) -> Unit) {
     val volume by store.volume.collectAsStateWithLifecycle()
     val cover by store.cover.collectAsStateWithLifecycle()
     val place = if (now.phoneOwns) "on the phone" else "on the desktop"
-    val state = if (now.playing) "playing" else "paused"
     HomeCard(
         key = "music", store = store,
         header = { expanded, onToggle -> CardHeader("music", now.next?.let { "next · $it" }, expanded, onToggle) { onOpen("music") } },
@@ -233,9 +232,9 @@ fun MusicCard(store: Store, onOpen: (String) -> Unit) {
             ) {
                 Cover(cover, Modifier.size(56.dp), corner = 12.dp)
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(now.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(now.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(now.artist ?: "", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Label("$state $place" + if (reachable) "" else " · desktop unreachable")
+                    Label(place + if (reachable) "" else " · desktop unreachable")
                 }
             }
         }
