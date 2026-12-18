@@ -34,6 +34,7 @@ WPCTL = os.environ.get("PHONE_BRIDGE_WPCTL", "wpctl")
 PLAYERCTL = os.environ.get("PHONE_BRIDGE_PLAYERCTL", "playerctl")
 SYSTEMCTL = os.environ.get("PHONE_BRIDGE_SYSTEMCTL", "systemctl")
 BUSCTL = os.environ.get("PHONE_BRIDGE_BUSCTL", "busctl")
+FFMPEG = os.environ.get("PHONE_BRIDGE_FFMPEG", "ffmpeg")
 BLUETOOTH_ADAPTER = "/org/bluez/hci0"
 SWITCH_LOCK = os.environ.get("PHONE_BRIDGE_SWITCH_LOCK") or str(Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "mandragora-switch.lock")
 UPTIME_FILE = os.environ.get("PHONE_BRIDGE_UPTIME", "/proc/uptime")
@@ -99,7 +100,7 @@ PHONE_MEDIA_JOBS = ("thumbs", "pull", "remove")
 PHONE_MEDIA_PEERS = os.environ.get("PHONE_BRIDGE_MEDIA_PEERS")
 PHONE_MEDIA_PHONE_PATHS = ("/api/phone/media/index", "/api/phone/media/jobs", "/api/phone/media/thumb", "/api/phone/media/file", "/api/phone/media/report")
 PHONE_AUDIT_FILE = STATE_DIR / "phone-audit.json"
-PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward"}
+PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward", "/api/media/retag": "only the phone edits song tags"}
 # an extended public key reveals every address the wallet ever used, so only the phone may read them, not every node on the tailnet
 PHONE_ONLY_GETS = {"/api/money/keys": "only the phone reads the wallet keys"}
 NOTIFY_SEND = os.environ.get("PHONE_BRIDGE_NOTIFY_SEND", "notify-send")
@@ -1562,6 +1563,70 @@ def media_action(body: dict) -> dict:
     return media_state()
 
 
+def mpd_update(file: str) -> None:
+    # `update` schedules the re-scan and returns at once; `idle database` on the
+    # same connection blocks until it finishes, so the tag is already visible to
+    # mpd when this returns and the phone can refresh without seeing a stale one.
+    quoted = mpd_quote(file)
+    with socket.create_connection((MPD_HOST, MPD_PORT), timeout=5) as sock:
+        fh = sock.makefile("rwb", buffering=0)
+        if not fh.readline().startswith(b"OK MPD"):
+            raise MpdError("no mpd banner")
+        fh.write(("update " + quoted + "\n").encode("utf-8"))
+        while True:
+            line = fh.readline()
+            if not line:
+                raise MpdError("connection closed")
+            text = line.decode("utf-8", "replace").rstrip("\n")
+            if text == "OK":
+                break
+            if text.startswith("ACK "):
+                raise MpdError(text)
+        fh.write(b"idle database\n")
+        while True:
+            line = fh.readline()
+            if not line:
+                raise MpdError("connection closed")
+            text = line.decode("utf-8", "replace").rstrip("\n")
+            if text.startswith("changed:") or text == "OK":
+                break
+            if text.startswith("ACK "):
+                raise MpdError(text)
+
+
+def retag_song(body: dict) -> dict:
+    file = str(body.get("file") or "")
+    field = str(body.get("field") or "")
+    value = str(body.get("value") or "").strip()
+    if field not in ("title", "artist"):
+        raise ValueError("field must be title or artist")
+    if not file:
+        raise ValueError("file required")
+    if not value or "\x00" in value:
+        raise ValueError("value required")
+    if len(value) > 1024:
+        raise ValueError("value too long")
+    path = music_path(file)
+    if path.suffix.lower() not in AUDIO_SUFFIXES:
+        raise ValueError("not an audio file")
+    tmp = path.with_name(path.stem + ".retag" + path.suffix)
+    try:
+        proc = subprocess.run(
+            [FFMPEG, "-y", "-loglevel", "error", "-i", str(path), "-map", "0",
+             "-c", "copy", "-metadata", f"{field}={value}", str(tmp)],
+            capture_output=True, text=True, timeout=120,
+        )
+    except subprocess.TimeoutExpired:
+        tmp.unlink(missing_ok=True)
+        raise ValueError("tagging timed out") from None
+    if proc.returncode != 0 or not tmp.is_file():
+        tmp.unlink(missing_ok=True)
+        raise ValueError(f"ffmpeg failed: {proc.stderr.strip()[:200]}")
+    os.replace(tmp, path)
+    mpd_update(file)
+    return {"ok": True, "field": field, "value": value}
+
+
 def transcribe_audio(data: bytes, content_type: str, task: str = "transcribe", language: str = "") -> dict:
     if not data:
         raise ValueError("empty audio")
@@ -2438,6 +2503,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(set_clipboard(body))
             elif url.path == "/api/media":
                 self.send_json(media_action(body))
+            elif url.path == "/api/media/retag":
+                self.send_json(retag_song(body))
             else:
                 self.send_json({"error": "not found"}, 404)
         except ValueError as err:

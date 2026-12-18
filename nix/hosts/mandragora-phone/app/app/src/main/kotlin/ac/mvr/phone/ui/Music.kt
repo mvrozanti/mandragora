@@ -1,7 +1,10 @@
 package ac.mvr.phone.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,14 +18,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,12 +41,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ac.mvr.phone.state.Store
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MusicScreen(store: Store, onCollapse: () -> Unit, onFind: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -49,6 +69,8 @@ fun MusicScreen(store: Store, onCollapse: () -> Unit, onFind: () -> Unit) {
     val repeat by store.repeatMode.collectAsStateWithLifecycle()
     var showLyrics by remember { mutableStateOf(false) }
     val settled by store.coverSettled.collectAsStateWithLifecycle()
+    var editing by remember { mutableStateOf<String?>(null) }
+    val haptic = LocalHapticFeedback.current
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader("music", reachable, onCollapse)
@@ -86,8 +108,40 @@ fun MusicScreen(store: Store, onCollapse: () -> Unit, onFind: () -> Unit) {
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(now.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(now.artist ?: "", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (editing == "title") {
+                    TagEditor(now.title, "title", onSave = { store.retag("title", it); editing = null }, onCancel = { editing = null })
+                } else {
+                    Text(
+                        now.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.combinedClickable(
+                            onClick = {},
+                            onLongClickLabel = "edit title",
+                            onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); editing = "title" },
+                        ),
+                    )
+                }
+                if (editing == "artist") {
+                    TagEditor(now.artist ?: "", "artist", onSave = { store.retag("artist", it); editing = null }, onCancel = { editing = null })
+                } else {
+                    val artist = now.artist
+                    Text(
+                        if (artist.isNullOrBlank()) "add artist" else artist,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (artist.isNullOrBlank()) scheme.onSurfaceVariant.copy(alpha = 0.5f) else scheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.combinedClickable(
+                            onClick = {},
+                            onLongClickLabel = "edit artist",
+                            onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); editing = "artist" },
+                        ),
+                    )
+                }
             }
             ProgressRow(now) { store.seek(it) }
             Transport(now, repeat, onToggle = store::togglePlay, onNext = store::next, onPrevious = store::previous, onRepeat = store::cycleRepeat)
@@ -116,6 +170,35 @@ private fun FindBar(onFind: () -> Unit) {
             Icon(Icons.Filled.Search, null, tint = scheme.onSurface, modifier = Modifier.size(18.dp))
             Text("play something", style = MaterialTheme.typography.bodyLarge)
         }
+    }
+}
+
+@Composable
+private fun TagEditor(value: String, label: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    BackHandler(onBack = onCancel)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = field,
+            onValueChange = { field = it.copy(text = it.text.replace('\n', ' ')) },
+            textStyle = MaterialTheme.typography.headlineSmall,
+            placeholder = { Text(label) },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onSave(field.text) }),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = scheme.primary, unfocusedBorderColor = scheme.outlineVariant),
+            modifier = Modifier.weight(1f).focusRequester(focus),
+        )
+        IconButton(onClick = { onSave(field.text) }) { Icon(Icons.Filled.Check, "save", tint = scheme.primary) }
+        IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, "cancel", tint = scheme.onSurfaceVariant) }
     }
 }
 

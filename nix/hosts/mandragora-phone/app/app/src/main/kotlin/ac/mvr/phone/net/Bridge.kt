@@ -206,6 +206,15 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
             }),
         )
 
+    suspend fun retag(file: String, field: String, value: String): RetagResult =
+        json.decodeFromString(
+            Http.post("${baseUrl()}/api/media/retag", buildJsonObject {
+                put("file", file)
+                put("field", field)
+                put("value", value)
+            }),
+        )
+
     fun mediaArtUrl(player: String, key: String): String =
         "${baseUrl()}/api/media/art?player=" + java.net.URLEncoder.encode(player, "UTF-8") + "&k=" + java.net.URLEncoder.encode(key, "UTF-8")
 
@@ -331,6 +340,9 @@ data class DesktopMedia(
 
 @Serializable
 data class MediaState(val players: List<DesktopMedia> = emptyList())
+
+@Serializable
+data class RetagResult(val ok: Boolean = false, val field: String = "", val value: String = "", val error: String? = null)
 
 @Serializable
 data class Transcript(val text: String = "", val language: String? = null, val duration: Double? = null)

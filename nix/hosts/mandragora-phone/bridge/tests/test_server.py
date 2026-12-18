@@ -240,6 +240,48 @@ def test_the_music_index_lists_what_the_phone_mirrors(bridge, tmp_path, monkeypa
     assert server.music_path("a/one.lrc") == tmp_path / "a" / "one.lrc"
 
 
+def test_retag_song_rewrites_the_tag_and_updates_mpd(tmp_path, monkeypatch):
+    song = tmp_path / "a" / "s.mp3"
+    song.parent.mkdir(parents=True)
+    song.write_bytes(b"audio")
+    monkeypatch.setattr(server, "MUSIC_DIR", tmp_path)
+    calls = []
+
+    class Run:
+        returncode = 0
+        stderr = ""
+
+    def fake_run(cmd, *args, **kwargs):
+        calls.append(cmd)
+        Path(cmd[-1]).write_bytes(b"tagged")
+        return Run
+
+    monkeypatch.setattr(server.subprocess, "run", fake_run)
+    updated = []
+    monkeypatch.setattr(server, "mpd_update", updated.append)
+
+    result = server.retag_song({"file": "a/s.mp3", "field": "artist", "value": "  Someone  "})
+    assert result == {"ok": True, "field": "artist", "value": "Someone"}
+    assert calls and calls[0][-1] == str(song.with_name("s.retag.mp3"))
+    assert "artist=Someone" in calls[0]
+    assert song.read_bytes() == b"tagged"
+    assert updated == ["a/s.mp3"]
+
+
+def test_retag_song_refuses_unknown_fields_and_non_audio(tmp_path, monkeypatch):
+    song = tmp_path / "a" / "s.mp3"
+    song.parent.mkdir(parents=True)
+    song.write_bytes(b"audio")
+    monkeypatch.setattr(server, "MUSIC_DIR", tmp_path)
+    with pytest.raises(ValueError):
+        server.retag_song({"file": "a/s.mp3", "field": "album", "value": "x"})
+    with pytest.raises(ValueError):
+        server.retag_song({"file": "../x.mp3", "field": "title", "value": "x"})
+    (tmp_path / "a" / "s.lrc").write_text("[00:01]x")
+    with pytest.raises(ValueError):
+        server.retag_song({"file": "a/s.lrc", "field": "title", "value": "x"})
+
+
 def test_the_kill_list_never_offers_the_session_core():
     for unit in ("phone-bridge.service", "pipewire.service", "dbus.socket", "app-hyprland-1.scope", "session.slice/x"):
         assert server.protected_unit(unit)

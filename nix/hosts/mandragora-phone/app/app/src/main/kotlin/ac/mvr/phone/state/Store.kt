@@ -714,6 +714,37 @@ class Store(private val app: Application) {
         }
     }
 
+    fun retag(field: String, value: String) = act {
+        val current = now.value
+        val file = current.file ?: return@act
+        val v = value.trim()
+        if (v.isEmpty()) return@act
+        bridge.retag(file, field, v)
+        if (current.owner == "phone") patchPhoneTag(file, field, v)
+        else {
+            patchSnapshotTag(file, field, v)
+            refreshMpd()
+        }
+    }
+
+    private fun patchPhoneTag(file: String, field: String, value: String) {
+        phoneQueue.value = phoneQueue.value.map { song ->
+            if (song.file != file) song else if (field == "title") song.copy(title = value) else song.copy(artist = value)
+        }
+        val cur = lease.value
+        if (cur.owner == "phone" && cur.file == file) {
+            lease.value = if (field == "title") cur.copy(title = value) else cur.copy(artist = value)
+        }
+    }
+
+    private fun patchSnapshotTag(file: String, field: String, value: String) {
+        val snap = mpdSnapshot.value ?: return
+        val song = snap.song
+        if (song == null || song.file != file) return
+        val updated = if (field == "title") song.copy(title = value) else song.copy(artist = value)
+        mpdSnapshot.value = MpdSnapshot(snap.status, updated, snap.next)
+    }
+
     fun takeOver(target: String) = act {
         handoff.withLock {
             busy.value = true
