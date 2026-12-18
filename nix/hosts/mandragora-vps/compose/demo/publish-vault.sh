@@ -10,7 +10,7 @@ trap 'rm -f "$graph"' EXIT
 
 python3 "$(dirname "$(readlink -f "$0")")/build_graph.py" "$VAULT" "$graph"
 python3 "$(dirname "$(readlink -f "$0")")/subject-dates.py" "$VAULT" "$graph"
-node "$(dirname "$(readlink -f "$0")")/layout.js" "$graph"
+node "$(dirname "$(readlink -f "$0")")/layout/layout.js" "$graph"
 
 rsync -a --delete \
   --exclude='.obsidian' \
