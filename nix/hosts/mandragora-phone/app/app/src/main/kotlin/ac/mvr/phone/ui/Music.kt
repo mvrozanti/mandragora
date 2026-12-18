@@ -227,15 +227,15 @@ fun MusicCard(store: Store, onOpen: (String) -> Unit) {
                 Icon(if (now.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (now.playing) "pause" else "play", tint = scheme.onPrimary, modifier = Modifier.size(28.dp))
             }
             Row(
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onOpen("music") },
+                modifier = Modifier.weight(1f).clickable { onOpen("music") },
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Cover(cover, Modifier.size(56.dp), corner = 12.dp)
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(now.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Text(now.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(now.artist ?: "", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Label("$state $place" + if (reachable) "" else " · desktop unreachable", overflow = TextOverflow.Clip)
+                    Label("$state $place" + if (reachable) "" else " · desktop unreachable")
                 }
             }
         }
