@@ -10,7 +10,10 @@ in
   programs.vicinae = {
     enable = true;
     package = pkgs.vicinae.overrideAttrs (old: {
-      patches = (old.patches or [ ]) ++ [ ../../pkgs/vicinae/dmenu-icons.patch ];
+      patches = (old.patches or [ ]) ++ [
+        ../../pkgs/vicinae/dmenu-icons.patch
+        ../../pkgs/vicinae/ctrl-alt-jk-nav.patch
+      ];
     });
     systemd.enable = true;
     enableFirefoxIntegration = false;

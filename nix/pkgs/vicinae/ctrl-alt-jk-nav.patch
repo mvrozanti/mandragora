@@ -1,0 +1,14 @@
+diff --git a/src/server/src/services/keybinding/keybinding-service.hpp b/src/server/src/services/keybinding/keybinding-service.hpp
+index e32654f..8fd8e32 100644
+--- a/src/server/src/services/keybinding/keybinding-service.hpp
++++ b/src/server/src/services/keybinding/keybinding-service.hpp
+@@ -91,6 +91,9 @@ public:
+   // Returns 0=none, 1=up, 2=down, 3=left, 4=right
+   static int matchNavigation(int key, int modifiers, const std::string &keybinding) {
+     QKeyEvent ev(QEvent::KeyPress, key, static_cast<Qt::KeyboardModifiers>(modifiers));
++    // Ctrl+Alt+J/K mirror the terminal's kitty binding in every scheme: K up, J down.
++    if (usesOnly(&ev, PHYSICAL_CTRL | Qt::AltModifier) && ev.key() == Qt::Key_K) return 1;
++    if (usesOnly(&ev, PHYSICAL_CTRL | Qt::AltModifier) && ev.key() == Qt::Key_J) return 2;
+     if (isUpKey(&ev, keybinding)) return 1;
+     if (isDownKey(&ev, keybinding)) return 2;
+     if (isLeftKey(&ev, keybinding)) return 3;
