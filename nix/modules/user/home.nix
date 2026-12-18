@@ -86,6 +86,10 @@ in
     fh6-tuner
     cursor
     xdg-desktop-portal-gtk
+    # Qt/GTK only index an icon theme directory that carries an index.theme;
+    # this puts one in the per-user hicolor that aggregates every
+    # home-manager app icon, so vicinae stops rendering them as "?".
+    hicolor-icon-theme
     bubblewrap
     ripgrep
     droidcam
