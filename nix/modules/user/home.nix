@@ -79,6 +79,7 @@ in
     ./file-links.nix
     ./vicinae.nix
     ./crush.nix
+    ./nocturne.nix
   ];
 
   home.packages = with pkgs; [
