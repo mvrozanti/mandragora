@@ -687,8 +687,14 @@ class CodeStore(private val store: Store) {
     suspend fun zoxideDirs(): ZoxideList? = attempt { claudeClient().zoxide() }.getOrNull()
 
     fun changeDir(dir: String) = run {
+        // Picking a folder from the tune sheet changes where the next session
+        // lives; it must not teleport into whatever session was last opened in
+        // that folder unless it is the one already on screen.
+        if (currentFlow.value?.directory == dir) return@run
         val backend = currentFlow.value?.backend?.ifEmpty { null } ?: modelFlow.value?.backend ?: "claude"
-        openIn(backend, dir)
+        if (providersFlow.value.isEmpty()) runCatching { loadProviders() }
+        startNew(dir)
+        if (modelFlow.value?.backend != backend) modelFlow.value = choices().firstOrNull { it.backend == backend }
     }
 
     private fun humanize(err: Throwable): Throwable {
