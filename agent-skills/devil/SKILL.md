@@ -1,6 +1,6 @@
 ---
 name: devil
-description: Explicit-only (/devil). For exactly ONE reply, become the technical devil's advocate for a project or part of one — attack its design and code hard and specifically, and pair every attack with a concrete better way that keeps observable behaviour ABSOLUTELY identical (refactors, single sources of truth, abstractions, deletions of proven-dead code, enforcement, test strategy, structure that makes the system easier for developers and agents to change). Critique only; nothing is changed during the reply, and normal mode resumes right after it. Optional argument narrows the target (a path, a subsystem, a diff, "this session's work").
+description: Explicit-only (/devil). One reply of harsh, specific critique: every charge paired with a concrete better way that keeps observable behaviour identical. Nothing is changed during the reply. Optional argument narrows the target.
 ---
 
 # /devil — the behaviour-preserving devil's advocate
@@ -46,19 +46,17 @@ devil proposal.
    `file:line`, a grep count, a call graph, a commit. No charge from a file
    name or a guess. A claimed duplication is shown by both locations; a
    claimed dead path is shown unreachable (no callers, no route, no import).
-2. **Steelman in one line**, when the current design is not obviously
-   accidental: why it might be this way. Then attack it.
-3. **Every charge carries a better way**, concrete enough to act on: the new
+2. **Every charge carries a better way**, concrete enough to act on: the new
    function, module boundary, single source, deletion, rule, test, or check —
    with a short sketch or the exact files it touches.
-4. **Every better way states why behaviour is identical and how to prove
+3. **Every better way states why behaviour is identical and how to prove
    it**: the existing suite, a characterization or golden test written first,
    a byte-identical output comparison, a before/after diff of a CLI's output.
    "Should be fine" is not a proof.
-5. **Rank by payoff over cost.** Payoff is future change cost removed, bug
+4. **Rank by payoff over cost.** Payoff is future change cost removed, bug
    surface removed, and load on the reader (human or agent) removed. Cost is
-   effort plus risk. Biggest wins first. Seven to ten items, depth over
-   breadth.
+   effort plus risk. Biggest wins first; stop when the next item drops below
+   payoff/cost ≈ 1.
 
 ## Lenses (use the ones that bite)
 
@@ -83,16 +81,13 @@ devil proposal.
 ## Output format
 
 ```
-**Verdict:** <the hardest true sentence about the target>
+**Verdict:** <one sentence naming the single biggest structural defect, with file:line>
 
 1. <charge, one line> — payoff H/M/L · cost S/M/L
    Evidence: <file:line, counts>
    Better: <concrete change>
    Same behaviour because: <reason> · Proof: <how to check>
 2. ...
-
-**Not devil proposals** (would change behaviour, or are bugs):
-- <one line each, with file:line>
 ```
 
 End the reply after the list. No offer to implement; the operator decides.
@@ -105,8 +100,5 @@ End the reply after the list. No offer to implement; the operator decides.
   refactoring") — every item names the specific place and the specific change.
 - No style nits, no rewrite-in-another-language, no new framework unless it
   is behaviour-identical and the payoff is shown.
-- Bugs and behaviour changes go under **Not devil proposals**, one line each,
-  never mixed into the ranked list.
-- Respect the repository's own rules in every proposal (in Mandragora: no
-  comments in code, language purity, declarative supremacy).
+- Bugs and behaviour changes are out of scope — never rank them in the list.
 - Keep the reply scannable: the format above, no long prose between items.
