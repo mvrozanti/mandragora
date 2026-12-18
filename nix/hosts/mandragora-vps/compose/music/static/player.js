@@ -328,6 +328,8 @@ addEventListener('keydown', e => {
   else if (e.key === 'B') seekBy(-SEEK_BIG);
   else if (e.key === 'r') toggleRepeat();
   else if (e.key === 's') toggleShuffle();
+  else if (e.key === '<') step(-1);
+  else if (e.key === '>') step(1);
   else if (e.key === 'Enter' && !e.target.matches('button, a') && cursor >= 0) { const vis = shown(); if (vis.includes(cursor)) playSong(cursor, vis); }
 });
 
