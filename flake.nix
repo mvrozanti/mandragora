@@ -4,9 +4,11 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
 
-    # waybar and vicinae come from here because their local patches (drawer toggle,
-    # dmenu icons) stopped applying in December 2026. Drop each once its patch is
-    # rebased.
+    # waybar comes from here because its local patch (drawer toggle) stopped
+    # applying in December 2026. Drop it once its patch is rebased. vicinae's
+    # dmenu-icons patch was rebased onto 0.30.1, so vicinae tracks nixpkgs again
+    # and must stay on the same Qt as the rest of the system (a frozen Qt left it
+    # unable to load the platform-theme plugin, which broke every icon).
     nixpkgs-frozen.url = "github:nixos/nixpkgs/c59305bab2065cfecc4944690d9eedbb56f3a9fa";
 
     home-manager = {
