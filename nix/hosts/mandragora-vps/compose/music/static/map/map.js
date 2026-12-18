@@ -8,6 +8,7 @@ let D = null, vec = null, names = [], byArtist = new Map();
 let W = 0, H = 0, view = { x: 0, y: 0, z: 1 }, framed = false, queued = false, flight = 0;
 let picked = -1, hover = -1, found = null;
 let peeking = -1, peekTimer = 0, needsClick = false;
+let routeOn = false;
 let ink = {}, sans = 'sans-serif';
 
 const title = i => D.songs[i].t;
@@ -104,6 +105,15 @@ function beside(text, i, gap, font, fill) {
 
 function paint() {
   ctx.clearRect(0, 0, W, H);
+  if (routeOn && D.tour) {
+    ctx.strokeStyle = ink.accent; ctx.lineWidth = 1; ctx.globalAlpha = 0.55;
+    ctx.beginPath();
+    const t = D.tour;
+    ctx.moveTo(sx(t[0]), sy(t[0]));
+    for (let k = 1; k < t.length; k++) ctx.lineTo(sx(t[k]), sy(t[k]));
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
   const near = picked >= 0 ? D.nn[picked] : [], artistSongs = sameArtist(hover);
   const quiet = picked >= 0 || found || artistSongs.length > 1;
   const r = Math.max(3.5, Math.min(W * 0.006 + view.z * 0.3, 13));
@@ -284,6 +294,8 @@ canvas.onpointerleave = e => { if (D && e.pointerType === 'mouse') leave(); };
 
 find.oninput = () => { if (D) search(); };
 find.onkeydown = e => { if (e.key === 'Enter' && found?.length) { pick(found[0]); find.blur(); } };
+const route = $('route');
+route.onclick = () => { routeOn = !routeOn; route.setAttribute('aria-pressed', String(routeOn)); draw(); };
 addEventListener('keydown', e => {
   if (!D) return;
   if (e.key === 'Escape') { find.blur(); pick(-1); fly(frame(everything(), 40, 4)); }
