@@ -278,9 +278,6 @@
         if (p) { n.x = p[0]; n.y = p[1]; }
       }
     }
-    // graph.json may carry a precomputed layout (x/y baked at publish time);
-    // d3 keeps pre-set positions, so we skip the settle entirely.
-    const bakedLayout = data.nodes.every(n => Number.isFinite(n.x) && Number.isFinite(n.y));
 
     const sim = d3.forceSimulation(data.nodes)
       .force("link", d3.forceLink(data.links).id(d => d.id).distance(36).strength(0.45))
@@ -291,8 +288,7 @@
       .force("y", d3.forceY(0).strength(0.02))
       // Cold start cools the sim fast (decay 0.045 → ~140 ticks, ≈2.6× fewer
       // than the old 0.018) so a ~1100-note graph settles in ~2s instead of ~6s.
-      // Only runs when neither a baked graph.json layout nor a cached one exists.
-      .alpha((cachedLayout || bakedLayout) ? 0 : (COARSE ? 0.5 : 0.7))
+      .alpha(cachedLayout ? 0 : (COARSE ? 0.5 : 0.7))
       .alphaDecay(COARSE ? 0.04 : 0.045)
       .velocityDecay(COARSE ? 0.4 : 0.32);
 
