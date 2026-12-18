@@ -59,6 +59,10 @@ body:not(.compact) #now { padding: 0 var(--edge); pointer-events: none; }
 body.playing .when-paused, body:not(.playing) .when-playing { display: none; }
 #shuffle[aria-pressed="false"] { color: var(--mv-text-ghost); }
 #shuffle[aria-pressed="true"] { color: var(--mv-accent); }
+#repeat { position: relative; }
+#repeat[aria-pressed="false"] { color: var(--mv-text-ghost); }
+#repeat[aria-pressed="true"] { color: var(--mv-accent); }
+#repeat .badge { position: absolute; right: 5px; bottom: 4px; font-size: 9px; font-weight: 800; line-height: 1; }
 #clock { margin: 0 var(--mv-space-4); font-size: 15px; font-feature-settings: "tnum"; white-space: nowrap; }
 #length { margin-left: var(--mv-space-2); color: var(--mv-text-dim); }
 #songs { display: none; }
@@ -117,7 +121,7 @@ body.immersive.resting #deck { opacity: 0; }
   .compact #now { grid-area: now; width: auto; align-self: center; }
   .compact #controls { display: flex; grid-area: controls; padding: 0; }
   .compact #seek { grid-area: seek; height: 26px; margin: 0 calc(-1 * var(--mv-space-2)) 0 calc(-1 * var(--mv-space-4)); }
-  .compact :is(#prev, #shuffle) { display: none; }
+  .compact :is(#prev, #shuffle, #repeat) { display: none; }
   body:not([data-tab="player"]) { grid-template: "view" 1fr "deck" auto / 1fr; }
   body:not([data-tab="player"]) #songs { display: none; }
 

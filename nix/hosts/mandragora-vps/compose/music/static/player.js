@@ -11,7 +11,7 @@ const SIGN_IN = `https://auth.${location.hostname.split('.').slice(1).join('.')}
 let songs = [], rows = [], queue = [], place = -1;
 let wanted = false, resumeAt = 0, misses = 0, retry = 0, slow = 0, fed = 0;
 let drawn = -1;
-let repeatMode = 0, cursor = -1;  // repeat 0=off 1=one 2=all; cursor = j/k-highlighted list row
+let repeatMode = 0, cursor = -1;  // repeat 0=off 1=one; cursor = j/k-highlighted list row
 
 // Hovering the map borrows the player: the bar shows the map's clip while the player's own song waits.
 // Leaving gives the player back (release), clicking keeps the song in it (keep).
@@ -193,16 +193,15 @@ function seekBy(delta) {
   jump(Math.max(0, Math.min(length(), time() + delta)));
 }
 
-function cycleRepeat() {
-  repeatMode = (repeatMode + 1) % 3;
-  say(`Repeat ${['off', 'one', 'all'][repeatMode]}`);
+function toggleRepeat() {
+  repeatMode = repeatMode ? 0 : 1;
+  $('repeat').setAttribute('aria-pressed', String(repeatMode === 1));
 }
 
 function toggleShuffle() {
   $('shuffle').setAttribute('aria-pressed', String(!shuffling()));
   if (current() >= 0) lineUp([...queue].sort((a, b) => a - b), current());
   remember();
-  say(shuffling() ? 'Shuffle on' : 'Shuffle off');
 }
 
 function paintState() {
@@ -282,7 +281,6 @@ audio.onplaying = () => {
 audio.onwaiting = starve;
 audio.onended = () => {
   if (repeatMode === 1) { load(0); start(); return; }
-  if (repeatMode === 2) { step(1); return; }
   if (place < queue.length - 1) step(1);
   else { wanted = false; paintState(); }
 };
@@ -296,6 +294,7 @@ $('play').onclick = toggle;
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
 $('shuffle').onclick = toggleShuffle;
+$('repeat').onclick = toggleRepeat;
 
 if ('mediaSession' in navigator) {
   const on = (what, act) => { try { navigator.mediaSession.setActionHandler(what, act); } catch {} };
@@ -327,7 +326,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'W') seekBy(SEEK_BIG);
   else if (e.key === 'b') seekBy(-SEEK_SMALL);
   else if (e.key === 'B') seekBy(-SEEK_BIG);
-  else if (e.key === 'r') cycleRepeat();
+  else if (e.key === 'r') toggleRepeat();
   else if (e.key === 's') toggleShuffle();
   else if (e.key === 'Enter' && !e.target.matches('button, a') && cursor >= 0) { const vis = shown(); if (vis.includes(cursor)) playSong(cursor, vis); }
 });
