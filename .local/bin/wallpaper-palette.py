@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 CANDIDATES = 4
 SAMPLE = "48x48!"
@@ -62,9 +63,14 @@ def scheme(path, index):
 
 
 def candidates(path):
+    # Each source-colour candidate re-decodes the full image in matugen, which
+    # is the slow part on large wallpapers. Run them concurrently; the scheme
+    # subprocesses do their CPU work on separate cores, so four calls cost
+    # ~one call of wall time. Stop-at-first-None semantics are preserved below.
+    with ThreadPoolExecutor(max_workers=CANDIDATES) as pool:
+        results = list(pool.map(lambda index: scheme(path, index), range(CANDIDATES)))
     found = []
-    for index in range(CANDIDATES):
-        one = scheme(path, index)
+    for one in results:
         if one is None:
             break
         found.append(one)
