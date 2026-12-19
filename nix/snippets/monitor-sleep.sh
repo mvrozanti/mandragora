@@ -32,6 +32,21 @@ off() {
   hyprctl dispatch 'hl.dsp.dpms({ action = "off" })'
 }
 
+# Immediate off, held through the click's own wake-up: clicking the button and
+# the hand settling on the mouse both send tiny movements that wake the panel
+# microseconds after it blanks. Re-assert off for ~1.2s whenever the panel
+# woke inside that window, then leave normal wake behaviour alone.
+blank() {
+  off
+  local _
+  for _ in 1 2 3; do
+    sleep 0.4
+    if hyprctl monitors -j 2>/dev/null | grep -q '"dpmsStatus": *true'; then
+      off
+    fi
+  done
+}
+
 arm() {
   local m=$1
   local now target
@@ -86,7 +101,7 @@ pick() {
   sel="$(printf 'Now\n30 min\n1 hour\n2 hours\n3 hours\n4 hours\nCancel\n' |
     rofi -dmenu -i -p "Monitor sleep" 2>/dev/null || true)"
   case "$sel" in
-    Now)      off ;;
+    Now)      blank ;;
     "30 min") arm 30 ;;
     "1 hour") arm 60 ;;
     "2 hours") arm 120 ;;
@@ -99,7 +114,7 @@ case "${1:-}" in
   waybar) waybar ;;
   status) status ;;
   arm)    arm "${2:?minutes}" ;;
-  now)    off ;;
+  now)    blank ;;
   cancel) cancel ;;
   check)  check ;;
   pick)   pick ;;
