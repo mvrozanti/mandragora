@@ -5,7 +5,7 @@ services:
     container_name: chat
     restart: unless-stopped
     environment:
-      - OLLAMA_BASE_URL=${CHAT_OLLAMA_URL:-http://100.115.80.79:11435}
+      - OLLAMA_BASE_URL=${CHAT_OLLAMA_URL:-http://100.115.80.79:11434}
       - WEBUI_URL=https://chat.${MVR_AC:-mvr.ac}
       - WEBUI_AUTH=False
       - ENABLE_SIGNUP=False
