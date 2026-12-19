@@ -103,8 +103,13 @@
 
   function wire(mount, data, opts) {
     const canvas = mount.querySelector("#c");
-    const ctx = canvas.getContext("2d");
     const tooltip = mount.querySelector("#tooltip");
+    // WebGL first (stays on-GPU; avoids Firefox's canvas-2D CPU readback on
+    // NVIDIA). A canvas holds one context type, so only fall back to 2D when
+    // WebGL is unavailable.
+    let gl = null;
+    try { gl = canvas.getContext("webgl", { antialias: true, alpha: true }); } catch (e) { gl = null; }
+    const ctx = gl ? null : canvas.getContext("2d");
     const COARSE = matchMedia("(pointer: coarse)").matches;
     // Cap the backing store at 1x. Firefox on NVIDIA reads the whole canvas
     // back to the CPU every frame (dmabuf is disabled for NVIDIA), so a
@@ -117,7 +122,7 @@
       W = window.innerWidth; H = window.innerHeight;
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
       canvas.style.width = W + "px"; canvas.style.height = H + "px";
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     resize();
     window.addEventListener("resize", resize);
@@ -551,6 +556,191 @@
     const FRAME_MIN_MS = COARSE ? 32 : 16.7;
     let lastDraw = 0;
 
+    // ===== WebGL renderer =====
+    // Keeps every draw on the GPU, sidestepping Firefox's canvas-2D CPU
+    // readback on NVIDIA. The 2D code below remains as the fallback when
+    // WebGL is unavailable.
+    const cssColorCache = new Map();
+    function cssColor(c) {
+      if (!c) return [1, 1, 1, 1];
+      let v = cssColorCache.get(c);
+      if (v) return v;
+      let s = c;
+      try {
+        const t = document.createElement("canvas"); t.width = t.height = 1;
+        const g = t.getContext("2d");
+        g.fillStyle = "#fff"; g.fillStyle = c; s = g.fillStyle;
+      } catch (e) {}
+      const m = /rgba?\(([^)]+)\)/.exec(s);
+      let out = [1, 1, 1, 1];
+      if (m) { const p = m[1].split(",").map(parseFloat); out = [p[0] / 255, p[1] / 255, p[2] / 255, p.length > 3 ? p[3] : 1]; }
+      cssColorCache.set(c, out);
+      return out;
+    }
+
+    const GL = gl ? (() => {
+      const compile = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : (console.error("vg:", gl.getShaderInfoLog(s)), null); };
+      const link = (vs, fs) => { const p = gl.createProgram(); const v = compile(gl.VERTEX_SHADER, vs), f = compile(gl.FRAGMENT_SHADER, fs); if (!v || !f) return null; gl.attachShader(p, v); gl.attachShader(p, f); gl.linkProgram(p); return gl.getProgramParameter(p, gl.LINK_STATUS) ? p : (console.error("vg:", gl.getProgramInfoLog(p)), null); };
+
+      const nodeVS = "attribute vec2 aPos;attribute vec4 aColor;attribute float aRadius;varying vec4 vColor;uniform vec2 uSize;uniform vec2 uOffset;uniform float uScale;uniform float uDpr;void main(){vec2 s=uOffset+aPos*uScale;gl_Position=vec4(s.x/uSize.x*2.0-1.0,1.0-s.y/uSize.y*2.0,0.0,1.0);gl_PointSize=max(1.0,aRadius*uScale*2.0*uDpr);vColor=aColor;}";
+      const circleFS = "precision mediump float;varying vec4 vColor;void main(){vec2 p=gl_PointCoord-vec2(0.5);if(dot(p,p)>0.25)discard;gl_FragColor=vColor;}";
+      const lineVS = "attribute vec2 aPos;uniform vec2 uSize;uniform vec2 uOffset;uniform float uScale;void main(){vec2 s=uOffset+aPos*uScale;gl_Position=vec4(s.x/uSize.x*2.0-1.0,1.0-s.y/uSize.y*2.0,0.0,1.0);}";
+      const lineFS = "precision mediump float;uniform vec4 uColor;void main(){gl_FragColor=uColor;}";
+      const labelVS = "attribute vec2 aPos;attribute vec2 aUV;attribute float aAlpha;varying vec2 vUV;varying float vAlpha;uniform vec2 uSize;void main(){gl_Position=vec4(aPos.x/uSize.x*2.0-1.0,1.0-aPos.y/uSize.y*2.0,0.0,1.0);vUV=aUV;vAlpha=aAlpha;}";
+      const labelFS = "precision mediump float;varying vec2 vUV;varying float vAlpha;uniform sampler2D uTex;void main(){vec4 t=texture2D(uTex,vUV);gl_FragColor=vec4(t.rgb,t.a*vAlpha);}";
+
+      const nodeProg = link(nodeVS, circleFS), lineProg = link(lineVS, lineFS), labelProg = link(labelVS, labelFS);
+      if (!nodeProg || !lineProg || !labelProg) return null;
+
+      const nodeBuf = gl.createBuffer(), lineBuf = gl.createBuffer(), labelBuf = gl.createBuffer();
+
+      const ATLAS = 2048;
+      const atlasCanvas = document.createElement("canvas"); atlasCanvas.width = atlasCanvas.height = ATLAS;
+      const atlasCtx = atlasCanvas.getContext("2d");
+      const atlasTex = gl.createTexture();
+      const atlasState = { dirty: false, x: 0, y: 0, rowH: 0 };
+      function packSprite(sprite) {
+        if (sprite.uv) return;
+        if (atlasState.x + sprite.w > ATLAS) { atlasState.x = 0; atlasState.y += atlasState.rowH; atlasState.rowH = 0; }
+        if (atlasState.y + sprite.h > ATLAS) return;
+        atlasCtx.drawImage(sprite.canvas, atlasState.x, atlasState.y);
+        sprite.uv = [atlasState.x / ATLAS, atlasState.y / ATLAS, (atlasState.x + sprite.w) / ATLAS, (atlasState.y + sprite.h) / ATLAS];
+        atlasState.x += sprite.w + 1; atlasState.rowH = Math.max(atlasState.rowH, sprite.h);
+        atlasState.dirty = true;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS, ATLAS, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+      return { nodeProg, lineProg, labelProg, nodeBuf, lineBuf, labelBuf, atlasTex, atlasCanvas, atlasState, packSprite, loc: (p, n) => gl.getUniformLocation(p, n), attr: (p, n) => gl.getAttribLocation(p, n) };
+    })() : null;
+
+    let nodeArr = new Float32Array(data.nodes.length * 7);
+    let ringArr = new Float32Array(data.nodes.length * 7);
+    let lineArr = new Float32Array(data.links.length * 4);
+    let labelArr = new Float32Array(data.nodes.length * 30);
+
+    function renderGL() {
+      const P = GL;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+
+      const invK = 1 / transform.k;
+      const vx0 = -transform.x * invK, vy0 = -transform.y * invK, vx1 = vx0 + W * invK, vy1 = vy0 + H * invK;
+      const setCamera = (prog) => { gl.uniform2f(P.loc(prog, "uSize"), W, H); gl.uniform2f(P.loc(prog, "uOffset"), transform.x, transform.y); gl.uniform1f(P.loc(prog, "uScale"), transform.k); };
+
+      // ---- links ----
+      const densityBoost = Math.min(1, 600 / Math.max(60, data.links.length));
+      const drawColdLinks = !(COARSE && transform.k < 0.65);
+      const coldAlpha = (0.18 + 0.45 * densityBoost) * (1 - focusFactor * 0.7);
+      const stride = COARSE && transform.k < 1 ? 2 : 1;
+      gl.useProgram(P.lineProg); setCamera(P.lineProg);
+      const aPosLine = P.attr(P.lineProg, "aPos");
+      gl.bindBuffer(gl.ARRAY_BUFFER, P.lineBuf);
+      gl.enableVertexAttribArray(aPosLine);
+      gl.vertexAttribPointer(aPosLine, 2, gl.FLOAT, false, 0, 0);
+
+      if (drawColdLinks && coldAlpha > 0.001) {
+        let n = 0;
+        for (let i = 0; i < data.links.length; i += stride) {
+          const l = data.links[i], sx = l.source.x, sy = l.source.y, tx = l.target.x, ty = l.target.y;
+          if ((sx < vx0 && tx < vx0) || (sx > vx1 && tx > vx1) || (sy < vy0 && ty < vy0) || (sy > vy1 && ty > vy1)) continue;
+          lineArr[n++] = sx; lineArr[n++] = sy; lineArr[n++] = tx; lineArr[n++] = ty;
+        }
+        if (n > 0) { const c = cssColor(colors.edge); gl.uniform4f(P.loc(P.lineProg, "uColor"), c[0], c[1], c[2], coldAlpha); gl.bufferData(gl.ARRAY_BUFFER, lineArr.subarray(0, n), gl.DYNAMIC_DRAW); gl.drawArrays(gl.LINES, 0, n / 2); }
+      }
+      const hotCol = cssColor(colors.hot);
+      for (let b = 0; b < HOT_BUCKETS; b++) {
+        let n = 0;
+        for (const l of data.links) {
+          if (l.hot < 0.02) continue;
+          if (Math.min(HOT_BUCKETS - 1, Math.floor(l.hot * HOT_BUCKETS)) !== b) continue;
+          const sx = l.source.x, sy = l.source.y, tx = l.target.x, ty = l.target.y;
+          if ((sx < vx0 && tx < vx0) || (sx > vx1 && tx > vx1) || (sy < vy0 && ty < vy0) || (sy > vy1 && ty > vy1)) continue;
+          lineArr[n++] = sx; lineArr[n++] = sy; lineArr[n++] = tx; lineArr[n++] = ty;
+        }
+        if (n > 0) { gl.uniform4f(P.loc(P.lineProg, "uColor"), hotCol[0], hotCol[1], hotCol[2], 0.85 * ((b + 0.5) / HOT_BUCKETS)); gl.bufferData(gl.ARRAY_BUFFER, lineArr.subarray(0, n), gl.DYNAMIC_DRAW); gl.drawArrays(gl.LINES, 0, n / 2); }
+      }
+
+      // ---- nodes (rings drawn under nodes) ----
+      gl.useProgram(P.nodeProg); setCamera(P.nodeProg);
+      gl.uniform1f(P.loc(P.nodeProg, "uDpr"), dpr);
+      const aPosN = P.attr(P.nodeProg, "aPos"), aColorN = P.attr(P.nodeProg, "aColor"), aRadiusN = P.attr(P.nodeProg, "aRadius");
+      gl.bindBuffer(gl.ARRAY_BUFFER, P.nodeBuf);
+      gl.enableVertexAttribArray(aPosN); gl.enableVertexAttribArray(aColorN); gl.enableVertexAttribArray(aRadiusN);
+      gl.vertexAttribPointer(aPosN, 2, gl.FLOAT, false, 28, 0);
+      gl.vertexAttribPointer(aColorN, 4, gl.FLOAT, false, 28, 8);
+      gl.vertexAttribPointer(aRadiusN, 1, gl.FLOAT, false, 28, 24);
+
+      const nodePad = 4;
+      let nodeN = 0, ringN = 0;
+      const ringCol = cssColor(colors.ring);
+      for (const n of data.nodes) {
+        if (n.x < vx0 - nodePad || n.x > vx1 + nodePad || n.y < vy0 - nodePad || n.y > vy1 + nodePad) continue;
+        const lit = n.hot > n.match ? n.hot : n.match;
+        const alpha = 1 - focusFactor * (1 - lit) * (1 - DIM_FLOOR);
+        const col = cssColor((nodeColor && nodeColor(n)) || groupColor[n.group] || "#888");
+        const o = nodeN * 7;
+        nodeArr[o] = n.x; nodeArr[o + 1] = n.y; nodeArr[o + 2] = col[0]; nodeArr[o + 3] = col[1]; nodeArr[o + 4] = col[2]; nodeArr[o + 5] = alpha; nodeArr[o + 6] = n.r;
+        nodeN++;
+        if (lit > 0.02) {
+          const ro = ringN * 7;
+          ringArr[ro] = n.x; ringArr[ro + 1] = n.y; ringArr[ro + 2] = ringCol[0]; ringArr[ro + 3] = ringCol[1]; ringArr[ro + 4] = ringCol[2]; ringArr[ro + 5] = lit; ringArr[ro + 6] = n.r + 1.4 * invK;
+          ringN++;
+        }
+      }
+      if (ringN > 0) { gl.bufferData(gl.ARRAY_BUFFER, ringArr.subarray(0, ringN * 7), gl.DYNAMIC_DRAW); gl.drawArrays(gl.POINTS, 0, ringN); }
+      if (nodeN > 0) { gl.bufferData(gl.ARRAY_BUFFER, nodeArr.subarray(0, nodeN * 7), gl.DYNAMIC_DRAW); gl.drawArrays(gl.POINTS, 0, nodeN); }
+
+      // ---- labels (textured quads from the atlas) ----
+      const showLabels = transform.k > (COARSE ? 2.6 : 1.6);
+      if (showLabels || focusFactor > 0.01) {
+        const lpad = 60;
+        let m = 0;
+        for (const n of data.nodes) {
+          const sx = n.x * transform.k + transform.x;
+          const sy = (n.y + n.r) * transform.k + transform.y + 2;
+          if (sx < -lpad || sx > W + lpad || sy < -20 || sy > H + 20) continue;
+          const lit = n.hot > n.match ? n.hot : n.match;
+          const labelAlpha = showLabels ? (1 - focusFactor * (1 - lit) * 0.9) : lit;
+          if (labelAlpha < 0.04) continue;
+          const sprite = labelSprite(n);
+          P.packSprite(sprite);
+          if (!sprite.uv) continue;
+          const dw = sprite.w / dpr, dh = sprite.h / dpr;
+          const x0 = sx - dw / 2, y0 = sy;
+          const u0 = sprite.uv[0], v0 = sprite.uv[1], u1 = sprite.uv[2], v1 = sprite.uv[3];
+          const a = lit > 0.5 ? labelAlpha : labelAlpha * 0.92;
+          const verts = [x0, y0, u0, v0, a, x0 + dw, y0, u1, v0, a, x0, y0 + dh, u0, v1, a, x0 + dw, y0, u1, v0, a, x0 + dw, y0 + dh, u1, v1, a, x0, y0 + dh, u0, v1, a];
+          for (let k = 0; k < 30; k++) labelArr[m + k] = verts[k];
+          m += 30;
+        }
+        if (P.atlasState.dirty) { gl.bindTexture(gl.TEXTURE_2D, P.atlasTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, P.atlasCanvas); P.atlasState.dirty = false; }
+        if (m > 0) {
+          gl.useProgram(P.labelProg);
+          gl.uniform2f(P.loc(P.labelProg, "uSize"), W, H);
+          const aPosL = P.attr(P.labelProg, "aPos"), aUVL = P.attr(P.labelProg, "aUV"), aAlphaL = P.attr(P.labelProg, "aAlpha");
+          gl.bindBuffer(gl.ARRAY_BUFFER, P.labelBuf);
+          gl.bufferData(gl.ARRAY_BUFFER, labelArr.subarray(0, m), gl.DYNAMIC_DRAW);
+          gl.enableVertexAttribArray(aPosL); gl.enableVertexAttribArray(aUVL); gl.enableVertexAttribArray(aAlphaL);
+          gl.vertexAttribPointer(aPosL, 2, gl.FLOAT, false, 20, 0);
+          gl.vertexAttribPointer(aUVL, 2, gl.FLOAT, false, 20, 8);
+          gl.vertexAttribPointer(aAlphaL, 1, gl.FLOAT, false, 20, 16);
+          gl.bindTexture(gl.TEXTURE_2D, P.atlasTex);
+          gl.drawArrays(gl.TRIANGLES, 0, m / 5);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+        }
+      }
+    }
+
     function draw(ts) {
       requestAnimationFrame(draw);
       if (ts && ts - lastDraw < FRAME_MIN_MS) return;
@@ -559,6 +749,7 @@
       if (!dirty && !animating && !simRunning && !dragNode) return;
       lastDraw = ts || 0;
       dirty = false;
+      if (GL) { renderGL(); return; }
 
       ctx.clearRect(0, 0, W, H);
       ctx.save();
