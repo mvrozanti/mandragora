@@ -229,6 +229,7 @@ in
 
     vlc
     inkscape
+    golly
     pinta
     gifsicle
     yt-dlp
