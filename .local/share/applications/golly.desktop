@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Golly
+Comment=Game of Life and cellular automata explorer
+Exec=golly
+Icon=@icon@
+Type=Application
+Categories=Science;Education;Game;Simulation;
+StartupWMClass=golly
+Terminal=false

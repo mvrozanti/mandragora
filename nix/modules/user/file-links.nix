@@ -5,6 +5,13 @@
   ...
 }:
 
+let
+  gollyIcon = pkgs.writeTextFile {
+    name = "golly-icon";
+    destination = "/share/icons/hicolor/scalable/apps/golly.svg";
+    text = builtins.readFile ../../../.local/share/icons/hicolor/scalable/apps/golly.svg;
+  };
+in
 {
   home.file.".XCompose".source = ../../../.XCompose;
   home.file.".gradle/gradle.properties".source = ../../../.gradle/gradle.properties;
@@ -125,6 +132,11 @@
     pkgs.replaceVars ../../../.local/share/applications/chess-com.desktop
       {
         icon = "${pkgs.gnome-chess}/share/icons/hicolor/scalable/apps/org.gnome.Chess.svg";
+      };
+  home.file.".local/share/applications/golly.desktop".source =
+    pkgs.replaceVars ../../../.local/share/applications/golly.desktop
+      {
+        icon = "${gollyIcon}/share/icons/hicolor/scalable/apps/golly.svg";
       };
   home.file.".local/share/applications/whatsapp-web.desktop".source =
     pkgs.replaceVars ../../../.local/share/applications/whatsapp-web.desktop
