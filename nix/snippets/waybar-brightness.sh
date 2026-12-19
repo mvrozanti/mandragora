@@ -10,6 +10,8 @@ HYPR_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/hypr"
 STATE_LUA="$HYPR_STATE_DIR/brightness.lua"
 STEP=5
 MIN=10
+RAMP_STEPS=8
+RAMP_STEP_S=0.016
 
 mkdir -p "$STATE_DIR" "$SHADER_DIR"
 
@@ -52,16 +54,38 @@ write_state_lua() {
     printf 'return { shader = "%s" }\n' "$1" > "$STATE_LUA"
 }
 
-apply() {
+set_shader() {
     local pct=$1
-    if [[ "$pct" -ge 100 ]]; then
+    if awk -v p="$pct" 'BEGIN { exit !(p >= 100) }'; then
         hyprctl eval 'hl.config({ decoration = { screen_shader = "" } })' >/dev/null
-        write_state_lua ""
         return
     fi
     write_shader "$pct"
     hyprctl eval "hl.config({ decoration = { screen_shader = [==[$SHADER_FILE]==] } })" >/dev/null
-    write_state_lua "$SHADER_FILE"
+}
+
+apply() {
+    local pct=$1
+    set_shader "$pct"
+    if awk -v p="$pct" 'BEGIN { exit !(p >= 100) }'; then
+        write_state_lua ""
+    else
+        write_state_lua "$SHADER_FILE"
+    fi
+}
+
+# Ease the shader factor from $1 to $2 over RAMP_STEPS * RAMP_STEP_S (~128 ms),
+# smoothstep-eased so each wheel notch glides instead of snapping. All eased
+# values are computed in one awk pass to avoid spawning awk per step.
+ramp_to() {
+    local from=$1 to=$2
+    local v
+    mapfile -t vals < <(awk -v a="$from" -v b="$to" -v n="$RAMP_STEPS" \
+        'BEGIN { for (i = 1; i <= n; i++) { t = i/n; t = t*t*(3-2*t); printf "%.2f\n", a + (b-a)*t } }')
+    for v in "${vals[@]}"; do
+        set_shader "$v"
+        sleep "$RAMP_STEP_S"
+    done
 }
 
 notify_waybar() {
@@ -75,6 +99,22 @@ set_value() {
     BRIGHTNESS_VAL=$v
     BRIGHTNESS=on
     apply "$BRIGHTNESS_VAL"
+    write_state on "$BRIGHTNESS_VAL"
+    notify_waybar
+}
+
+# Wheel path: glide from the currently-applied level (full when toggled off) to
+# the new value, then persist. Kept instant for set/toggle/restore.
+step_value() {
+    local delta=$1
+    local target=$((BRIGHTNESS_VAL + delta))
+    [[ "$target" -lt "$MIN" ]] && target=$MIN
+    [[ "$target" -gt 100 ]] && target=100
+    local from=$BRIGHTNESS_VAL
+    [[ "$BRIGHTNESS" = on ]] || from=100
+    [[ "$target" -ne "$from" ]] && ramp_to "$from" "$target"
+    BRIGHTNESS=on
+    BRIGHTNESS_VAL=$target
     write_state on "$BRIGHTNESS_VAL"
     notify_waybar
 }
@@ -102,8 +142,8 @@ case "${1:-status}" in
     toggle)
         if [[ "$BRIGHTNESS" = on ]]; then set_mode off; else set_mode on; fi
         ;;
-    increase) set_value $((BRIGHTNESS_VAL + STEP)) ;;
-    decrease) set_value $((BRIGHTNESS_VAL - STEP)) ;;
+    increase) step_value +$STEP ;;
+    decrease) step_value -$STEP ;;
     set) set_value "${2:?usage: $0 set <pct>}" ;;
     restore)
         if [[ "$BRIGHTNESS" = on ]]; then
