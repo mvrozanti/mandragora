@@ -111,11 +111,10 @@
     try { gl = canvas.getContext("webgl", { antialias: true, alpha: true }); } catch (e) { gl = null; }
     const ctx = gl ? null : canvas.getContext("2d");
     const COARSE = matchMedia("(pointer: coarse)").matches;
-    // Cap the backing store at 1x. Firefox on NVIDIA reads the whole canvas
-    // back to the CPU every frame (dmabuf is disabled for NVIDIA), so a
-    // 1.667x/2x backing store at 4K makes redraws catastrophically slow.
-    // 1x cuts that readback ~2.8x and is still crisp enough for circles/lines.
-    const dpr = Math.min(window.devicePixelRatio || 1, COARSE ? 1.5 : 1);
+    // WebGL draws on-GPU (no per-frame CPU readback), so render at the full
+    // devicePixelRatio for crisp, non-aliased edges. (The 1x cap here only
+    // ever mattered for the old 2D path on Firefox/NVIDIA.)
+    const dpr = Math.min(window.devicePixelRatio || 1, COARSE ? 1.5 : 2);
 
     let W = 0, H = 0;
     function resize() {
@@ -589,8 +588,8 @@
       const compile = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : (console.error("vg:", gl.getShaderInfoLog(s)), null); };
       const link = (vs, fs) => { const p = gl.createProgram(); const v = compile(gl.VERTEX_SHADER, vs), f = compile(gl.FRAGMENT_SHADER, fs); if (!v || !f) return null; gl.attachShader(p, v); gl.attachShader(p, f); gl.linkProgram(p); return gl.getProgramParameter(p, gl.LINK_STATUS) ? p : (console.error("vg:", gl.getProgramInfoLog(p)), null); };
 
-      const nodeVS = "attribute vec2 aPos;attribute vec4 aColor;attribute float aRadius;varying vec4 vColor;uniform vec2 uSize;uniform vec2 uOffset;uniform float uScale;uniform float uDpr;void main(){vec2 s=uOffset+aPos*uScale;gl_Position=vec4(s.x/uSize.x*2.0-1.0,1.0-s.y/uSize.y*2.0,0.0,1.0);gl_PointSize=max(1.0,aRadius*uScale*2.0*uDpr);vColor=aColor;}";
-      const circleFS = "precision mediump float;varying vec4 vColor;void main(){vec2 p=gl_PointCoord-vec2(0.5);if(dot(p,p)>0.25)discard;gl_FragColor=vColor;}";
+      const nodeVS = "attribute vec2 aPos;attribute vec4 aColor;attribute float aRadius;varying vec4 vColor;varying float vPointSize;uniform vec2 uSize;uniform vec2 uOffset;uniform float uScale;uniform float uDpr;void main(){vec2 s=uOffset+aPos*uScale;gl_Position=vec4(s.x/uSize.x*2.0-1.0,1.0-s.y/uSize.y*2.0,0.0,1.0);gl_PointSize=max(1.0,aRadius*uScale*2.0*uDpr);vColor=aColor;vPointSize=gl_PointSize;}";
+      const circleFS = "precision mediump float;varying vec4 vColor;varying float vPointSize;void main(){vec2 p=gl_PointCoord-vec2(0.5);float d=length(p)*2.0;float aa=1.0/max(1.0,vPointSize);float edge=1.0-smoothstep(1.0-aa,1.0,d);gl_FragColor=vec4(vColor.rgb,vColor.a*edge);}";
       const lineVS = "attribute vec2 aPos;uniform vec2 uSize;uniform vec2 uOffset;uniform float uScale;void main(){vec2 s=uOffset+aPos*uScale;gl_Position=vec4(s.x/uSize.x*2.0-1.0,1.0-s.y/uSize.y*2.0,0.0,1.0);}";
       const lineFS = "precision mediump float;uniform vec4 uColor;void main(){gl_FragColor=uColor;}";
       const labelVS = "attribute vec2 aPos;attribute vec2 aUV;attribute float aAlpha;varying vec2 vUV;varying float vAlpha;uniform vec2 uSize;void main(){gl_Position=vec4(aPos.x/uSize.x*2.0-1.0,1.0-aPos.y/uSize.y*2.0,0.0,1.0);vUV=aUV;vAlpha=aAlpha;}";
@@ -601,7 +600,7 @@
 
       const nodeBuf = gl.createBuffer(), lineBuf = gl.createBuffer(), labelBuf = gl.createBuffer();
 
-      const ATLAS = 2048;
+      const ATLAS = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE));
       const atlasCanvas = document.createElement("canvas"); atlasCanvas.width = atlasCanvas.height = ATLAS;
       const atlasCtx = atlasCanvas.getContext("2d");
       const atlasTex = gl.createTexture();
