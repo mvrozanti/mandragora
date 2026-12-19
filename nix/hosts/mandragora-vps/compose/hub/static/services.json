@@ -44,7 +44,6 @@
     { "name": "spider", "host": "spider.mvr.ac", "group": "dev", "desc": "crawl · extract · broken links", "access": "priv", "where": "vps" },
     { "name": "perception", "host": "watch.mvr.ac", "group": "dev", "desc": "github/reddit poller · fans into webhook", "access": "priv", "where": "vps" },
     { "name": "webhook", "host": "webhook.mvr.ac", "group": "dev", "desc": "public ingress · desktop notifies", "access": "priv", "where": "vps" },
-    { "name": "term", "host": "term.mvr.ac", "group": "dev", "desc": "ttyd · tailnet only", "access": "priv", "where": "desk" },
 
     { "name": "grafana", "host": "grafana.mvr.ac", "url": "https://grafana.mvr.ac/d/mandragora-desktop/mandragora-desktop?orgId=1&from=now-24h&to=now&timezone=browser&refresh=5m", "group": "obs", "desc": "cpu · gpu · disk · ebpf", "access": "priv", "where": "desk" },
     { "name": "status", "host": "status.mvr.ac", "group": "obs", "desc": "public · cpu · gpu · hosts · 24 h", "access": "open", "where": "vps" },

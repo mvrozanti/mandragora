@@ -26,13 +26,6 @@ services:
       caddy_0.3_handle.forward_auth.uri: "/api/authz/forward-auth"
       caddy_0.3_handle.forward_auth.copy_headers: "Remote-User Remote-Groups Remote-Name Remote-Email"
       caddy_0.3_handle.reverse_proxy: "{{upstreams 80}}"
-      caddy_1: https://term.${MVR_AC:-mvr.ac}
-      caddy_1.0_forward_auth: "authelia:9091"
-      caddy_1.0_forward_auth.uri: "/api/authz/forward-auth"
-      caddy_1.0_forward_auth.copy_headers: "Remote-User Remote-Groups Remote-Name Remote-Email"
-      caddy_1.1_reverse_proxy: "host.docker.internal:7681"
-      caddy_1.1_reverse_proxy.transport: http
-      caddy_1.1_reverse_proxy.transport.versions: "1.1"
       caddy_2: https://slither.${MVR_AC:-mvr.ac}
       caddy_2.0_@denied: "not path / /simulator.html /favicon.ico /static/* /exported_agents/* /api/*"
       caddy_2.1_handle: "@denied"
@@ -98,8 +91,6 @@ services:
       caddy_22.redir: "https://${MVR_AC:-mvr.ac}{uri} 302"
       caddy_23: https://seafile.${SEAFILE_SERVER_HOSTNAME:-mvrozanti.duckdns.org}
       caddy_23.redir: "https://seafile.${MVR_AC:-mvr.ac}{uri} 302"
-      caddy_24: https://term.${SEAFILE_SERVER_HOSTNAME:-mvrozanti.duckdns.org}
-      caddy_24.redir: "https://term.${MVR_AC:-mvr.ac}{uri} 302"
       caddy_25: https://slither.${SEAFILE_SERVER_HOSTNAME:-mvrozanti.duckdns.org}
       caddy_25.redir: "https://slither.${MVR_AC:-mvr.ac}{uri} 302"
       caddy_26: https://grafana.${SEAFILE_SERVER_HOSTNAME:-mvrozanti.duckdns.org}
