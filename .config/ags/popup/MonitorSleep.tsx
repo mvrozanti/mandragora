@@ -11,7 +11,7 @@ const PRESETS = [
   { label: "Now", icon: "power_settings_new", min: 0 },
   { label: "30 min", icon: "schedule", min: 30 },
   { label: "1 h", icon: "schedule", min: 60 },
-  { label: "2 h", icon: "schedule", min: 120, primary: true },
+  { label: "2 h", icon: "schedule", min: 120 },
   { label: "3 h", icon: "schedule", min: 180 },
   { label: "4 h", icon: "schedule", min: 240 },
 ]
@@ -71,7 +71,7 @@ export default function MonitorSleepPopup() {
         <box class="power-grid" spacing={8} homogeneous>
           {PRESETS.map((p) => (
             <button
-              class={p.primary ? "power-tile primary" : "power-tile"}
+              class="power-tile"
               onClicked={() => arm(p.min)}
             >
               <box orientation={Gtk.Orientation.VERTICAL} valign={Gtk.Align.CENTER} spacing={4}>
