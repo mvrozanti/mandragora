@@ -295,12 +295,20 @@ class CodeStore(private val store: Store) {
         val name = nameOf(uri, type)
         val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readCapped(uri, name) }
         val client = claudeClient()
-        val shrunk = if (type.startsWith("image/")) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ac.mvr.phone.play.Artwork.shrink(raw, 2048) } else null
-        if (shrunk == null) return Attachment(client.upload(raw, type, name), null, picture = false)
-        val path = client.upload(shrunk)
-        val thumb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ac.mvr.phone.play.Artwork.decode(shrunk, 160) }
+        // Never re-encode a GIF: shrink() decodes to a single Bitmap and re-encodes
+        // as JPEG, which keeps only the first frame and drops the animation. Send
+        // the original bytes untouched; the thumbnail still previews the first frame.
+        val isGif = type == "image/gif"
+        val shrunk = if (!isGif && type.startsWith("image/")) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ac.mvr.phone.play.Artwork.shrink(raw, 2048) }
+        } else null
+        val bytes = shrunk ?: raw
+        val contentType = if (shrunk != null) "image/jpeg" else type
+        val path = client.upload(bytes, contentType, name)
+        val picture = shrunk != null || isGif
+        val thumb = if (picture) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ac.mvr.phone.play.Artwork.decode(bytes, 160) } else null
         if (thumb != null) sentThumbs[path] = thumb
-        return Attachment(path, thumb)
+        return Attachment(path, thumb, picture)
     }
 
     private fun nameOf(uri: android.net.Uri, type: String): String {
