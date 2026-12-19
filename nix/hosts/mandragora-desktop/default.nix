@@ -21,6 +21,7 @@ in
     ../../modules/core/gen-prune.nix
     ../../modules/core/user-password-guard.nix
     ../../modules/core/security.nix
+    ../../modules/core/ssh-login-notify.nix
     ../../modules/core/wifi.nix
     ../../modules/core/net-failover.nix
     ../../modules/core/nic-eee.nix
