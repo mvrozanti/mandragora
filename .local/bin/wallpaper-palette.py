@@ -53,24 +53,30 @@ def colourful_pixels(path):
     return [(c, h) for c, h in pixels if c >= MIN_CHROMA]
 
 
-def scheme(path, index):
+def source_colors(path):
+    # One image decode yields every ranked source colour; building a scheme from
+    # each hex is then instant. Decoding per source-colour index (4x) was the
+    # slow part on large wallpapers.
     out = subprocess.run(
-        ["matugen", "image", path, "--source-color-index", str(index),
-         "--dry-run", "--json", "hex", "--include-image-in-json", "true"],
+        ["matugen", "image", path, "--show-source-colors"],
+        capture_output=True, text=True,
+    ).stdout
+    return [line.strip()[1:] for line in out.splitlines()
+            if line.strip().startswith("#")][:CANDIDATES]
+
+
+def scheme(color):
+    out = subprocess.run(
+        ["matugen", "color", "hex", color, "--dry-run", "--json", "hex"],
         capture_output=True, text=True,
     ).stdout
     return json.loads(out[out.index("{"):]) if "{" in out else None
 
 
 def candidates(path):
-    # Each source-colour candidate re-decodes the full image in matugen, which
-    # is the slow part on large wallpapers. Run them concurrently; the scheme
-    # subprocesses do their CPU work on separate cores, so four calls cost
-    # ~one call of wall time. Stop-at-first-None semantics are preserved below.
-    with ThreadPoolExecutor(max_workers=CANDIDATES) as pool:
-        results = list(pool.map(lambda index: scheme(path, index), range(CANDIDATES)))
     found = []
-    for one in results:
+    for color in source_colors(path):
+        one = scheme(color)
         if one is None:
             break
         found.append(one)
@@ -107,17 +113,25 @@ def graft_second_accent(base, donor):
 
 
 def build(path):
-    pixels = colourful_pixels(path)
-    found = candidates(path)
+    # colourful_pixels (magick) and candidates (matugen) each decode the full
+    # image; run them concurrently so the two decodes overlap on separate cores.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        px_job = pool.submit(colourful_pixels, path)
+        found_job = pool.submit(candidates, path)
+        pixels = px_job.result()
+        found = found_job.result()
     if not found:
         raise RuntimeError("matugen offered no source colour")
-    if not pixels:
-        return found[0]
-    hues = [hex_hue(c["colors"]["source_color"]["default"]["color"]) for c in found]
-    seed, second = choose(pixels, hues)
-    if second is None:
-        return found[seed]
-    return graft_second_accent(found[seed], found[second])
+    palette = found[0]
+    if pixels:
+        hues = [hex_hue(c["colors"]["source_color"]["default"]["color"]) for c in found]
+        seed, second = choose(pixels, hues)
+        palette = found[seed]
+        if second is not None:
+            palette = graft_second_accent(palette, found[second])
+    # matugen color emits a null image; the templates render {{image}}.
+    palette["image"] = path
+    return palette
 
 
 def main():
