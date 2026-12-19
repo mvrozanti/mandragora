@@ -33,9 +33,14 @@ _:
             Layout = "";
           };
         };
-        addons.spell = {
+        # The Keyboard engine's word-completion hotkeys (Ctrl+Alt+H and Ctrl+Alt+J)
+        # hijack those chords globally, which clashes with vicinae navigation and
+        # with kitty's own ctrl+alt+j/k. The old `spell` "Completion Toggle Key"
+        # entry was inert — the real keys live in the Keyboard addon.
+        addons.keyboard = {
           globalSection = {
-            "Completion Toggle Key" = "";
+            "Hint Trigger" = "";
+            "One Time Hint Trigger" = "";
           };
         };
       };
