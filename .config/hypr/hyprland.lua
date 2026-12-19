@@ -447,6 +447,7 @@ rule("qbittorrent-rule", { class = "qBittorrent" }, { workspace = "26" })
 rule("spotify-rule", { class = "^(Spotify|spotify)$" }, { workspace = "27" })
 rule("cursor-rule", { class = "^(Cursor|cursor)$" }, { workspace = "28" })
 rule("obsidian-rule", { initial_title = "^(.* - )?Obsidian.*$" }, { workspace = "41 silent" })
+rule("golly-rule", { class = "^(golly|Golly)$" }, { workspace = "22" })
 
 -- ── Floating & Specific Rules ──────────────────────────────
 
