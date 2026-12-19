@@ -571,9 +571,16 @@
         const g = t.getContext("2d");
         g.fillStyle = "#fff"; g.fillStyle = c; s = g.fillStyle;
       } catch (e) {}
-      const m = /rgba?\(([^)]+)\)/.exec(s);
+      const m = /^#([0-9a-f]{3,8})$/i.exec(s);
       let out = [1, 1, 1, 1];
-      if (m) { const p = m[1].split(",").map(parseFloat); out = [p[0] / 255, p[1] / 255, p[2] / 255, p.length > 3 ? p[3] : 1]; }
+      if (m) {
+        let hex = m[1];
+        if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+        out = [parseInt(hex.slice(0, 2), 16) / 255, parseInt(hex.slice(2, 4), 16) / 255, parseInt(hex.slice(4, 6), 16) / 255, hex.length >= 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1];
+      } else {
+        const rm = /rgba?\(([^)]+)\)/.exec(s);
+        if (rm) { const p = rm[1].split(",").map(parseFloat); out = [p[0] / 255, p[1] / 255, p[2] / 255, p.length > 3 ? p[3] : 1]; }
+      }
       cssColorCache.set(c, out);
       return out;
     }
