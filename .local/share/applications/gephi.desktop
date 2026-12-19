@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Gephi
+Comment=Network analysis and visualization
+Exec=gephi
+Icon=@icon@
+Type=Application
+Categories=Science;DataVisualization;
+StartupWMClass=gephi
+Terminal=false

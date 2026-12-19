@@ -6,11 +6,16 @@
 }:
 
 let
-  gollyIcon = pkgs.writeTextFile {
-    name = "golly-icon";
-    destination = "/share/icons/hicolor/scalable/apps/golly.svg";
-    text = builtins.readFile ../../../.local/share/icons/hicolor/scalable/apps/golly.svg;
-  };
+  mkAppIcon =
+    name: src:
+    pkgs.writeTextFile {
+      name = "${name}-icon";
+      destination = "/share/icons/hicolor/scalable/apps/${name}.svg";
+      text = builtins.readFile src;
+    };
+  gollyIcon = mkAppIcon "golly" ../../../.local/share/icons/hicolor/scalable/apps/golly.svg;
+  gephiIcon = mkAppIcon "gephi" ../../../.local/share/icons/hicolor/scalable/apps/gephi.svg;
+  gourceIcon = mkAppIcon "gource" ../../../.local/share/icons/hicolor/scalable/apps/gource.svg;
 in
 {
   home.file.".XCompose".source = ../../../.XCompose;
@@ -137,6 +142,16 @@ in
     pkgs.replaceVars ../../../.local/share/applications/golly.desktop
       {
         icon = "${gollyIcon}/share/icons/hicolor/scalable/apps/golly.svg";
+      };
+  home.file.".local/share/applications/gephi.desktop".source =
+    pkgs.replaceVars ../../../.local/share/applications/gephi.desktop
+      {
+        icon = "${gephiIcon}/share/icons/hicolor/scalable/apps/gephi.svg";
+      };
+  home.file.".local/share/applications/gource.desktop".source =
+    pkgs.replaceVars ../../../.local/share/applications/gource.desktop
+      {
+        icon = "${gourceIcon}/share/icons/hicolor/scalable/apps/gource.svg";
       };
   home.file.".local/share/applications/whatsapp-web.desktop".source =
     pkgs.replaceVars ../../../.local/share/applications/whatsapp-web.desktop

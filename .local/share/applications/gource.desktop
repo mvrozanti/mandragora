@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Gource
+Comment=Source-control history visualization
+Exec=gource
+Icon=@icon@
+Type=Application
+Categories=Development;DataVisualization;
+StartupWMClass=gource
+Terminal=false
