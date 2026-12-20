@@ -5,6 +5,8 @@ case "${1:-}" in
   -h|--help)
     echo "usage: mandragora-notify [message ...]" >&2
     echo "posts MESSAGE to the phone inbox; with no MESSAGE, sends nothing." >&2
+    echo "MANDRAGORA_NOTIFY_KEY groups messages about one thing; MANDRAGORA_NOTIFY_STATE=open|closed says" >&2
+    echo "whether it still needs you; MANDRAGORA_NOTIFY_REPEATS=SECONDS says the sender repeats it that often while it lasts." >&2
     exit 0
     ;;
 esac
@@ -25,7 +27,13 @@ payload=$(jq -cn \
   --arg title "${MANDRAGORA_NOTIFY_TITLE:-$source}" \
   --arg level "$level" \
   --arg open "${MANDRAGORA_NOTIFY_OPEN:-}" \
-  '{text: $text, source: $source, title: $title, level: $level} + (if $open == "" then {} else {open: $open} end)')
+  --arg key "${MANDRAGORA_NOTIFY_KEY:-}" \
+  --arg state "${MANDRAGORA_NOTIFY_STATE:-open}" \
+  --arg repeats "${MANDRAGORA_NOTIFY_REPEATS:-}" \
+  '{text: $text, source: $source, title: $title, level: $level}
+   + (if $open == "" then {} else {open: $open} end)
+   + (if $key == "" then {} else {ref: ({key: $key[0:400], state: $state}
+       + (($repeats | tonumber? // null) as $r | if $r == null then {} else {repeats: $r} end))} end)')
 
 sent=0
 if curl -fsS -m 10 -H 'Content-Type: application/json' --data-binary "$payload" "$inbox" >/dev/null 2>&1; then

@@ -17,6 +17,7 @@ mkdir -p "$dir"
 
 host="$(cat /proc/sys/kernel/hostname)"
 now="$(date +%s)"
+key="health/$host/$unit"
 
 human() {
   local s=$1
@@ -35,17 +36,20 @@ loop_repeat=3600
 down_settle=300
 undelivered=0
 
-send() {
-  mandragora-notify "$1" && return 0
+# The phone keeps a message under "still open" until one with the same key
+# says closed, or, when it carries a repeat period, until the repeats stop:
+# loops and dead services are never closed, they just stop paging.
+page() {
+  local desktop=$1 msg=$2 state=$3 repeats=${4:-}
+  MANDRAGORA_NOTIFY_DESKTOP=$desktop MANDRAGORA_NOTIFY_KEY="$key" \
+    MANDRAGORA_NOTIFY_STATE="$state" MANDRAGORA_NOTIFY_REPEATS="$repeats" \
+    mandragora-notify "$msg" && return 0
   undelivered=1
   return 1
 }
 
-urgent() {
-  MANDRAGORA_NOTIFY_DESKTOP=1 mandragora-notify "$1" && return 0
-  undelivered=1
-  return 1
-}
+send() { page 0 "$@"; }
+urgent() { page 1 "$@"; }
 
 journal_tail() {
   [ -n "${p[InvocationID]:-}" ] || return 0
@@ -82,7 +86,7 @@ looping() {
     tail="$(journal_tail)"
     [ -n "$tail" ] && page+=$'\n\n'"$tail"
     page+=$'\n\n'"Pages again hourly while it keeps looping; nothing is sent when it settles. $(status_hint)"
-    urgent "$page" && paged=$now
+    urgent "$page" open "$loop_repeat" && paged=$now
   fi
   printf '%s %s %s %s\n' "$since" "$count" "$now" "$paged" > "$f"
 }
@@ -117,7 +121,7 @@ failed() {
   msg="FAILED on $host: $unit (${p[Result]:-unknown}, exit ${p[ExecMainStatus]:-?})"
   [ -n "$tail" ] && msg+=$'\n\n'"$tail"
   msg+=$'\n\n'"Quiet until it succeeds again. $(status_hint)"
-  send "$msg" && printf '%s 1 %s\n' "$now" "$now" > "$f"
+  send "$msg" open && printf '%s 1 %s\n' "$now" "$now" > "$f"
 }
 
 recovered() {
@@ -126,7 +130,7 @@ recovered() {
   read -r since count rest < "$f" || true
   rm -f "$f"
   local dur=$((now - ${since:-$now}))
-  send "RECOVERED on $host: $unit succeeded after $(human "$dur") failing (${count:-?} failed runs)"
+  send "RECOVERED on $host: $unit succeeded after $(human "$dur") failing (${count:-?} failed runs)" closed
 }
 
 sweep() {
@@ -179,7 +183,8 @@ sweep() {
   [ -n "$lines" ] || return 0
   local msg="DOWN on $host: $names"$'\n\n'"$lines"
   msg+=$'\n'"Reminds hourly until each one runs again. To acknowledge one: systemctl$where reset-failed <unit>"
-  urgent "$msg" || return 0
+  key="health/$host/down"
+  urgent "$msg" open "$loop_repeat" || return 0
   for name in "${due[@]}"; do
     f="$dir/$name.down"
     since=""
