@@ -139,7 +139,7 @@ in
             "18" = "<span size=\"large\"></span>";
             "19" = "<span size=\"large\"></span>";
             "21" = "<span size=\"large\"></span>";
-            "22" = "<span font_family=\"Iosevka Nerd Font Mono\" size=\"x-large\">⠬⠆</span>";
+            "22" = "<span font_family=\"Iosevka Nerd Font Mono\" size=\"x-large\" rise=\"1536\">⣐⡄</span>";
             "7" = "<span size=\"large\"></span>";
             "10" = "♟";
             "14" = "";
