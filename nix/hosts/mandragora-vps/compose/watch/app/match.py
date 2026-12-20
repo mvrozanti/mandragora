@@ -1,3 +1,4 @@
+import functools
 import re
 
 OPERATORS = {"AND", "OR", "NOT"}
@@ -77,6 +78,7 @@ class Parser:
         return ("term", _term_pattern(tok), tok)
 
 
+@functools.lru_cache(maxsize=512)
 def parse(expr: str):
     tokens = tokenize(expr)
     if not tokens:

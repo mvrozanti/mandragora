@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import random
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -130,13 +131,7 @@ async def _push_pending(conn_factory) -> tuple[int, int]:
     c.close()
     now_ts = datetime.now(timezone.utc).timestamp()
     for r in rows:
-        if r["w_kind"] == "github_release":
-            try:
-                if json.loads(r["raw"] or "{}").get("prerelease"):
-                    continue
-            except (ValueError, TypeError):
-                pass
-        if not _passes_match(r):
+        if not counts(r["w_kind"], r["raw"], r["w_match"], r["title"], r["summary"], r["tags"]):
             continue
         if r["w_spec"] and r["ai_verdict"] != "GO" and not r["escalated_at"]:
             continue
@@ -209,14 +204,28 @@ async def _push_pending(conn_factory) -> tuple[int, int]:
     return pushed, reminded
 
 
-def _passes_match(row: Any) -> bool:
-    rule = row["w_match"] if "w_match" in row.keys() else None
+_warned_rules: set[str] = set()
+
+
+def counts(kind: str | None, raw: str | None, rule: str | None, title: str | None,
+           summary: str | None, tags: str | None) -> bool:
+    # The one gate for "this event is a trigger": push delivery and every count and list the
+    # API serves (registered as the watch_counts SQL function) go through it, so the number a
+    # client shows is the number of things that could have paged.
+    if kind == "github_release":
+        try:
+            if json.loads(raw or "{}").get("prerelease"):
+                return False
+        except (ValueError, TypeError, AttributeError):
+            pass
     if not (rule or "").strip():
         return True
     try:
-        return matcher.matches(rule, row["title"] or "", row["summary"] or "", row["tags"] if "tags" in row.keys() else "")
-    except matcher.MatchError as exc:
-        log.warning("bad match rule on watcher %s (%s): letting event through", row["w_id"], exc)
+        return matcher.matches(rule, title or "", summary or "", tags or "")
+    except (matcher.MatchError, re.error) as exc:
+        if rule not in _warned_rules:
+            _warned_rules.add(rule)
+            log.warning("bad match rule %r (%s): letting its events through", rule, exc)
         return True
 
 

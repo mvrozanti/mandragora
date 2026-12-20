@@ -24,10 +24,14 @@ Each watcher is a question you are waiting on, and it is in exactly one state:
 | **triggered** | something fired and you have not accepted it |
 | **done** | everything that fired has been accepted, in the web UI or the phone app's watch screen |
 
-A *trigger* is an event that reached you: a `GO` verdict, or — for a watcher with no
-`match_rule` — any event, since everything that source emits passes by definition. The
-SQL predicate is `TRIGGER_PREDICATE` in `main.py`; `/api/watchers` carries
-`state`, `trigger_count` and `open_trigger_count`, and
+A *trigger* is an event that could have reached you: one the watcher's `match_rule`
+lets through (every event, when it has none), that is not a GitHub prerelease, and, for
+a watcher still carrying a judge-era `ai_spec`, one with a `GO` verdict. Push delivery
+and every count and list go through the same Python gate, `poller.counts`, which
+`main.conn()` registers as the SQL function `watch_counts` inside `TRIGGER_PREDICATE`;
+until 2026-12-20 the predicate ignored `match_rule`, so a feed watched for one word
+reported every headline it ever carried as open (3,535 open where 73 had matched).
+`/api/watchers` carries `state`, `trigger_count` and `open_trigger_count`, and
 `/api/watchers/{id}/triggers` returns only what fired.
 
 Rejected events are never shown in the UI. They still exist, and the funnel is still
@@ -734,7 +738,8 @@ shape as the webhook stack's `/internal/events`. Everything else on the
 host still goes through forward_auth. `DELETE /api/watches/:id` removes
 a watch with every place it watches, which is what the app's delete
 does for a grouped watch. `GET /api/triggers` (open, pushing watchers
-only by default, summaries clipped) feeds the app's home card.
+only by default, summaries clipped) feeds the app's home card and its
+"needs you" list, which groups it by watch.
 
 `GITHUB_PAT` is optional. Without it the GitHub API allows 60
 requests/hour per source IP; with a PAT 5 000 req/hour.

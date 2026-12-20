@@ -49,6 +49,7 @@ def conn() -> sqlite3.Connection:
     c.execute("PRAGMA journal_mode=WAL")
     c.execute("PRAGMA foreign_keys=ON")
     c.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+    c.create_function("watch_counts", 6, poller.counts, deterministic=True)
     return c
 
 
@@ -332,7 +333,10 @@ def _spec_lint_dict(row: sqlite3.Row) -> dict | None:
         return None
 
 
-TRIGGER_PREDICATE = "(w.ai_spec IS NULL OR e.ai_verdict = 'GO' OR e.escalated_at IS NOT NULL)"
+TRIGGER_PREDICATE = (
+    "(w.ai_spec IS NULL OR e.ai_verdict = 'GO' OR e.escalated_at IS NOT NULL)"
+    " AND watch_counts(w.kind, e.raw, w.match_rule, e.title, e.summary, e.tags)"
+)
 
 
 def watcher_state(triggers: int, open_triggers: int) -> str:
@@ -623,15 +627,14 @@ async def patch_watcher(wid: int, payload: dict) -> dict:
         raise HTTPException(404, "watcher not found")
     row = c.execute("SELECT * FROM watchers WHERE id = ?", (wid,)).fetchone()
     counts = c.execute(
-        """
+        f"""
         SELECT COUNT(*) AS n,
-               SUM(CASE WHEN acked_at IS NULL THEN 1 ELSE 0 END) AS un,
-               SUM(CASE WHEN ? IS NULL OR ai_verdict = 'GO' OR escalated_at IS NOT NULL THEN 1 ELSE 0 END) AS trig,
-               SUM(CASE WHEN (? IS NULL OR ai_verdict = 'GO' OR escalated_at IS NOT NULL)
-                        AND acked_at IS NULL THEN 1 ELSE 0 END) AS trig_open
-        FROM events WHERE watcher_id = ?
+               SUM(CASE WHEN e.acked_at IS NULL THEN 1 ELSE 0 END) AS un,
+               SUM(CASE WHEN {TRIGGER_PREDICATE} THEN 1 ELSE 0 END) AS trig,
+               SUM(CASE WHEN {TRIGGER_PREDICATE} AND e.acked_at IS NULL THEN 1 ELSE 0 END) AS trig_open
+        FROM events e JOIN watchers w ON w.id = e.watcher_id WHERE e.watcher_id = ?
         """,
-        (row["ai_spec"], row["ai_spec"], wid),
+        (wid,),
     ).fetchone()
     c.close()
     return watcher_dict(row, counts["n"] or 0, counts["un"] or 0, counts["trig"] or 0, counts["trig_open"] or 0)
