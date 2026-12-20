@@ -234,7 +234,9 @@ in
     (pkgs.golly.overrideAttrs (oldAttrs: {
       postInstall =
         (oldAttrs.postInstall or "")
-        + "cp -r ${../../pkgs/golly/Cool-Rules} $out/share/golly/Patterns/Cool-Rules";
+        + "cp -r ${../../pkgs/golly/Cool-Rules} $out/share/golly/Patterns/Cool-Rules; "
+        + "cp ${../../pkgs/golly/Rules}/*.rule $out/share/golly/Rules/; "
+        + "cp ${../../pkgs/golly/Scripts/AsyncECA.py} $out/share/golly/Scripts/Python/AsyncECA.py";
     }))
     pinta
     gifsicle

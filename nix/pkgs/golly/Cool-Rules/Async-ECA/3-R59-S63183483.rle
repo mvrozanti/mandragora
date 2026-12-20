@@ -1,0 +1,6 @@
+#C nested triangles; a chaotic floor rises where the
+#C wrapped fronts meet
+#C rule 59, scheme 63183483, one cell on a ring of 801
+#C each row takes 6 generations to appear
+x = 801, y = 1, rule = AsyncECA-R59-S63183483:T801,0
+400AB400A!

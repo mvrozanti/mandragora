@@ -1,0 +1,6 @@
+#C nested sheets on one side, a chaotic wedge with a hard
+#C diagonal edge on the other
+#C rule 39, scheme 31665328, one cell on a ring of 801
+#C each row takes 7 generations to appear
+x = 801, y = 1, rule = AsyncECA-R39-S31665328:T801,0
+400AB400A!

@@ -1,0 +1,5 @@
+#C a chaotic triangle growing between two striped regions
+#C rule 11, scheme 27213575, one cell on a ring of 801
+#C each row takes 6 generations to appear
+x = 801, y = 1, rule = AsyncECA-R11-S27213575:T801,0
+400AB400A!
