@@ -1,0 +1,134 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH 2/2] feat(ruleloader): built-in AsyncECA-R<rule>-S<scheme>
+ rules
+
+Asynchronous elementary CAs updated by neighbourhood priority (the scheme
+of AsyncElementaryCAUdsN-python-experiments) load by name for every rule
+and scheme, with no .rule file. A macro step of k rounds is drawn row by
+row: each new row copies its parent, runs one round per generation, and
+is finished after the last. The generated rule is written to Golly's temp
+dir, where the GUI also looks for its colors; bgolly loads it from an
+anonymous file.
+---
+ gollybase/ruleloaderalgo.cpp | 94 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 94 insertions(+)
+
+diff --git a/gollybase/ruleloaderalgo.cpp b/gollybase/ruleloaderalgo.cpp
+index c33e8b8..2a4387a 100644
+--- a/gollybase/ruleloaderalgo.cpp
++++ b/gollybase/ruleloaderalgo.cpp
+@@ -5,6 +5,10 @@
+ #include "util.h"       // for lifegetuserrules, lifegetrulesdir, lifegettempdir, lifefatal
+ #include <string.h>     // for strcmp, strchr
+ #include <string>       // for std::string
++#include <sstream>      // for std::ostringstream
++#include <vector>       // for std::vector
++#include <stdio.h>      // for tmpfile
++#include <stdlib.h>     // for atoi
+ 
+ const int MAX_LINE_LEN = 4096;
+ const char* noTABLEorTREE = "No @TABLE or @TREE section found in .rule file.";
+@@ -138,6 +142,76 @@ static const char* CreateTemporaryRule(const char* tempdir, FILE* rulefile, std:
+     return NULL;
+ }
+ 
++// Asynchronous elementary CA updated by neighbourhood priority, as in
++// AsyncElementaryCAUdsN-python-experiments (aecaudsn.py): each step applies the
++// Wolfram rule in rounds; round L updates, synchronously, only the cells whose
++// current neighbourhood has priority L.  Named AsyncECA-R<rule>-S<scheme>, where
++// the scheme gives the priority (1-8, '_' = 1) of neighbourhoods 111 110 101 100
++// 011 010 001 000.
++//
++// A macro step of k rounds needs radius k, so it is drawn row by row as a 2D
++// rule: a cell under a finished row copies its parent, runs one round per
++// generation against its W and E neighbours, and is finished after the last
++// round.  States: 0 not computed yet, 1/2 finished cell (0/1), 3+2j+v a cell of
++// the row in progress holding v after j rounds.  Start from one row of states
++// 1/2 on a tube (e.g. rule AsyncECA-R51-S13133232:T801,0).
++static bool AsyncECARuleText(const std::string& name, std::string& text)
++{
++    const std::string prefix = "AsyncECA-R";
++    if (name.compare(0, prefix.size(), prefix) != 0) return false;
++    size_t p = prefix.size(), q = p;
++    while (q < name.size() && name[q] >= '0' && name[q] <= '9') q++;
++    if (q == p || q - p > 3 || q + 10 != name.size() || name[q] != '-' || name[q+1] != 'S') return false;
++    int rule = atoi(name.substr(p, q - p).c_str());
++    if (rule > 255) return false;
++    int rank[8];
++    for (int i = 0; i < 8; i++) {
++        char ch = name[q + 2 + i];
++        if (ch == '_') rank[i] = 1;
++        else if (ch >= '1' && ch <= '8') rank[i] = ch - '0';
++        else return false;
++    }
++    std::vector<int> rounds;    // per round, a bitmask over neighbourhood values 4l+2c+r
++    for (int lv = 1; lv <= 8; lv++) {
++        int mask = 0;
++        for (int i = 0; i < 8; i++) if (rank[i] == lv) mask |= 1 << (7 - i);
++        if (mask) rounds.push_back(mask);
++    }
++    int k = (int)rounds.size();
++    int nstates = 3 + 2 * k;
++    std::ostringstream t;
++    t << "@RULE " << name << "\n\n"
++      << "Asynchronous ECA: Wolfram rule " << rule << ", neighbourhood-priority scheme "
++      << name.substr(q + 2) << "\n"
++      << "(priorities for neighbourhoods 111 110 101 100 011 010 001 000; '_' = 1).\n"
++      << "Each row takes " << k + 1 << " generations to appear.\n\n"
++      << "@TABLE\nn_states:" << nstates << "\nneighborhood:Moore\nsymmetries:none\n";
++    for (int i = 1; i <= 7; i++) {
++        t << "var a" << i << "={";
++        for (int s = 0; s < nstates; s++) t << (s ? "," : "") << s;
++        t << "}\n";
++    }
++    // Moore order: C,N,NE,E,SE,S,SW,W,NW -> C'
++    for (int v = 0; v < 2; v++)
++        t << "0," << 1 + v << ",a1,a2,a3,a4,a5,a6,a7," << 3 + v << "\n";
++    for (int j = 0; j < k; j++) {
++        for (int l = 0; l < 2; l++)
++            for (int c = 0; c < 2; c++)
++                for (int r = 0; r < 2; r++) {
++                    int nb = 4 * l + 2 * c + r;
++                    int out = (rounds[j] >> nb) & 1 ? (rule >> nb) & 1 : c;
++                    int next = (j + 1 == k) ? 1 + out : 3 + 2 * (j + 1) + out;
++                    t << 3 + 2 * j + c << ",a1,a2," << 3 + 2 * j + r << ",a3,a4,a5,"
++                      << 3 + 2 * j + l << ",a6," << next << "\n";
++                }
++    }
++    t << "\n@COLORS\n0 16 16 24\n1 16 16 24\n2 235 225 210\n";
++    for (int j = 0; j < k; j++)
++        t << 3 + 2 * j << " 40 40 60\n" << 4 + 2 * j << " 120 110 150\n";
++    text = t.str();
++    return true;
++}
++
+ const char* ruleloaderalgo::setrule(const char* s)
+ {
+     FILE* rulefile;
+@@ -185,6 +259,26 @@ const char* ruleloaderalgo::setrule(const char* s)
+         }
+     }
+     
++    // AsyncECA-R<rule>-S<scheme> rules are generated rather than read from a file
++    std::string asynctext;
++    if (AsyncECARuleText(rulename, asynctext)) {
++        const char* tempdir = lifegettempdir();
++        if (strlen(tempdir) == 0) {
++            // bgolly has no temp dir, so load from an anonymous file
++            FILE* f = tmpfile();
++            if (!f) return "Failed to create temporary rule file!";
++            fputs(asynctext.c_str(), f);
++            rewind(f);
++            return LoadTableOrTree(f, s, 0L);
++        }
++        // Golly also reads the rule's colors from tempdir, so the rule goes there
++        std::string path = std::string(tempdir) + rulename + ".rule";
++        FILE* f = fopen(path.c_str(), "w");
++        if (!f) return "Failed to create temporary rule file!";
++        fputs(asynctext.c_str(), f);
++        fclose(f);
++    }
++    
+     // look for .rule file in tempdir, then in user's rules dir, then in Golly's rules dir
+     bool inuser = false;
+     rulefile = OpenRuleFile(rulename, lifegettempdir());

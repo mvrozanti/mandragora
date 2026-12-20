@@ -1,0 +1,205 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH 1/2] feat(gui-wx): watch the user folder and refresh the file
+ tree
+
+The file pane only read folders when it was built, so files added to the
+user folder (File > Add Folder) stayed invisible until Golly restarted.
+A wxFileSystemWatcher on that folder now rebuilds the tree 300 ms after a
+burst of changes, keeping open folders open and the selection selected.
+
+GOLLY_USER_DIR, when it names a folder, sets the user folder at startup,
+so a packaged Golly can show a collection that lives outside the install.
+---
+ gui-wx/wxmain.cpp | 113 ++++++++++++++++++++++++++++++++++++++++++++++
+ gui-wx/wxmain.h   |   7 +++
+ 2 files changed, 120 insertions(+)
+
+diff --git a/gui-wx/wxmain.cpp b/gui-wx/wxmain.cpp
+index 898d0a6..823a907 100644
+--- a/gui-wx/wxmain.cpp
++++ b/gui-wx/wxmain.cpp
+@@ -2492,6 +2492,7 @@ void MainFrame::AddFolder()
+     if (dirdlg.ShowModal() == wxID_OK) {
+         userdir = dirdlg.GetPath();
+         BuildTree();
++        WatchUserDir();
+     }
+ }
+ 
+@@ -2503,6 +2504,7 @@ void MainFrame::RemoveFolder()
+         if (!showfiles) ToggleShowFiles();
+         userdir = baddir;
+         BuildTree();
++        WatchUserDir();
+     }
+ }
+ 
+@@ -2556,6 +2558,101 @@ void MainFrame::BuildTree()
+ 
+ // -----------------------------------------------------------------------------
+ 
++static void CollectExpanded(wxTreeCtrl* treectrl, wxTreeItemId parent, wxArrayString& paths)
++{
++    wxTreeItemIdValue cookie;
++    for (wxTreeItemId id = treectrl->GetFirstChild(parent, cookie); id.IsOk();
++         id = treectrl->GetNextChild(parent, cookie)) {
++        if (treectrl->IsExpanded(id)) {
++            wxDirItemData* data = (wxDirItemData*) treectrl->GetItemData(id);
++            if (data) paths.Add(data->m_path);
++            CollectExpanded(treectrl, id, paths);
++        }
++    }
++}
++
++// -----------------------------------------------------------------------------
++
++static void RestoreExpanded(wxTreeCtrl* treectrl, wxTreeItemId parent, const wxArrayString& paths,
++                            const wxString& selpath)
++{
++    wxTreeItemIdValue cookie;
++    for (wxTreeItemId id = treectrl->GetFirstChild(parent, cookie); id.IsOk();
++         id = treectrl->GetNextChild(parent, cookie)) {
++        wxDirItemData* data = (wxDirItemData*) treectrl->GetItemData(id);
++        if (!data) continue;
++        if (!selpath.IsEmpty() && data->m_path == selpath) treectrl->SelectItem(id);
++        if (paths.Index(data->m_path) != wxNOT_FOUND) {
++            // expanding makes wxGenericDirCtrl read the folder again
++            treectrl->Expand(id);
++            RestoreExpanded(treectrl, id, paths, selpath);
++        }
++    }
++}
++
++// -----------------------------------------------------------------------------
++
++void MainFrame::RefreshTree()
++{
++    // rebuild the tree from disk, keeping open folders open and the selection
++    wxTreeCtrl* treectrl = filectrl->GetTreeCtrl();
++    wxTreeItemId root = filectrl->GetRootId();
++    wxArrayString expanded;
++    CollectExpanded(treectrl, root, expanded);
++    wxString selpath;
++    wxTreeItemId sel = treectrl->GetSelection();
++    if (sel.IsOk()) {
++        wxDirItemData* data = (wxDirItemData*) treectrl->GetItemData(sel);
++        if (data) selpath = data->m_path;
++    }
++    treectrl->Freeze();
++    BuildTree();
++    // BuildTree expands the top folders itself; collapse them unless they were open
++    wxTreeItemIdValue cookie;
++    for (wxTreeItemId id = treectrl->GetFirstChild(root, cookie); id.IsOk();
++         id = treectrl->GetNextChild(root, cookie)) {
++        wxDirItemData* data = (wxDirItemData*) treectrl->GetItemData(id);
++        if (data && expanded.Index(data->m_path) == wxNOT_FOUND) treectrl->Collapse(id);
++    }
++    RestoreExpanded(treectrl, root, expanded, selpath);
++    treectrl->Thaw();
++}
++
++// -----------------------------------------------------------------------------
++
++void MainFrame::WatchUserDir()
++{
++    if (!dirwatcher) {
++        dirwatcher = new wxFileSystemWatcher();
++        dirwatcher->SetOwner(this);
++    }
++    dirwatcher->RemoveAll();
++    if (userdir != baddir && wxFileName::DirExists(userdir)) {
++        // AddTree only covers folders that exist now, so this runs again after
++        // every refresh to pick up folders added since
++        dirwatcher->AddTree(wxFileName::DirName(userdir),
++                            wxFSW_EVENT_CREATE | wxFSW_EVENT_DELETE | wxFSW_EVENT_RENAME);
++    }
++}
++
++// -----------------------------------------------------------------------------
++
++void MainFrame::OnDirChanged(wxFileSystemWatcherEvent& WXUNUSED(event))
++{
++    // a git checkout or copy fires many events; refresh once they stop
++    if (treetimer) treetimer->StartOnce(300);
++}
++
++// -----------------------------------------------------------------------------
++
++void MainFrame::OnTreeTimer(wxTimerEvent& WXUNUSED(event))
++{
++    RefreshTree();
++    WatchUserDir();
++}
++
++// -----------------------------------------------------------------------------
++
+ void MainFrame::CreateDirControl()
+ {
+     filectrl = new wxGenericDirCtrl(splitwin, wxID_ANY, wxEmptyString,
+@@ -2604,12 +2701,26 @@ wxTreeCtrl* treectrl = filectrl->GetTreeCtrl();
+     */
+ #endif
+     
++    // GOLLY_USER_DIR names the user folder (as File > Add Folder would), so a
++    // packaged Golly can show a pattern collection that lives outside the install
++    wxString envdir;
++    if (wxGetEnv(wxT("GOLLY_USER_DIR"), &envdir) && wxFileName::DirExists(envdir)) {
++        userdir = envdir;
++    }
++
+     BuildTree();
+     
+     // install event handler to detect clicking on a file
+     treectrl->Connect(wxID_ANY, wxEVT_LEFT_DOWN, wxMouseEventHandler(MainFrame::OnTreeClick));
+     treectrl->Connect(wxID_ANY, wxEVT_RIGHT_DOWN, wxMouseEventHandler(MainFrame::OnTreeClick));
+     treectrl->Connect(wxID_ANY, wxEVT_LEFT_DCLICK, wxMouseEventHandler(MainFrame::OnTreeClick));
++
++    int treetimerid = wxWindow::NewControlId();
++    treetimer = new wxTimer(this, treetimerid);
++    Bind(wxEVT_TIMER, &MainFrame::OnTreeTimer, this, treetimerid);
++    Bind(wxEVT_FSWATCHER, &MainFrame::OnDirChanged, this);
++    // wxFileSystemWatcher needs a running event loop, so start watching from it
++    CallAfter(&MainFrame::WatchUserDir);
+ }
+ 
+ // -----------------------------------------------------------------------------
+@@ -2748,5 +2859,7 @@ MainFrame::~MainFrame()
+     delete curroverlay;
+     delete gentimer;
+     delete opentimer;
++    delete treetimer;
++    delete dirwatcher;
+     DestroyDrawingData();
+ }
+diff --git a/gui-wx/wxmain.h b/gui-wx/wxmain.h
+index e984dd9..79d0dad 100755
+--- a/gui-wx/wxmain.h
++++ b/gui-wx/wxmain.h
+@@ -9,6 +9,7 @@
+ #include "wx/treectrl.h"   // for wxTreeCtrl, wxTreeEvent
+ #include "wx/dataobj.h"    // for wxTextDataObject
+ #include "wx/webrequest.h" // for wxWebRequest, wxWebRequestEvent
++#include "wx/fswatcher.h"  // for wxFileSystemWatcher
+ 
+ #include "bigint.h"        // for bigint
+ #include "lifealgo.h"      // for lifealgo
+@@ -61,6 +62,8 @@ public:
+     void RemoveFolder();
+     void AppendDir(const wxString& indir, wxTreeCtrl* treectrl, wxTreeItemId root);
+     void BuildTree();
++    void RefreshTree();
++    void WatchUserDir();
+     bool SavePattern();
+     bool SaveCurrentLayer();
+     const char* SaveFile(const wxString& path, const wxString& format, bool remember);
+@@ -185,6 +188,10 @@ private:
+     void OnSashDblClick(wxSplitterEvent& event);
+     void OnGenTimer(wxTimerEvent& event);
+     void OnOpenTimer(wxTimerEvent& event);
++    void OnTreeTimer(wxTimerEvent& event);
++    void OnDirChanged(wxFileSystemWatcherEvent& event);
++    wxFileSystemWatcher* dirwatcher = nullptr;  // watches userdir for added/removed files
++    wxTimer* treetimer = nullptr;               // batches a burst of changes into one refresh
+     void OnClose(wxCloseEvent& event);
+     void OnScroll(wxScrollEvent& event);
+     

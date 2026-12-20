@@ -229,14 +229,25 @@ in
 
     vlc
     inkscape
-    # Golly's file sidebar is rooted at the GOLLYDIR compiled into the binary
-    # (the store path), so patterns only show up there if they ship inside the package.
+    # Patches come from the fork in ~/Projects/golly: the sidebar watches the
+    # folder named by GOLLY_USER_DIR and refreshes when files change, and
+    # AsyncECA-R<rule>-S<scheme> rules are built in. Cool-Rules is read live from
+    # the main checkout, so new patterns need no rebuild or restart.
     (pkgs.golly.overrideAttrs (oldAttrs: {
-      postInstall =
-        (oldAttrs.postInstall or "")
-        + "cp -r ${../../pkgs/golly/Cool-Rules} $out/share/golly/Patterns/Cool-Rules; "
-        + "cp ${../../pkgs/golly/Rules}/*.rule $out/share/golly/Rules/; "
-        + "cp ${../../pkgs/golly/Scripts/AsyncECA.py} $out/share/golly/Scripts/Python/AsyncECA.py";
+      patches = (oldAttrs.patches or [ ]) ++ [
+        ../../pkgs/golly/patches/0001-feat-gui-wx-watch-the-user-folder-and-refresh-the-fi.patch
+        ../../pkgs/golly/patches/0002-feat-ruleloader-built-in-AsyncECA-R-rule-S-scheme-ru.patch
+      ];
+      # sourceRoot is gui-wx, but the patches also touch gollybase
+      patchFlags = [
+        "-p1"
+        "-d"
+        ".."
+      ];
+      enableParallelBuilding = true;
+      preFixup =
+        (oldAttrs.preFixup or "")
+        + "gappsWrapperArgs+=(--set-default GOLLY_USER_DIR /etc/nixos/mandragora/nix/pkgs/golly/Cool-Rules)";
     }))
     pinta
     gifsicle
