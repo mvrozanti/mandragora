@@ -138,7 +138,7 @@ back collapses it):
 | voice card: subtitle | opens the voice screen | voice |
 | ask card: subtitle or the last reply | opens the ask screen; the subtitle is the model, or what it is doing | ask |
 | plugin card: subtitle or the last line | opens the plugin's conversation; the name and subtitle come from the plugin's manifest | code |
-| watch card: subtitle or a trigger | opens the watch screen; the subtitle counts the triggers not yet accepted | watch |
+| watch card: subtitle or a trigger | opens the watch screen; the subtitle counts the triggers not yet accepted from watches that notify, the same number as "needs you" | watch |
 | share card: subtitle or a file | opens the share screen; the subtitle counts the files people sent to share.mvr.ac, the lines under it are the newest two, and a bar shows a file being sent | share |
 | clipboard card: subtitle or a line | opens the clipboard screen; the subtitle says "mirroring the desktop" when that setting is on, and the card shows the desktop's clipboard text | clipboard |
 | "install update" line (only when the desktop published a newer build; it shows the version, and a ring while the build is fetched) | asks the desktop for its current build first, then fetches it, verifies the hash and installs it in place with no prompt from Android (a build published while the line was showing is the one installed); the ring fills while it installs, then the app closes, because Android lets no app reopen itself from the background. The first time it opens the "allow installs from this app" setting instead and says so on the notice line. The line never mentions downloading: the verified build is kept, so leaving the app mid-fetch never costs a second one, and a fetch that finishes in the background installs all the same. Only where Android insists on asking (before Android 12) does its prompt appear, or a "tap to install" notification when the app is in the background | the phone's home screen |
@@ -428,19 +428,33 @@ mirror in settings makes it follow automatically):
 | "clipboard ⌄" title, Android back | collapses to home | home |
 
 The watch screen (watch.mvr.ac, the retired watch bot's commands; triggers
-also arrive in the inbox):
+also arrive in the inbox) opens on what needs you: every trigger not yet
+accepted from a watch that notifies, grouped by watch, newest group first,
+then "watching" with one line per watch and a word for its state ("3 open",
+"waiting", "done", "failing"); feeds and paused watches fold into one line
+each. A watch is the condition, not the place: a sentence that became five
+places is one group and one line. Counts and lists are what the keyword rule
+let through, the same gate push uses, so they match what could have paged.
 
 | Tap | Does | Lands |
 |---|---|---|
-| a watcher | expands it: its condition, last error, actions and what fired | watch |
-| "accept" on a trigger | accepts that event | watch |
-| "accept all" | accepts every open trigger of the watcher | watch |
-| "pause" / "resume" | stops or restarts its polling | watch |
-| "poll now" | polls it at once | watch |
-| "delete" | the row, and every other place of the same watch, turns into "deleting in 5 s" with a draining line and an "undo" chip, the same countdown as closing a session; only when the five seconds run out is the watch deleted, with every place it watches | watch |
-| "undo" on a counting row | keeps the watch; nothing was sent | watch |
+| the check on an item | accepts that event | watch |
+| "accept all N" beside a group | accepts every open trigger of that watch, every place | watch |
+| "N more" / "show fewer" | shows the rest of a group's items, or folds them back to two | watch |
+| "feeds · N" / "paused · N" | unfolds or folds those watches | watch |
+| a group's name or a watch's line | opens the watch's page: its condition, "nags until accepted", the places it watches with when each was polled or its error, and up to 30 things it fired (all the open ones, whatever their number) | the watch's page |
+| ← "watch", Android back (on a watch's page) | back to the list, where it was scrolled | watch |
+| the check on a trigger (watch's page) | accepts it; the line reads "accepted" | the watch's page |
+| "accept all" (bottom row) | accepts every open trigger of the watch | the watch's page |
+| "pause" / "resume" (bottom row) | stops or restarts polling every place of the watch; a watch with one place still running reads "pause" | the watch's page |
+| "poll now" (bottom row) | polls every place at once; the line on top says how many new of how many fetched | the watch's page |
+| "pause" / "resume", "poll" on a place (a watch with more than one place) | the same for that place alone | the watch's page |
+| "delete" / "delete all" (bottom row) | the bottom row, and the watch's group and line on the list, turn into "deleting in 5 s" with a draining line and an "undo" chip, the same countdown as closing a session; only when the five seconds run out is the watch deleted, with every place it watches, and the list says so | watch |
+| "undo" on a counting row | keeps the watch; nothing was sent | where it was |
 | a trigger's title | opens its link | browser |
+| the line on top after an action | dismisses it | watch |
 | the box at the bottom, send | builds a new watch from a sentence, as the bot's quick compose did | watch |
+| "watch ⌄" title, Android back (on the list) | collapses to home | home |
 
 Lock screen and notification: prev / play / next act on the owner; the body
 opens the app on the music screen; volume keys follow the pill (desktop side moves the desktop's

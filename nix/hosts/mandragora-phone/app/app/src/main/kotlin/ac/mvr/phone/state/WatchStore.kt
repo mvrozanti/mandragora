@@ -1,6 +1,9 @@
 package ac.mvr.phone.state
 
 import ac.mvr.phone.logic.Grace
+import ac.mvr.phone.logic.Watch
+import ac.mvr.phone.logic.plural
+import ac.mvr.phone.logic.watches
 import ac.mvr.phone.net.WatchClient
 import ac.mvr.phone.net.WatchHealth
 import ac.mvr.phone.net.WatchTrigger
@@ -11,14 +14,18 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.IOException
 import java.time.Instant
 
+private const val OPEN_LIMIT = 200
+private const val HISTORY = 30
+
 class WatchStore(private val store: Store) {
     private val client = WatchClient { store.bridgeUrl + "/api/watch" }
 
     private val watchersFlow = MutableStateFlow<List<Watcher>?>(null)
     val watchers: StateFlow<List<Watcher>?> = watchersFlow
 
-    private val newestFlow = MutableStateFlow<List<WatchTrigger>>(emptyList())
-    val newest: StateFlow<List<WatchTrigger>> = newestFlow
+    // Every open trigger of a place that pages you, newest first: the "needs you" list and the home card.
+    private val openFlow = MutableStateFlow<List<WatchTrigger>>(emptyList())
+    val open: StateFlow<List<WatchTrigger>> = openFlow
 
     private val healthFlow = MutableStateFlow<WatchHealth?>(null)
     val health: StateFlow<WatchHealth?> = healthFlow
@@ -26,11 +33,19 @@ class WatchStore(private val store: Store) {
     private val freshFlow = MutableStateFlow(false)
     val fresh: StateFlow<Boolean> = freshFlow
 
-    private val expandedFlow = MutableStateFlow<Long?>(null)
-    val expanded: StateFlow<Long?> = expandedFlow
+    // The watch whose own page is showing, by its key; null shows the list.
+    private val pageFlow = MutableStateFlow<String?>(null)
+    val page: StateFlow<String?> = pageFlow
 
-    private val triggersFlow = MutableStateFlow<Map<Long, List<WatchTrigger>>>(emptyMap())
-    val triggers: StateFlow<Map<Long, List<WatchTrigger>>> = triggersFlow
+    // What each watch fired, newest first, for its page and for a group opened past the first page of open items.
+    private val historyFlow = MutableStateFlow<Map<String, List<WatchTrigger>>>(emptyMap())
+    val history: StateFlow<Map<String, List<WatchTrigger>>> = historyFlow
+
+    private val moreFlow = MutableStateFlow<Set<String>>(emptySet())
+    val more: StateFlow<Set<String>> = moreFlow
+
+    private val foldsFlow = MutableStateFlow<Set<String>>(emptySet())
+    val folds: StateFlow<Set<String>> = foldsFlow
 
     private val grace = Grace(store.scope)
     val deleting: StateFlow<Map<String, Long>> = grace.until
@@ -47,26 +62,45 @@ class WatchStore(private val store: Store) {
     suspend fun refresh() {
         runCatching {
             watchersFlow.value = client.watchers()
-            newestFlow.value = client.open(5)
+            openFlow.value = client.open(OPEN_LIMIT)
         }.onFailure { freshFlow.value = false }.getOrThrow()
         freshFlow.value = true
         runCatching { healthFlow.value = client.health() }
-        expandedFlow.value?.let { loadTriggers(it) }
+        val keep = setOfNotNull(pageFlow.value) + moreFlow.value.filter { it in historyFlow.value }
+        keep.forEach { key -> find(key)?.let { loadHistory(it) } }
     }
 
     fun openTriggerCount(list: List<Watcher>): Int = list.filter { it.push && it.enabled }.sumOf { it.openTriggerCount }
 
-    fun expand(id: Long) {
-        if (expandedFlow.value == id) {
-            expandedFlow.value = null
-            return
-        }
-        expandedFlow.value = id
-        store.act { loadTriggers(id) }
+    fun find(key: String): Watch? = watchersFlow.value?.let { list -> watches(list).firstOrNull { it.key == key } }
+
+    fun show(watch: Watch) {
+        pageFlow.value = watch.key
+        store.act { loadHistory(watch) }
     }
 
-    private suspend fun loadTriggers(id: Long) {
-        triggersFlow.value = triggersFlow.value + (id to client.triggers(id))
+    fun back() {
+        pageFlow.value = null
+    }
+
+    fun fold(name: String) {
+        foldsFlow.value = if (name in foldsFlow.value) foldsFlow.value - name else foldsFlow.value + name
+    }
+
+    // "N more" on a group: the open list stops at OPEN_LIMIT, so a group bigger than what came with it loads its own.
+    fun more(watch: Watch, loaded: Int) {
+        if (watch.key in moreFlow.value) {
+            moreFlow.value = moreFlow.value - watch.key
+            return
+        }
+        moreFlow.value = moreFlow.value + watch.key
+        if (loaded < watch.needs) store.act { loadHistory(watch) }
+    }
+
+    private suspend fun loadHistory(watch: Watch) {
+        val lists = watch.places.map { place -> client.triggers(place.id, place.openTriggerCount.coerceIn(HISTORY, OPEN_LIMIT)) }
+        val merged = lists.flatten().distinctBy { it.id }.sortedByDescending { it.id }
+        historyFlow.value = historyFlow.value + (watch.key to merged)
     }
 
     fun ack(eventId: Long): Job = store.act {
@@ -75,40 +109,60 @@ class WatchStore(private val store: Store) {
         refresh()
     }
 
-    fun ackAll(watcher: Long): Job = busy(watcher) {
-        readable { client.ackAll(watcher) }
+    fun ackWatch(watch: Watch): Job = busy(watch.ids) {
+        val places = watch.places.filter { it.openTriggerCount > 0 }.ifEmpty { watch.places }
+        places.forEach { readable { client.ackAll(it.id) } }
         refresh()
     }
 
-    fun toggle(watcher: Long): Job = busy(watcher) {
+    // One switch for the whole watch: a watch half paused resumes, as the button says.
+    fun toggleWatch(watch: Watch): Job = busy(watch.ids) {
+        val target = !watch.enabled
+        watch.places.filter { it.enabled != target }.forEach { readable { client.toggle(it.id) } }
+        refresh()
+    }
+
+    fun toggle(watcher: Long): Job = busy(setOf(watcher)) {
         readable { client.toggle(watcher) }
         refresh()
     }
 
-    fun poll(watcher: Long): Job = busy(watcher) {
-        val polled = readable { client.poll(watcher) }
-        saidFlow.value = if (polled.inserted > 0) "${polled.inserted} new of ${polled.fetched} fetched" else "nothing new · ${polled.fetched} fetched"
+    fun pollWatch(watch: Watch): Job = busy(watch.ids) {
+        var inserted = 0
+        var fetched = 0
+        watch.places.forEach { place ->
+            val polled = readable { client.poll(place.id) }
+            inserted += polled.inserted
+            fetched += polled.fetched
+        }
+        saidFlow.value = polledLine(inserted, fetched)
         refresh()
     }
 
-    fun delete(watcher: Watcher) = grace.start(watcher.dropKey) {
-        store.act { drop(watcher) }.join()
+    fun poll(watcher: Long): Job = busy(setOf(watcher)) {
+        val polled = readable { client.poll(watcher) }
+        saidFlow.value = polledLine(polled.inserted, polled.fetched)
+        refresh()
     }
 
-    fun undoDelete(watcher: Watcher) = grace.undo(watcher.dropKey)
+    private fun polledLine(inserted: Int, fetched: Int): String =
+        if (inserted > 0) "$inserted new of $fetched fetched" else "nothing new · $fetched fetched"
 
-    fun places(watcher: Watcher): Int {
-        val watch = watcher.watchId ?: return 1
-        return watchersFlow.value?.count { it.watchId == watch } ?: 1
+    fun delete(watch: Watch) = grace.start(watch.key) {
+        store.act { drop(watch) }.join()
     }
 
-    private suspend fun drop(watcher: Watcher) {
-        val watch = watcher.watchId
-        val dropped = readable { if (watch != null) client.dropWatch(watch) else client.dropWatcher(watcher.id) }
-        watchersFlow.value = watchersFlow.value?.filterNot { it.dropKey == watcher.dropKey }
-        if (expandedFlow.value == watcher.id) expandedFlow.value = null
-        val places = "${dropped.places} place${if (dropped.places == 1) "" else "s"}"
-        saidFlow.value = if (watch != null) "stopped watching ${dropped.condition ?: watcher.title} · $places" else "removed ${watcher.title}"
+    fun undoDelete(watch: Watch) = grace.undo(watch.key)
+
+    private suspend fun drop(watch: Watch) {
+        val first = watch.places.first()
+        val group = first.watchId
+        val dropped = readable { if (group != null) client.dropWatch(group) else client.dropWatcher(first.id) }
+        watchersFlow.value = watchersFlow.value?.filterNot { it.dropKey == watch.key }
+        if (pageFlow.value == watch.key) pageFlow.value = null
+        historyFlow.value = historyFlow.value - watch.key
+        moreFlow.value = moreFlow.value - watch.key
+        saidFlow.value = if (group != null) "stopped watching ${dropped.condition ?: watch.title} · ${plural(dropped.places, "place")}" else "removed ${watch.title}"
         refresh()
     }
 
@@ -119,8 +173,7 @@ class WatchStore(private val store: Store) {
             composingFlow.value = true
             try {
                 val created = readable { client.compose(sentence) }
-                val count = created.created.size
-                saidFlow.value = "watching: $sentence · $count place${if (count == 1) "" else "s"}"
+                saidFlow.value = "watching: $sentence · ${plural(created.created.size, "place")}"
                 refresh()
             } finally {
                 composingFlow.value = false
@@ -134,16 +187,16 @@ class WatchStore(private val store: Store) {
 
     private fun markAcked(eventId: Long) {
         val stamp = Instant.now().toString()
-        triggersFlow.value = triggersFlow.value.mapValues { (_, list) -> list.map { if (it.id == eventId) it.copy(ackedAt = stamp) else it } }
-        newestFlow.value = newestFlow.value.filterNot { it.id == eventId }
+        historyFlow.value = historyFlow.value.mapValues { (_, list) -> list.map { if (it.id == eventId) it.copy(ackedAt = stamp) else it } }
+        openFlow.value = openFlow.value.filterNot { it.id == eventId }
     }
 
-    private fun busy(id: Long, block: suspend () -> Unit): Job = store.act {
-        workingFlow.value = workingFlow.value + id
+    private fun busy(ids: Set<Long>, block: suspend () -> Unit): Job = store.act {
+        workingFlow.value = workingFlow.value + ids
         try {
             block()
         } finally {
-            workingFlow.value = workingFlow.value - id
+            workingFlow.value = workingFlow.value - ids
         }
     }
 
