@@ -229,7 +229,13 @@ in
 
     vlc
     inkscape
-    golly
+    # Golly's file sidebar is rooted at the GOLLYDIR compiled into the binary
+    # (the store path), so patterns only show up there if they ship inside the package.
+    (pkgs.golly.overrideAttrs (oldAttrs: {
+      postInstall =
+        (oldAttrs.postInstall or "")
+        + "cp -r ${../../pkgs/golly/Cool-Rules} $out/share/golly/Patterns/Cool-Rules";
+    }))
     pinta
     gifsicle
     yt-dlp
