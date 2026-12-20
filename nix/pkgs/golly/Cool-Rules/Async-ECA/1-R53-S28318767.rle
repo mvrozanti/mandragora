@@ -1,6 +1,7 @@
 #C nested triangles circle the ring; where the fronts meet,
 #C chaos is born and eats them
 #C rule 53, scheme 28318767, one cell on a ring of 801
+#C it draws 801 rows, then stops
 #C each row takes 7 generations to appear
-x = 801, y = 1, rule = AsyncECA-R53-S28318767:T801,0
+x = 801, y = 1, rule = AsyncECA-R53-S28318767:T801,801
 400AB400A!

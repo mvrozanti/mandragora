@@ -10,11 +10,11 @@ is finished after the last. The generated rule is written to Golly's temp
 dir, where the GUI also looks for its colors; bgolly loads it from an
 anonymous file.
 ---
- gollybase/ruleloaderalgo.cpp | 94 ++++++++++++++++++++++++++++++++++++
- 1 file changed, 94 insertions(+)
+ gollybase/ruleloaderalgo.cpp | 95 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 95 insertions(+)
 
 diff --git a/gollybase/ruleloaderalgo.cpp b/gollybase/ruleloaderalgo.cpp
-index c33e8b8..2a4387a 100644
+index c33e8b8..3160bd0 100644
 --- a/gollybase/ruleloaderalgo.cpp
 +++ b/gollybase/ruleloaderalgo.cpp
 @@ -5,6 +5,10 @@
@@ -28,7 +28,7 @@ index c33e8b8..2a4387a 100644
  
  const int MAX_LINE_LEN = 4096;
  const char* noTABLEorTREE = "No @TABLE or @TREE section found in .rule file.";
-@@ -138,6 +142,76 @@ static const char* CreateTemporaryRule(const char* tempdir, FILE* rulefile, std:
+@@ -138,6 +142,77 @@ static const char* CreateTemporaryRule(const char* tempdir, FILE* rulefile, std:
      return NULL;
  }
  
@@ -44,7 +44,8 @@ index c33e8b8..2a4387a 100644
 +// generation against its W and E neighbours, and is finished after the last
 +// round.  States: 0 not computed yet, 1/2 finished cell (0/1), 3+2j+v a cell of
 +// the row in progress holding v after j rounds.  Start from one row of states
-+// 1/2 on a tube (e.g. rule AsyncECA-R51-S13133232:T801,0).
++// 1/2 on a torus (e.g. rule AsyncECA-R51-S13133232:T801,801): the picture fills
++// and stops.  On a tube every row is kept and chaotic rules grow memory forever.
 +static bool AsyncECARuleText(const std::string& name, std::string& text)
 +{
 +    const std::string prefix = "AsyncECA-R";
@@ -105,7 +106,7 @@ index c33e8b8..2a4387a 100644
  const char* ruleloaderalgo::setrule(const char* s)
  {
      FILE* rulefile;
-@@ -185,6 +259,26 @@ const char* ruleloaderalgo::setrule(const char* s)
+@@ -185,6 +260,26 @@ const char* ruleloaderalgo::setrule(const char* s)
          }
      }
      

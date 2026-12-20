@@ -1,6 +1,7 @@
 #C nested triangles on dark; chaos is born where the
 #C wrapped fronts meet and spreads through them
 #C rule 27, scheme 61771583, one cell on a ring of 801
+#C it draws 801 rows, then stops
 #C each row takes 7 generations to appear
-x = 801, y = 1, rule = AsyncECA-R27-S61771583:T801,0
+x = 801, y = 1, rule = AsyncECA-R27-S61771583:T801,801
 400AB400A!

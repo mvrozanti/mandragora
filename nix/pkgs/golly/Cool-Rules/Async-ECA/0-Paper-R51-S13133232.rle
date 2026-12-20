@@ -1,5 +1,6 @@
 #C the showcase from your 2020 paper: chaos fills a cone from one cell
 #C rule 51, scheme 13133232, one cell on a ring of 801
+#C it draws 801 rows, then stops
 #C each row takes 4 generations to appear
-x = 801, y = 1, rule = AsyncECA-R51-S13133232:T801,0
+x = 801, y = 1, rule = AsyncECA-R51-S13133232:T801,801
 400AB400A!
