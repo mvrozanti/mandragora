@@ -139,7 +139,11 @@ in
             "18" = "<span size=\"large\"></span>";
             "19" = "<span size=\"large\"></span>";
             "21" = "<span size=\"large\"></span>";
-            "22" = "<span font_family=\"Iosevka Nerd Font Mono\" size=\"x-large\" rise=\"3072\">⣐⡄</span>";
+            # GTK centres the label on its text box, so a rise on the whole label
+            # moves nothing; the zero-width space stays on the baseline and the
+            # glider moves up by half the rise
+            "22" =
+              "<span font_family=\"Iosevka Nerd Font Mono\" size=\"x-large\"><span rise=\"3584\">⣐⡄</span>&#8203;</span>";
             "7" = "<span size=\"large\"></span>";
             "10" = "♟";
             "14" = "";
