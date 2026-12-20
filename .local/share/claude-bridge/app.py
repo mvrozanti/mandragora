@@ -1493,14 +1493,21 @@ async def fetch_usage_json(http: ClientSession, url: str, headers: dict, who: st
     return body
 
 
-def claude_token() -> str | None:
+def claude_oauth() -> dict:
     # Read-only on purpose: Claude Code owns the OAuth refresh, and refreshing here
     # would rotate the refresh token out from under every desktop session.
     try:
         oauth = json.loads(CLAUDE_CREDENTIALS.read_text(encoding="utf-8")).get("claudeAiOauth") or {}
     except (OSError, ValueError, AttributeError):
+        return {}
+    return oauth if isinstance(oauth, dict) else {}
+
+
+def credentials_stamp() -> int | None:
+    try:
+        return CLAUDE_CREDENTIALS.stat().st_mtime_ns
+    except OSError:
         return None
-    return oauth.get("accessToken") or None
 
 
 def deepseek_key() -> str | None:
@@ -1511,9 +1518,15 @@ def deepseek_key() -> str | None:
 
 
 async def claude_usage(http: ClientSession) -> dict:
-    token = claude_token()
+    oauth = claude_oauth()
+    token = oauth.get("accessToken")
     if not token:
         raise UsageError("not signed in on the desktop")
+    expires = oauth.get("expiresAt")
+    # The token lives ~8 h and only a running Claude Code renews it, so after a
+    # night with no session the usage API answers 401; say that instead of "refused".
+    if isinstance(expires, (int, float)) and expires <= time.time() * 1000:
+        raise UsageError("the desktop's sign-in expired · it renews the next time Claude runs there")
     headers = {"Authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20", "User-Agent": VERSION}
     body = await fetch_usage_json(http, CLAUDE_USAGE_URL, headers, "Anthropic")
     return {"limits": claude_limits(body)}
@@ -1535,23 +1548,30 @@ async def deepseek_usage(http: ClientSession) -> dict:
 @dataclass
 class UsageSource:
     fetch: Callable[[ClientSession], Awaitable[dict]]
+    stamp: Callable[[], object] | None = None
     value: dict | None = None
     at: float = 0.0
     error: str | None = None
     misses: int = 0
     next_try: float = 0.0
+    failed_on: object = None
+    told_until: float = 0.0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def failed(self, now: float, message: str, retry_after: float | None) -> None:
         self.misses += 1
         self.error = message
+        self.failed_on = self.stamp() if self.stamp else None
+        self.told_until = now + (retry_after or 0.0)
         wait = min(USAGE_FRESH_SECONDS * 2 ** self.misses, USAGE_BACKOFF_CAP) * random.uniform(0.8, 1.2)
         self.next_try = now + max(wait, retry_after or 0.0)
 
     async def read(self) -> dict:
         async with self.lock:
             now = time.time()
-            if now >= self.next_try:
+            # A renewed sign-in is worth a try at once rather than after the backoff.
+            renewed = self.error is not None and now >= self.told_until and self.stamp is not None and self.stamp() != self.failed_on
+            if now >= self.next_try or renewed:
                 try:
                     async with ClientSession(timeout=ClientTimeout(total=15)) as http:
                         self.value = await self.fetch(http)
@@ -3228,7 +3248,7 @@ def make_app() -> web.Application:
     app = web.Application(middlewares=[auth_middleware], client_max_size=32 * 1024 * 1024)
     app[PASSWORD] = load_password()
     app[BRIDGE] = Bridge()
-    app[USAGE] = {"claude": UsageSource(claude_usage), "deepseek": UsageSource(deepseek_usage)}
+    app[USAGE] = {"claude": UsageSource(claude_usage, credentials_stamp), "deepseek": UsageSource(deepseek_usage)}
     app.on_startup.append(start_watcher)
     app.on_shutdown.append(close_streams)
     app.on_cleanup.append(stop_watcher)

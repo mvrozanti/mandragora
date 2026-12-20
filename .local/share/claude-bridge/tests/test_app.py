@@ -957,6 +957,70 @@ def test_a_usage_source_keeps_its_last_answer_and_backs_off(monkeypatch):
     assert source.misses == 0
 
 
+def test_an_expired_sign_in_is_named_without_asking_anthropic(tmp_path, monkeypatch):
+    run, seen = serve_usage(monkeypatch, tmp_path, {"/usage": (401, {"error": "x"}, None)})
+    app.CLAUDE_CREDENTIALS.write_text(json.dumps({"claudeAiOauth": {"accessToken": "tok", "expiresAt": 1000}}))
+    with pytest.raises(app.UsageError, match="sign-in expired"):
+        app.asyncio.run(run(app.claude_usage))
+    assert seen == []
+
+
+def test_a_sign_in_still_in_date_is_asked_about(tmp_path, monkeypatch):
+    run, seen = serve_usage(monkeypatch, tmp_path, {"/usage": (200, USAGE_BODY, None)})
+    later = (app.time.time() + 3600) * 1000
+    app.CLAUDE_CREDENTIALS.write_text(json.dumps({"claudeAiOauth": {"accessToken": "tok", "expiresAt": later}}))
+    assert app.asyncio.run(run(app.claude_usage))["limits"][0]["label"] == "session"
+    assert len(seen) == 1
+
+
+def backed_off_source(monkeypatch, answers: list, retry_after: float | None = None):
+    clock = {"now": 1000.0}
+    stamp = {"value": 1}
+    calls = []
+
+    async def fetch(_http):
+        calls.append(clock["now"])
+        answer = answers[len(calls) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(app.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(app.random, "uniform", lambda a, b: 1.0)
+    source = app.UsageSource(fetch, lambda: stamp["value"])
+    return source, clock, stamp, calls
+
+
+def test_a_renewed_sign_in_skips_the_backoff(monkeypatch):
+    # Overnight the token lapsed and the source backed off for up to half an hour;
+    # once a desktop session renews it the meter must come back within a poll.
+    expired = app.UsageError("the desktop's sign-in expired")
+    source, clock, stamp, calls = backed_off_source(monkeypatch, [expired, expired, {"limits": [1]}])
+    read = lambda: app.asyncio.run(source.read())  # noqa: E731
+    assert read()["error"] == "the desktop's sign-in expired"
+    clock["now"] += 10
+    assert read()["error"] and len(calls) == 1
+    clock["now"] += 200
+    read()
+    assert len(calls) == 2 and source.next_try - clock["now"] == 240
+    clock["now"] += 5
+    stamp["value"] = 2
+    assert read() == {"limits": [1], "at": int(clock["now"] * 1000), "error": None}
+    assert len(calls) == 3
+
+
+def test_a_renewed_sign_in_still_honours_retry_after(monkeypatch):
+    slow = app.UsageError("Anthropic asked to slow down", 600)
+    source, clock, stamp, calls = backed_off_source(monkeypatch, [slow, {"limits": [1]}])
+    read = lambda: app.asyncio.run(source.read())  # noqa: E731
+    read()
+    clock["now"] += 100
+    stamp["value"] = 2
+    assert read()["error"] == "Anthropic asked to slow down" and len(calls) == 1
+    clock["now"] += 501
+    assert read()["error"] is None and len(calls) == 2
+
+
 def test_a_usage_source_that_never_answered_says_why(monkeypatch):
     async def fetch(_http):
         raise app.ClientError("down")
