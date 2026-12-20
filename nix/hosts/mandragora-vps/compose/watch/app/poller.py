@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import json
 import logging
 import os
@@ -220,8 +221,15 @@ def counts(kind: str | None, raw: str | None, rule: str | None, title: str | Non
             pass
     if not (rule or "").strip():
         return True
+    return _rule_hit(rule, title or "", summary or "", tags or "")
+
+
+# Every count and list re-reads all events, and an event's text never changes,
+# so a rule's verdict on it is kept rather than re-run on each request.
+@functools.lru_cache(maxsize=32768)
+def _rule_hit(rule: str, title: str, summary: str, tags: str) -> bool:
     try:
-        return matcher.matches(rule, title or "", summary or "", tags or "")
+        return matcher.matches(rule, title, summary, tags)
     except (matcher.MatchError, re.error) as exc:
         if rule not in _warned_rules:
             _warned_rules.add(rule)

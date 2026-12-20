@@ -454,13 +454,16 @@ async def list_watchers() -> list[dict]:
     c = conn()
     rows = c.execute(
         f"""
-        SELECT w.*,
-          (SELECT COUNT(*) FROM events e WHERE e.watcher_id = w.id) AS n,
-          (SELECT COUNT(*) FROM events e WHERE e.watcher_id = w.id AND e.acked_at IS NULL) AS un,
-          (SELECT COUNT(*) FROM events e WHERE e.watcher_id = w.id AND {TRIGGER_PREDICATE}) AS trig,
-          (SELECT COUNT(*) FROM events e WHERE e.watcher_id = w.id AND {TRIGGER_PREDICATE}
-             AND e.acked_at IS NULL) AS trig_open
-        FROM watchers w
+        WITH hits AS MATERIALIZED (
+          SELECT e.watcher_id, e.acked_at IS NULL AS open, {TRIGGER_PREDICATE} AS hit
+          FROM events e JOIN watchers w ON w.id = e.watcher_id
+        ), tally AS (
+          SELECT watcher_id, COUNT(*) AS n, SUM(open) AS un, SUM(hit) AS trig, SUM(hit AND open) AS trig_open
+          FROM hits GROUP BY watcher_id
+        )
+        SELECT w.*, COALESCE(t.n, 0) AS n, COALESCE(t.un, 0) AS un,
+               COALESCE(t.trig, 0) AS trig, COALESCE(t.trig_open, 0) AS trig_open
+        FROM watchers w LEFT JOIN tally t ON t.watcher_id = w.id
         ORDER BY w.created_at DESC
         """
     ).fetchall()
