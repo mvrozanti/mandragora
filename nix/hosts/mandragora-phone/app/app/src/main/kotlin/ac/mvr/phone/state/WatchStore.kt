@@ -3,6 +3,8 @@ package ac.mvr.phone.state
 import ac.mvr.phone.logic.Grace
 import ac.mvr.phone.logic.Watch
 import ac.mvr.phone.logic.plural
+import ac.mvr.phone.logic.watchEvent
+import ac.mvr.phone.logic.watcherId
 import ac.mvr.phone.logic.watches
 import ac.mvr.phone.net.WatchClient
 import ac.mvr.phone.net.WatchHealth
@@ -59,6 +61,9 @@ class WatchStore(private val store: Store) {
     private val saidFlow = MutableStateFlow<String?>(null)
     val said: StateFlow<String?> = saidFlow
 
+    // While the watch screen is in front, a new push shows up in its list rather than as a notification.
+    val viewing = MutableStateFlow(false)
+
     suspend fun refresh() {
         runCatching {
             watchersFlow.value = client.watchers()
@@ -105,6 +110,7 @@ class WatchStore(private val store: Store) {
 
     fun ack(eventId: Long): Job = store.act {
         readable { client.ack(eventId) }
+        store.inbox.accepted { it.watchEvent() == eventId }
         markAcked(eventId)
         refresh()
     }
@@ -112,6 +118,7 @@ class WatchStore(private val store: Store) {
     fun ackWatch(watch: Watch): Job = busy(watch.ids) {
         val places = watch.places.filter { it.openTriggerCount > 0 }.ifEmpty { watch.places }
         places.forEach { readable { client.ackAll(it.id) } }
+        store.inbox.accepted { it.watcherId() in watch.ids }
         refresh()
     }
 
@@ -158,6 +165,7 @@ class WatchStore(private val store: Store) {
         val first = watch.places.first()
         val group = first.watchId
         val dropped = readable { if (group != null) client.dropWatch(group) else client.dropWatcher(first.id) }
+        store.inbox.accepted { it.watcherId() in watch.ids }
         watchersFlow.value = watchersFlow.value?.filterNot { it.dropKey == watch.key }
         if (pageFlow.value == watch.key) pageFlow.value = null
         historyFlow.value = historyFlow.value - watch.key

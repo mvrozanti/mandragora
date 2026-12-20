@@ -15,9 +15,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import ac.mvr.phone.MainActivity
 import ac.mvr.phone.R
+import ac.mvr.phone.logic.watchEvent
 import ac.mvr.phone.net.InboxItem
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 
 object Alerts {
     const val LISTENER_ID = 7001
@@ -51,9 +50,6 @@ object Alerts {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-    fun watchEvent(item: InboxItem): Long? =
-        if (item.source == "watch") item.ref?.get("event")?.jsonPrimitive?.longOrNull else null
-
     fun post(context: Context, item: InboxItem) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -72,7 +68,7 @@ object Alerts {
             .setCategory(if (item.alert) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(if (item.alert) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(screen(context, item.open ?: "inbox", request))
-        watchEvent(item)?.let { event ->
+        item.watchEvent()?.let { event ->
             val accept = PendingIntent.getBroadcast(
                 context,
                 request,
@@ -97,9 +93,10 @@ object Alerts {
         NotificationManagerCompat.from(context).cancel(TAG, id.toInt())
     }
 
-    fun clear(context: Context) {
+    fun clear(context: Context, keep: Set<Long> = emptySet()) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        runCatching { manager.activeNotifications.filter { it.tag == TAG }.forEach { manager.cancel(TAG, it.id) } }
+        val kept = keep.mapTo(HashSet()) { it.toInt() }
+        runCatching { manager.activeNotifications.filter { it.tag == TAG && it.id !in kept }.forEach { manager.cancel(TAG, it.id) } }
     }
 
     fun listener(context: Context): Notification =

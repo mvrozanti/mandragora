@@ -134,7 +134,7 @@ back collapses it):
 | power card: "reboot" or "power off", first tap | arms it for 4 s; the button reads "tap again to reboot" or "tap again to power off" | home |
 | power card: the armed button, second tap | reboots or powers off the desktop; the subtitle, otherwise its uptime, reads "rebooting" or "powering off" until it answers again with a fresh uptime. Both buttons are off while a switch runs ("a switch is running") or the desktop is unreachable, and nothing on the phone powers it back on | home |
 | bluetooth card: the toggle | turns the desktop's bluetooth off or on in one tap (no arming — the toggle is reversible); the subtitle reads "on", "off", "unavailable" (no adapter) or "desktop unreachable" | home |
-| inbox card: subtitle or a line | opens the inbox screen; the subtitle is "n new", "listening" or "not listening" | inbox |
+| inbox card: subtitle or a line | opens the inbox screen; the subtitle is "n still open", "n new", "listening" or "not listening", and the lines are what is still open first, then the newest | inbox |
 | voice card: subtitle | opens the voice screen | voice |
 | ask card: subtitle or the last reply | opens the ask screen; the subtitle is the model, or what it is doing | ask |
 | plugin card: subtitle or the last line | opens the plugin's conversation; the name and subtitle come from the plugin's manifest | code |
@@ -338,16 +338,27 @@ holder):
 | the gauges, the lock line | nothing, display | gpu |
 
 The inbox screen (everything the desktop sent: unit failures, backups, the
-nightly update, claude-code updates, watch triggers, the tutor's nudges;
-what used to arrive on Telegram):
+nightly update, claude-code updates, the disk keeper, the tutor's nudges;
+what used to arrive on Telegram) opens on "still open", then the rest under
+one heading per day, newest first. Messages about one thing share a key in
+their `ref` (`mandragora-notify` sets it from `MANDRAGORA_NOTIFY_KEY`, with
+`MANDRAGORA_NOTIFY_STATE=open|closed` and, for a sender that repeats itself
+while a problem lasts, `MANDRAGORA_NOTIFY_REPEATS` in seconds): one episode,
+a failure and the recovery that follows it, or a crash loop and its hourly
+pages, is one line showing the newest. A line is still open while its newest
+message is open and, when it repeats, younger than two periods; unit-health's
+failures, crash loops and dead services send keys, and its pages from before
+the keys are read off their headline. Watch triggers notify like everything
+else but are not listed here: they live on the watch screen, where accepting
+one also takes its notification away, and no watch notification is posted
+while the watch screen is open.
 
 | Tap | Does | Lands |
 |---|---|---|
-| a row | expands or collapses its whole text | inbox |
+| a row | expands or collapses its whole text, and on a folded line the earlier messages | inbox |
 | "open <screen>" on a row | opens the screen the sender named (watch, plugin) | that screen |
-| "accept" (watch triggers) | accepts that event in watch and drops the row | inbox |
 | "link" | opens the link in the browser | browser |
-| "dismiss" | drops the row on the desktop too | inbox |
+| "dismiss" | drops the row, every message of a folded line, on the desktop too | inbox |
 | "clear all", first tap | arms it for 4 s; it reads "tap again" | inbox |
 | "clear all", second tap | drops every row | inbox |
 | a notification | opens the inbox, or the screen it names; "accept" on a watch alert accepts it without opening the app | the app |
@@ -428,7 +439,7 @@ mirror in settings makes it follow automatically):
 | "clipboard ⌄" title, Android back | collapses to home | home |
 
 The watch screen (watch.mvr.ac, the retired watch bot's commands; triggers
-also arrive in the inbox) opens on what needs you: every trigger not yet
+also arrive as notifications) opens on what needs you: every trigger not yet
 accepted from a watch that notifies, grouped by watch, newest group first,
 then "watching" with one line per watch and a word for its state ("3 open",
 "waiting", "done", "failing"); feeds and paused watches fold into one line

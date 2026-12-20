@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,6 +105,10 @@ fun WatchScreen(store: Store, onCollapse: () -> Unit) {
     val composing by store.watch.composing.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
+    DisposableEffect(Unit) {
+        store.watch.viewing.value = true
+        onDispose { store.watch.viewing.value = false }
+    }
     LaunchedEffect(Unit) {
         while (true) {
             store.foreground.first { it }

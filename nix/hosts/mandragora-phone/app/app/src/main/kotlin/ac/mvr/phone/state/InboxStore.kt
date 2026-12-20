@@ -2,6 +2,7 @@ package ac.mvr.phone.state
 
 import ac.mvr.phone.BuildConfig
 import ac.mvr.phone.inbox.Alerts
+import ac.mvr.phone.logic.isWatchCopy
 import ac.mvr.phone.logic.newBuild
 import ac.mvr.phone.net.InboxItem
 import ac.mvr.phone.net.InboxView
@@ -31,7 +32,8 @@ class InboxStore(private val store: Store) {
     private val forwardFlow = MutableStateFlow<Boolean?>(null)
     val forward: StateFlow<Boolean?> = forwardFlow
 
-    val unread: StateFlow<Int> = combine(itemsFlow, readFlow) { items, read -> items.count { it.id > read } }
+    // Watch pushes stay in the feed only to notify; the watch screen shows and settles them.
+    val unread: StateFlow<Int> = combine(itemsFlow, readFlow) { items, read -> items.count { it.id > read && !it.isWatchCopy() } }
         .stateIn(store.scope, SharingStarted.Eagerly, 0)
 
     private var last = 0L
@@ -79,9 +81,19 @@ class InboxStore(private val store: Store) {
             return
         }
         val fresh = view.items.filter { it.id > notified && it.id > view.read }
-        if (!(viewing.value && store.foreground.value)) fresh.forEach { Alerts.post(store.appContext, it) }
+        fresh.filterNot { showing(it) }.forEach { Alerts.post(store.appContext, it) }
         if (view.last > notified) store.prefs.inboxNotified = view.last
-        itemsFlow.value.filter { it.id <= view.read }.forEach { Alerts.cancel(store.appContext, it.id) }
+        itemsFlow.value.filter { it.id <= view.read && !it.isWatchCopy() }.forEach { Alerts.cancel(store.appContext, it.id) }
+    }
+
+    private fun showing(item: InboxItem): Boolean =
+        store.foreground.value && if (item.isWatchCopy()) store.watch.viewing.value else viewing.value
+
+    private fun watchCopies(): Set<Long> = itemsFlow.value.filter { it.isWatchCopy() }.mapTo(HashSet()) { it.id }
+
+    /** A trigger accepted on the phone takes its notification with it. */
+    fun accepted(match: (InboxItem) -> Boolean) {
+        itemsFlow.value.filter { it.isWatchCopy() && match(it) }.forEach { Alerts.cancel(store.appContext, it.id) }
     }
 
     fun setForward(on: Boolean) {
@@ -96,22 +108,23 @@ class InboxStore(private val store: Store) {
 
     fun markRead() {
         val upTo = itemsFlow.value.maxOfOrNull { it.id } ?: return
-        Alerts.clear(store.appContext)
+        Alerts.clear(store.appContext, keep = watchCopies())
         if (upTo <= readFlow.value) return
         readFlow.value = upTo
         store.act { store.bridge.inboxRead(upTo) }
     }
 
-    fun dismiss(id: Long) {
-        itemsFlow.value = itemsFlow.value.filterNot { it.id == id }
-        Alerts.cancel(store.appContext, id)
-        store.act { store.bridge.inboxDrop(id = id) }
+    fun dismiss(ids: List<Long>) {
+        itemsFlow.value = itemsFlow.value.filterNot { it.id in ids }
+        ids.forEach { Alerts.cancel(store.appContext, it) }
+        store.act { ids.forEach { store.bridge.inboxDrop(id = it) } }
     }
 
     fun clear() {
         val upTo = itemsFlow.value.maxOfOrNull { it.id } ?: return
-        itemsFlow.value = emptyList()
-        Alerts.clear(store.appContext)
+        val keep = watchCopies()
+        itemsFlow.value = itemsFlow.value.filter { it.id in keep }
+        Alerts.clear(store.appContext, keep = keep)
         store.act { store.bridge.inboxDrop(upTo = upTo) }
     }
 
