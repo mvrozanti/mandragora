@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH 6/6] feat(gui-wx): socket keys reach a running script like
+ real keys
+
+The socket refused keys while a script ran, so a script that reads keys
+with getevent could not be driven or tested through it. Keys now follow
+PatternView::OnChar's routing: a script that asked for key events gets
+them, everything else goes to ProcessKey as before.
+---
+ gui-wx/wxbridge.cpp | 11 ++++++++---
+ gui-wx/wxbridge.h   |  3 ++-
+ 2 files changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/gui-wx/wxbridge.cpp b/gui-wx/wxbridge.cpp
+index 97e78c3..d28cfba 100644
+--- a/gui-wx/wxbridge.cpp
++++ b/gui-wx/wxbridge.cpp
+@@ -25,7 +25,7 @@
+ #include "wxview.h"        // for viewptr->ProcessKey
+ #include "wxlayer.h"       // for currlayer
+ #include "wxalgos.h"       // for GetAlgoName
+-#include "wxscript.h"      // for inscript, ParseKeyEvent
++#include "wxscript.h"      // for inscript, ParseKeyEvent, PassKeyToScript
+ #include "wxbridge.h"
+ 
+ // -----------------------------------------------------------------------------
+@@ -181,7 +181,6 @@ wxString Bridge::Run(const wxString& line)
+     }
+ 
+     if (cmd == wxT("key")) {
+-        if (inscript) return wxT("error: a script is running\n");
+         // doevent's parser wants "key <name> <modifiers>"
+         wxString event = line;
+         if (arg.Find(' ') == wxNOT_FOUND) event += wxT(" none");
+@@ -189,7 +188,13 @@ wxString Bridge::Run(const wxString& line)
+         int key, modifiers;
+         const char* err = ParseKeyEvent(event, key, modifiers);
+         if (err) return wxString(wxT("error: ")) + wxString(err, wxConvUTF8) + wxT("\n");
+-        viewptr->ProcessKey(key, modifiers);
++        // same routing as PatternView::OnChar: a running script that asked
++        // for keys gets them, everything else goes to ProcessKey
++        if (inscript && (pass_key_events || key == WXK_ESCAPE)) {
++            PassKeyToScript(key, modifiers);
++        } else {
++            viewptr->ProcessKey(key, modifiers);
++        }
+         return wxT("ok\n");
+     }
+ 
+diff --git a/gui-wx/wxbridge.h b/gui-wx/wxbridge.h
+index 53eb2c8..17803c0 100644
+--- a/gui-wx/wxbridge.h
++++ b/gui-wx/wxbridge.h
+@@ -14,7 +14,8 @@
+ //   start, stop             start or stop generating (no-op if already so)
+ //   key <name> <modifiers>  act as if the key was pressed in the viewport,
+ //                           using the same names as doevent ("key return none",
+-//                           "key = none", "key f5 shift")
++//                           "key = none", "key f5 shift"); a running script
++//                           that reads keys gets it, as it would a real key
+ //   open <path>             stop generating, then open a pattern or run a
+ //                           script as if it was dropped on the window
+ //   quit                    close Golly as if its window was closed
