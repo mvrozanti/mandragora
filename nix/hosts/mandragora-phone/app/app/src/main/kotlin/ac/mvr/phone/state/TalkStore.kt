@@ -1,13 +1,17 @@
 package ac.mvr.phone.state
 
+import ac.mvr.phone.logic.PHONE_VOICE
 import ac.mvr.phone.logic.Phrases
 import ac.mvr.phone.logic.askAloud
 import ac.mvr.phone.logic.pickSpoken
 import ac.mvr.phone.logic.replyAfter
 import ac.mvr.phone.logic.speakable
+import ac.mvr.phone.logic.speechChunks
+import ac.mvr.phone.logic.speechFailure
 import ac.mvr.phone.logic.spokenPrompt
 import ac.mvr.phone.logic.turnOver
 import ac.mvr.phone.net.SttClient
+import ac.mvr.phone.play.DeskSpeaker
 import ac.mvr.phone.play.Speaker
 import ac.mvr.phone.play.TalkFocus
 import android.os.SystemClock
@@ -24,12 +28,15 @@ enum class TalkPhase { LISTENING, HEARING, WORKING, SPEAKING, ASKING }
 
 private const val TICK_MS = 100L
 private const val TRIES = 2
+private val DESK_LANGS = setOf("pt", "en")
 
 // Voice mode for the code screen: the phone listens until a pause, the
 // desktop's Whisper writes it down, the session gets it with a note asking for
 // a reply meant to be heard, and the phone's own voice reads that reply back
 // before listening again. A dialog the session opens on the way is read out
-// and answered by voice. It runs only while the app is in front.
+// and answered by voice. It runs only while the app is in front. The reply is
+// read by the phone's own engine, or by a desktop voice picked in the model
+// sheet; when the desktop cannot speak, the phone's voice reads the rest.
 class TalkStore(private val store: Store) {
     private val code get() = store.code
     private val stt = SttClient { store.bridgeUrl }
@@ -41,12 +48,18 @@ class TalkStore(private val store: Store) {
 
     private var job: Job? = null
     private var speaker: Speaker? = null
+    private val desk = DeskSpeaker(stt)
+    private var deskWarned = false
+
+    val voices = TalkVoices(store, stt, desk) { job?.isActive == true }
     private val phrases: Phrases get() = Phrases(ear.lang)
 
     fun start() {
         if (job?.isActive == true) return
         phaseFlow.value = TalkPhase.LISTENING
-        store.scope.launch { runCatching { stt.warmup() } }
+        deskWarned = false
+        voices.stopPreview()
+        store.scope.launch { runCatching { stt.warmup(store.prefs.talkDesk) } }
         job = store.scope.launch {
             val talking = Speaker(store.appContext, store.prefs.talkEngine).also { speaker = it }
             val focus = TalkFocus(store.appContext)
@@ -81,7 +94,10 @@ class TalkStore(private val store: Store) {
     fun act() {
         when (phaseFlow.value) {
             TalkPhase.LISTENING, TalkPhase.ASKING -> ear.cut()
-            TalkPhase.SPEAKING -> speaker?.stop()
+            TalkPhase.SPEAKING -> {
+                desk.stop()
+                speaker?.stop()
+            }
             TalkPhase.WORKING -> code.stop()
             TalkPhase.HEARING, null -> Unit
         }
@@ -107,9 +123,24 @@ class TalkStore(private val store: Store) {
     private suspend fun say(text: String) {
         phaseFlow.value = TalkPhase.SPEAKING
         val prefs = store.prefs
+        val rest = if (prefs.talkDesk != PHONE_VOICE && ear.lang in DESK_LANGS) sayOnDesk(text, prefs.talkDesk) else text
+        if (rest.isBlank()) return
         val voice = if (ear.lang == "en") prefs.talkVoiceEn else prefs.talkVoicePt
-        val spoke = speaker?.say(text, ear.lang, voice, prefs.talkRate) ?: false
+        val spoke = speaker?.say(rest, ear.lang, voice, prefs.talkRate) ?: false
         check(spoke) { "this phone has no text-to-speech voice ready" }
+    }
+
+    // What the desktop voice left unsaid: nothing, unless it failed partway.
+    private suspend fun sayOnDesk(text: String, voice: String): String {
+        val chunks = speechChunks(text)
+        val spoken = desk.say(chunks, ear.lang, voice, store.prefs.talkRate)
+        val error = spoken.error
+        if (error == null || desk.halted) return ""
+        if (!deskWarned) {
+            deskWarned = true
+            store.report(IllegalStateException("the desktop voice failed (${speechFailure(error.message)}); the phone's voice reads instead"))
+        }
+        return chunks.drop(spoken.played).joinToString(" ")
     }
 
     private suspend fun follow(seen: Set<String>): String? {

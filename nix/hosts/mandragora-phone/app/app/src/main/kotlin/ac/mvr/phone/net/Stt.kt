@@ -1,10 +1,14 @@
 package ac.mvr.phone.net
 
+import ac.mvr.phone.logic.DeskVoice
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
+import java.io.IOException
 
 @Serializable
 data class SttResult(
@@ -25,10 +29,25 @@ data class SttStatus(
     @SerialName("gpu_lock_holder") val holder: SttHolder? = null,
 )
 
+@Serializable
+data class DeskVoices(val voices: List<DeskVoice> = emptyList())
+
 class SttClient(private val baseUrl: () -> String) {
     suspend fun status(): SttStatus = json.decodeFromString(Http.get("${baseUrl()}/api/stt/status"))
 
-    suspend fun warmup() { Http.post("${baseUrl()}/api/stt/warmup", null, long = true) }
+    // Whisper, and the desktop voice too when one is picked, so the first reply is not held up loading it.
+    suspend fun warmup(voice: String = "") {
+        Http.post("${baseUrl()}/api/stt/warmup", if (voice.isEmpty()) null else buildJsonObject { put("voice", voice) }, long = true)
+    }
+
+    suspend fun voices(): List<DeskVoice> = json.decodeFromString<DeskVoices>(Http.get("${baseUrl()}/api/stt/voices")).voices
+
+    suspend fun speak(text: String, voice: String, language: String): ByteArray =
+        Http.bytes("${baseUrl()}/api/stt/speak", buildJsonObject {
+            put("text", text)
+            put("voice", voice)
+            put("language", language)
+        }) ?: throw IOException("the desktop has no voice to speak with")
 
     suspend fun transcribe(file: File, type: String, task: String, language: String?): SttResult {
         val spoken = language?.takeIf { it.isNotBlank() }?.let { "&language=$it" } ?: ""

@@ -11,6 +11,8 @@ let
   sttCoreState = "/home/m/.local/share/stt-core";
   ttsCloneCoreRoot = "/home/m/Projects/tts-clone-core";
   ttsCloneCoreState = "/home/m/.local/share/tts-clone-core";
+  speechCoreRoot = "/home/m/Projects/speech-core";
+  speechCoreState = "/home/m/.local/share/speech-core";
   memeState = "/home/m/.local/share/meme";
   axonRoot = ../../../.local/share/axon;
   axonState = "/home/m/.local/share/axon";
@@ -23,6 +25,7 @@ in
   home.activation.botsState = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     mkdir -p ${sttCoreState}/data ${sttCoreState}/logs ${sttCoreState}/hf-cache
     mkdir -p ${ttsCloneCoreState}/refs ${ttsCloneCoreState}/out ${ttsCloneCoreState}/hf-cache
+    mkdir -p ${speechCoreState}/refs ${speechCoreState}/hf-cache
     mkdir -p ${memeState}/logs
     mkdir -p ${axonState}/logs
     mkdir -p ${axonWebState}/logs
@@ -60,6 +63,42 @@ in
       RestartSec = 10;
       TimeoutStartSec = "10min";
       MemoryMax = "6G";
+    };
+    Install = {
+      WantedBy = [ "default.target" ];
+    };
+  };
+
+  # The phone's desktop voice. It never takes gpu-lock: stt-core calls it
+  # inside its own lease and drops it when that lease ends, so voice mode's
+  # Whisper and voice share one lease instead of reloading on every turn.
+  systemd.user.services.speech-core = {
+    Unit = {
+      Description = "Desktop voice for the phone's voice mode (Chatterbox, Qwen3-TTS; loopback, under stt-core's GPU lease)";
+      After = [
+        "graphical-session.target"
+        "network-online.target"
+      ];
+      Wants = [ "network-online.target" ];
+      ConditionPathExists = [
+        "/dev/nvidia0"
+        "${speechCoreRoot}/bot.sh"
+      ];
+    };
+    Service = {
+      Type = "simple";
+      WorkingDirectory = speechCoreRoot;
+      ExecStart = "${speechCoreRoot}/bot.sh";
+      Environment = [
+        "PATH=/run/current-system/sw/bin:/etc/profiles/per-user/m/bin:/nix/var/nix/profiles/default/bin"
+        "SPEECH_CORE_STATE_DIR=${speechCoreState}"
+        "SPEECH_CORE_BIND_HOST=127.0.0.1"
+        "SPEECH_CORE_BIND_PORT=7891"
+      ];
+      Restart = "on-failure";
+      RestartSec = 10;
+      TimeoutStartSec = "20min";
+      MemoryMax = "8G";
     };
     Install = {
       WantedBy = [ "default.target" ];

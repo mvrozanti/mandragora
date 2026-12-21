@@ -627,6 +627,25 @@ def test_stt_proxy_passes_only_status_and_warmup(bridge, stt, monkeypatch):
     assert (status, body["error"]) == (503, "speech-to-text is not running on the desktop")
 
 
+def test_stt_proxy_passes_the_desktop_voice(bridge, stt, monkeypatch):
+    monkeypatch.setattr(server, "STT_BASE", f"http://127.0.0.1:{stt.server_port}")
+    status, _ = fetch(f"{bridge}/api/stt/voices")
+    assert (status, stt.seen[-1][0]) == (200, "GET /voices")
+    stt.reply = (200, {"ok": True})
+    said = json.dumps({"text": "oi", "voice": "calm", "language": "pt"}).encode()
+    status, _ = fetch(f"{bridge}/api/stt/speak", said, {"Content-Type": "application/json"})
+    assert (status, stt.seen[-1]) == (200, ("application/json", said))
+
+
+def test_stt_resident_counts_the_voice_it_carries():
+    procs = [{"unit": "stt-core.service", "mem": 3}, {"unit": "speech-core.service", "mem": 4}, {"unit": "", "mem": 9}]
+    assert server.stt_resident({"model_loaded": False, "speech_loaded": None}, procs) is None
+    both = {"model_loaded": True, "speech_loaded": "chatterbox", "config": {"model": "large-v3"}}
+    assert server.stt_resident(both, procs) == {"kind": "stt", "name": "stt-core · large-v3 + chatterbox voice", "mem": 7}
+    voice = server.stt_resident({"model_loaded": False, "speech_loaded": "qwen"}, procs)
+    assert voice is not None and voice["name"] == "stt-core · qwen voice"
+
+
 def test_transcribe_route_reads_task_and_language(bridge, stt):
     status, body = fetch(f"{bridge}/api/transcribe?task=translate&language=pt", b"AUDIO", {"Content-Type": "audio/mp4"})
     assert (status, body["task"]) == (200, "translate")

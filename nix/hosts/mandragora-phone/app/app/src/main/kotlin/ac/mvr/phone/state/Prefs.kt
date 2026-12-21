@@ -86,6 +86,11 @@ class Prefs(context: Context) {
         get() = sp.getString("talkVoiceEn", "") ?: ""
         set(value) = sp.edit().putString("talkVoiceEn", value).apply()
 
+    // The desktop voice voice mode speaks in; empty is the phone's own engine.
+    var talkDesk: String
+        get() = sp.getString("talkDesk", "") ?: ""
+        set(value) = sp.edit().putString("talkDesk", value).apply()
+
     var talkRate: Float
         get() = sp.getFloat("talkRate", 1f)
         set(value) = sp.edit().putFloat("talkRate", value).apply()

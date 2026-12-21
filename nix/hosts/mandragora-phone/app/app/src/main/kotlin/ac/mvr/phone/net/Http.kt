@@ -69,12 +69,15 @@ object Http {
         execute(builder.build())
     }
 
-    suspend fun bytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url).build()
+    // A body makes it a POST that may take minutes (the desktop voice loads its model on the first one).
+    suspend fun bytes(url: String, body: JsonElement? = null): ByteArray? = withContext(Dispatchers.IO) {
+        val builder = Request.Builder().url(url)
+        if (body != null) builder.post(body.toString().toRequestBody(jsonType))
+        val request = builder.build()
         try {
-            client.newCall(request).execute().use { response ->
+            (if (body != null) patient else client).newCall(request).execute().use { response ->
                 if (response.code == 404) return@withContext null
-                if (!response.isSuccessful) throw IOException("${response.code} ${request.url.encodedPath}")
+                if (!response.isSuccessful) throw IOException("${response.code} ${request.url.encodedPath}: ${response.body?.string().orEmpty().take(160)}")
                 response.body?.bytes()
             }
         } catch (err: IOException) {

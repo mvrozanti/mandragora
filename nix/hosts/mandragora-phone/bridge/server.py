@@ -50,7 +50,7 @@ CLIP_MAX = 1024 * 1024
 STT_URL = os.environ.get("PHONE_BRIDGE_STT_URL", "http://127.0.0.1:8091/transcribe")
 STT_MAX = 25 * 1024 * 1024
 STT_BASE = STT_URL.rsplit("/", 1)[0]
-STT_PROXIED = {("GET", "status"), ("POST", "warmup")}
+STT_PROXIED = {("GET", "status"), ("POST", "warmup"), ("GET", "voices"), ("POST", "speak")}
 STT_TASKS = ("transcribe", "translate")
 STT_SUFFIXES = {"audio/mp4": ".m4a", "audio/aac": ".aac", "audio/ogg": ".ogg", "audio/webm": ".webm", "audio/wav": ".wav"}
 LRCLIB_GET = "https://lrclib.net/api/get"
@@ -77,6 +77,8 @@ NVIDIA_SMI = os.environ.get("PHONE_BRIDGE_NVIDIA_SMI", "/run/current-system/sw/b
 GPU_LOCK = os.environ.get("PHONE_BRIDGE_GPU_LOCK", "/run/current-system/sw/bin/gpu-lock")
 OLLAMA_URL = os.environ.get("PHONE_BRIDGE_OLLAMA", "http://127.0.0.1:11434")
 STT_UNIT = "stt-core.service"
+# The desktop voice runs under stt-core's GPU lease, so its VRAM is counted there.
+SPEECH_UNIT = "speech-core.service"
 IDENTITY_JSON = os.environ.get("PHONE_BRIDGE_IDENTITY_JSON")
 PHONE_AUDIT_MAX = 64
 HUB_TTL = 20
@@ -1427,10 +1429,14 @@ def stt_status() -> dict | None:
 
 
 def stt_resident(status: dict | None, procs: list[dict]) -> dict | None:
-    if not status or not status.get("model_loaded"):
+    if not status or not (status.get("model_loaded") or status.get("speech_loaded")):
         return None
     model = (status.get("config") or {}).get("model") or "whisper"
-    return {"kind": "stt", "name": f"stt-core · {model}", "mem": sum(row["mem"] for row in procs if row["unit"] == STT_UNIT)}
+    loaded = [model] if status.get("model_loaded") else []
+    if status.get("speech_loaded"):
+        loaded.append(f"{status['speech_loaded']} voice")
+    mem = sum(row["mem"] for row in procs if row["unit"] in (STT_UNIT, SPEECH_UNIT))
+    return {"kind": "stt", "name": f"stt-core · {' + '.join(loaded)}", "mem": mem}
 
 
 def gpu_state() -> dict:
@@ -1672,7 +1678,7 @@ def transcribe_audio(data: bytes, content_type: str, task: str = "transcribe", l
 
 def stt_call(method: str, rest: str, body: bytes | None, content_type: str) -> tuple[int, bytes, str]:
     if (method, rest) not in STT_PROXIED:
-        raise ValueError("only stt-core's status and warmup are proxied")
+        raise ValueError("only stt-core's status, warmup, voices and speak are proxied")
     headers = {"Content-Type": content_type} if body is not None and content_type else {}
     request = urllib.request.Request(f"{STT_BASE}/{rest}", data=body, headers=headers, method=method)
     try:

@@ -1,6 +1,8 @@
 package ac.mvr.phone.ui
 
 import ac.mvr.phone.logic.ABORTED
+import ac.mvr.phone.logic.DeskVoice
+import ac.mvr.phone.logic.PHONE_VOICE
 import ac.mvr.phone.logic.answeredOf
 import ac.mvr.phone.logic.fileFolder
 import ac.mvr.phone.logic.fileName
@@ -421,6 +423,7 @@ private fun TuneSheet(
     tunable: Boolean,
     directory: String?,
     tokens: TokenUsage?,
+    voice: VoicePick,
     onModel: (CodeModel) -> Unit,
     onEffort: (String?) -> Unit,
     onMode: (String) -> Unit,
@@ -479,7 +482,36 @@ private fun TuneSheet(
                     }
                 }
             }
+            VoiceRow(voice)
         }
+    }
+}
+
+// Voice mode's voice: the phone's own engine or one the desktop speaks in.
+class VoicePick(val picked: String, val offered: List<DeskVoice>?, val previewing: String?, val failed: String?, val onPick: (String) -> Unit)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VoiceRow(voice: VoicePick) {
+    val scheme = MaterialTheme.colorScheme
+    val options = listOf(DeskVoice(PHONE_VOICE, "phone")) + voice.offered.orEmpty()
+    Label("voice · tap one to hear it")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { option ->
+            val on = option.id == voice.picked
+            Chip(option.label, if (on) scheme.primary else scheme.surfaceContainerHigh, if (on) scheme.onPrimary else scheme.onSurface) { voice.onPick(option.id) }
+        }
+    }
+    val playing = options.firstOrNull { it.id == voice.previewing }
+    when {
+        playing != null -> Text(
+            if (playing.id == PHONE_VOICE) "playing the phone's voice" else "playing ${playing.label} · the first one after a while takes about ten seconds to load",
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.outline,
+        )
+        voice.failed != null -> Text("the desktop voice did not speak: ${voice.failed}", style = MaterialTheme.typography.bodySmall, color = scheme.error)
+        voice.offered == null -> Label("asking the desktop for its voices")
+        voice.offered.isEmpty() -> Label("the desktop voices are off")
     }
 }
 
@@ -1492,6 +1524,10 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     val talking by talk.phase.collectAsStateWithLifecycle()
     val talkLevel by talk.ear.level.collectAsStateWithLifecycle()
     val talkHeard by talk.ear.heard.collectAsStateWithLifecycle()
+    val deskVoice by talk.voices.picked.collectAsStateWithLifecycle()
+    val deskVoices by talk.voices.offered.collectAsStateWithLifecycle()
+    val previewing by talk.voices.previewing.collectAsStateWithLifecycle()
+    val voiceFailed by talk.voices.failed.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
     DisposableEffect(Unit) { onDispose { talk.end() } }
@@ -1682,10 +1718,13 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     }
     if (tuning) {
         val models = remember(providers, current?.backend, current?.live != null, settings.providerID) { code.modelChoices() }
+        LaunchedEffect(Unit) { talk.voices.load() }
+        DisposableEffect(Unit) { onDispose { talk.voices.stopPreview() } }
         TuneSheet(
             models, model, settings, tunable = backend == "claude",
             directory = directory,
             tokens = entries.lastOrNull { it.info.role == "assistant" && it.info.tokens != null }?.info?.tokens,
+            voice = VoicePick(deskVoice, deskVoices, previewing, voiceFailed) { talk.voices.pick(it) },
             onModel = { code.pickModel(it) },
             onEffort = { code.pickEffort(it) },
             onMode = { code.pickMode(it) },
