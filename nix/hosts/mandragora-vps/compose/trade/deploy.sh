@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy trade.mvr.ac: the page and theme files from this stack, the atlas data from ~/Projects/algotrading.
-# The data (strategies.json, summary.json) is never committed here: it is staged into static/ at deploy time.
+# The data (strategies.json, summary.json, btc.json) is never committed here: it is staged into static/ at deploy time.
 # Rebuild it first with algotrading's scripts/atlas (atlas.py, then strategies.py).
 set -euo pipefail
 
@@ -12,7 +12,7 @@ ATLAS_PAGE="${ATLAS_PAGE:-$HOME/Projects/algotrading/data/atlas/page}"
 
 deploy_begin trade "$HERE"
 
-for f in strategies.json summary.json; do
+for f in strategies.json summary.json btc.json; do
   [ -s "$ATLAS_PAGE/$f" ] || deploy_refuse "$ATLAS_PAGE/$f missing: run algotrading's scripts/atlas/strategies.py"
   cp "$ATLAS_PAGE/$f" "$HERE/static/$f"
 done
