@@ -45,7 +45,7 @@ whole and brought up with `docker compose up -d --build`.
 The generic sync keeps the original safety: remote `.env`/`*.env` are never
 sent or deleted, each stack's `.gitignore` protects remote-only runtime state
 from `--delete`. A `.no-deploy` marker or `RETIRED.md` keeps a stack out of the
-driver entirely: `cv`, `fin`, `ofin` build from external repos and are deployed
+driver entirely: `cv`, `fin`, `ofin`, `trade` build from external repos and are deployed
 by running their guarded `deploy.sh`; `loki`, `manifold`, `seafile`
 hold live-only state. `music` deploys its page here; its map and previews come
 from the desktop through `compose/music/publish.sh`.
@@ -95,6 +95,7 @@ Several stacks are thin **reverse-proxy shims**: an `alpine` container that only
 |---|---|---|---|
 | `fin` | `fin.mvr.ac` | Orderbook-algotrading paper-trade dashboard (uses `gource-fin` for history render) | desktop `:8765` (autopilot) |
 | `ofin` | `ofin.mvr.ac` | Brazilian personal-finance dashboard + `ofin-db` (webhook bypass path) | local |
+| `trade` | `trade.mvr.ac` | BTC pattern atlas, Authelia-gated static page; data copied from `~/Projects/algotrading` by `deploy.sh` | local |
 | `food` | `food.mvr.ac` | Mobile shopping-list app | local |
 | `nb` | `nb.mvr.ac` | Open-Notebook research notebook + `nb-surrealdb` | tailnet `:5055`, `:5502` |
 | `spider` | `spider.mvr.ac` | Website crawler + text filter | local |
