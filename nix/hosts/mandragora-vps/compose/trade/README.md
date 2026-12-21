@@ -3,8 +3,8 @@
 Static slot in the shape of `cv`: one nginx serves `./static/` at
 `https://trade.${MVR_AC:-mvr.ac}`, behind Authelia (`two_factor`). The page
 (`static/index.html`) and the canonical theme files live here; the data it
-reads (`statements.json`, `meta.json`) is built by `~/Projects/algotrading`
-(`scripts/atlas/`) and copied into `static/` by `deploy.sh` at deploy time,
+reads (`strategies.json`, `summary.json`) is built by `~/Projects/algotrading`
+(`scripts/atlas/strategies.py`) and copied into `static/` by `deploy.sh` at deploy time,
 so it never enters this repo.
 
 Deploy (after landing on master; `.no-deploy` keeps the unified driver off it):

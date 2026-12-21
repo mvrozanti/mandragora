@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>trade · BTC pattern atlas</title>
+<title>trade · what BTC rules made</title>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/components.css">
 <script src="/theme.js" data-endpoint="/api/theme" data-poll="0"></script>
@@ -22,136 +22,130 @@ h2{font-size:clamp(22px,2.8vw,30px);margin-bottom:8px}
 .fig b{display:block;font-size:clamp(24px,2.8vw,34px);line-height:1.1;color:var(--mv-accent)}
 .fig span{font-size:14px;color:var(--mv-text-dim)}
 section{padding:32px 0 8px}
-.lead{color:var(--mv-text-dim);max-width:70ch;margin:0 0 16px}
+.lead{color:var(--mv-text-dim);max-width:72ch;margin:0 0 16px}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px;align-items:center}
 button,select{font:inherit;font-size:16px;min-height:44px;padding:8px 14px;border-radius:var(--mv-radius-1);border:1px solid var(--mv-line);background:var(--mv-bg-raised);color:var(--mv-text);cursor:pointer}
 button[aria-pressed=true]{background:var(--mv-accent);color:var(--mv-on-accent);border-color:var(--mv-accent)}
 button:focus-visible,select:focus-visible,summary:focus-visible{outline:none;box-shadow:var(--mv-focus)}
+.tbl{width:100%;border-collapse:collapse;font-size:15px}
+.tbl th,.tbl td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--mv-line);vertical-align:top}
+.tbl th{font-weight:600;color:var(--mv-text-dim);font-size:14px}
+.tbl td b{font-size:19px;display:block}
+.tbl td span{font-size:13px;color:var(--mv-text-dim)}
+.scroll{overflow-x:auto}
+.good{color:var(--mv-accent)}.bad{color:var(--mv-down)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:14px}
 .card{background:var(--mv-bg-elevated);border:1px solid var(--mv-line);border-radius:var(--mv-radius-2);padding:16px;display:flex;flex-direction:column;gap:9px}
 .top{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px}
 .chip{border:1px solid var(--mv-line);border-radius:var(--mv-radius-pill);padding:2px 10px;color:var(--mv-text-dim)}
-.chip.up{background:var(--mv-accent);color:var(--mv-on-accent);border-color:var(--mv-accent)}
-.chip.dn{background:var(--mv-down);color:var(--mv-bg);border-color:var(--mv-down)}
+.chip.buy{background:var(--mv-accent);color:var(--mv-on-accent);border-color:var(--mv-accent);font-weight:650}
+.chip.sell{background:var(--mv-down);color:var(--mv-bg);border-color:var(--mv-down);font-weight:650}
 .chip.now{border-color:var(--mv-tone-3);color:var(--mv-tone-3)}
 .when{margin:0;padding:0;list-style:none;font-weight:600}
 .when li+li::before{content:"and ";font-weight:400;color:var(--mv-text-dim)}
-.rec{font-size:15px}
-.strip{display:flex;align-items:center;gap:2px;height:56px}
-.strip i{flex:1;max-width:14px;display:block;background:var(--mv-accent);border-radius:2px}
+.money{font-size:15px}
+.money b{font-size:26px;line-height:1.1}
+.strip{display:flex;align-items:center;gap:1px;height:48px}
+.strip i{flex:1;max-width:12px;display:block;background:var(--mv-accent);border-radius:2px}
 .strip i.n{background:var(--mv-down)}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:14px;margin:0}
-.kv dt{color:var(--mv-text-dim)}.kv dd{margin:0}
-.trust{font-size:14px;border-top:1px solid var(--mv-line);padding-top:8px;color:var(--mv-text-dim)}
-.trust b{color:var(--mv-text)}
-.rows{display:grid;gap:8px;max-width:900px}
-.row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 5.5em;gap:10px;align-items:center;font-size:15px}
-.track{background:var(--mv-line);border-radius:4px;height:14px;position:relative}
-.track span{position:absolute;inset:0 auto 0 0;background:var(--mv-accent);border-radius:4px}
-.track span.o{background:var(--mv-down)}
+.small{font-size:14px;color:var(--mv-text-dim)}
 .more{margin:18px 0}
 details{max-width:80ch;margin:12px 0 40px}
 details p{color:var(--mv-text-dim)}
 summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
-.small{font-size:14px;color:var(--mv-text-dim)}
 </style>
 </head>
 <body>
 <div class="band"><div class="wrap">
-<h1 id="headline">BTC pattern atlas</h1>
-<p id="subhead"></p>
+<h1 id="headline">What each BTC rule made</h1>
+<p>Every rule here was found using data up to the end of 2021 only. The money figures are what it made trading from January 2022 to <span class="asof"></span>, years the search never saw. A buy rule buys BTC the day after it fires, holds for a set time, then sells; a sell rule sells BTC short the same way. 0.1% fee each way; the money sits in cash between trades.</p>
 <div class="figs" id="figs"></div>
 </div></div>
 
 <div class="wrap">
-<section id="today">
-<h2>What holds today</h2>
-<p class="lead">Conditions true on <span id="asof">the last day of data</span>, with what followed every earlier time they were true. The estimate is already cut down by how much statements of the same kind kept after 2021.</p>
-<div class="bar" id="tbar"></div>
-<div class="cards" id="tcards"></div>
+<section>
+<h2>Rule sets, January 2022 to now</h2>
+<p class="lead">$1,000 split equally across each set. "Random days" places the same number of trades on random dates in the same years: a rule set is only worth anything if it beats that.</p>
+<div class="scroll"><table class="tbl" id="sets"></table></div>
 </section>
 
-<section id="explore">
-<h2>Explore every statement</h2>
-<p class="lead">The strongest each way, the most surprising, and the ones where BTC always rose or always fell. Overfitting is allowed here; the labels on each card say how far to trust it.</p>
+<section>
+<h2>Every rule</h2>
+<p class="lead">"On now" means the rule fires today or a trade it opened is still running.</p>
 <div class="bar">
+<button data-side="buy" aria-pressed="true">Buy</button><button data-side="sell" aria-pressed="true">Sell short</button>
 <span id="hbar"></span>
-<select id="dir" aria-label="direction"><option value="all">up and down</option><option value="up">BTC rose</option><option value="dn">BTC fell</option></select>
-<select id="kind" aria-label="list"><option value="">every list</option><option>strongest up</option><option>strongest down</option><option>most surprising</option><option>always rose</option><option>always fell</option></select>
-<select id="theme" aria-label="theme"><option value="">every theme</option></select>
-<select id="size" aria-label="size"><option value="">any size</option><option value="1">1 condition</option><option value="2">2 conditions</option><option value="3">3 conditions</option><option value="4">4 conditions</option></select>
-<select id="sort" aria-label="sort"><option value="exp">by estimate</option><option value="z">by surprise</option><option value="entries">by entries</option></select>
+<button id="now" aria-pressed="false">On now</button>
+<select id="sort" aria-label="sort"><option value="post">by money since 2022</option><option value="edge">by money over random days</option><option value="pre">by average trade to 2021</option><option value="n">by number of trades since 2022</option></select>
 </div>
 <p class="small" id="count"></p>
 <div class="cards" id="cards"></div>
 <div class="more"><button id="more">Show 30 more</button></div>
 </section>
 
-<section id="trust">
-<h2>How far the atlas can be trusted</h2>
-<p class="lead">The same search was run on data up to 2021 only, and its 100 strongest statements of each kind were scored on 2022–2026, which it never saw. Bars show the share that pointed the right way afterwards; the number is how much of their estimate they kept.</p>
-<div class="rows" id="cal"></div>
-<p class="lead" style="margin-top:22px">And the whole search against chance: the number of statements at z 5 or more, real against the median of 20 searches on outcome copies with BTC's rhythm but random timing.</p>
-<div class="rows" id="luck"></div>
-</section>
-
 <details>
-<summary>Method, and what was not tested</summary>
-<div id="method"></div>
+<summary>How these were found and tested</summary>
+<p><b>Where the rules come from.</b> A search over about 170 series (BTC price and on-chain data, stocks, gold, oil, rates, money supply, the Fed's balance sheet, fear and greed, the calendar, the presidential cycle, wars and tariffs) tried every one and two conditions together, and the most promising three and four, for what BTC did over the next 7 days to 1 year. It ran on data up to the end of 2021 only.</p>
+<p><b>Which rules are shown.</b> For each hold and side: the 10 that made the most money up to 2021, the 10 the search scored as the strongest pattern, the 10 that made the most since 2022 (picked by looking at those years, so expect them to look better than they will), and the 10 best that are on now.</p>
+<p><b>How a trade works.</b> Signals are read on data as it was known that day. The trade opens at the next day's close, so nothing is bought on information that came later. No new trade while one is open. A short that would lose more than everything is closed at zero; the cost of borrowing for a short is left out.</p>
+<p><b>What this cannot tell you.</b> 2022 to now is one stretch: a crash, a recovery, and BTC ending about where it started. Rules in the same set often share conditions and trade on the same days, so ten rules are not ten independent bets.</p>
 </details>
 </div>
 
 <script>
 {
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const pct=(x,d=0)=>x==null?"–":(x>0?"+":"")+(x*100).toFixed(d)+"%";
+const pct=(x,d=1)=>x==null?"–":(x>0?"+":"")+(x*100).toFixed(d)+"%";
+const usd=g=>"$"+Math.round(1000*g).toLocaleString("en-US");
 const H=[7,30,90,180,365],HL={7:"7 days",30:"30 days",90:"3 months",180:"6 months",365:"1 year"};
-let D=[],M={},state={h:90,th:7,n:30};
+const TAG={"best by money to 2021":"best backtest to 2021","strongest pattern":"strongest pattern to 2021","best since 2022":"best since 2022, picked looking back","on now":""};
+let R=[],S={},st={h:0,side:{buy:true,sell:true},now:false,n:30};
+const cls=(g,r)=>g>r?"good":"bad";
 const card=r=>{
- const up=r.z>=0,em=r.em,mx=Math.max(...em.map(Math.abs),.01);
- const bars=em.map((v,i)=>`<i class="${v<0?'n':''}" style="height:${Math.max(4,Math.abs(v)/mx*100)}%" title="${esc(r.ed[i])}: ${pct(v)}"></i>`).join('');
- const ch=r.chance==null?"":r.chance>=.8?"mostly what chance produces":r.chance>=.5?"about half chance":r.chance>=.2?"more than chance gives":"well beyond chance";
- const kind=r.kr==null?"":`Statements of this kind found before 2022 pointed the right way <b>${Math.round(r.kr*100)}%</b> of the time after.`;
- return `<article class="card"><div class="top"><span class="chip ${up?'up':'dn'}">${up?'BTC rose':'BTC fell'}</span><span class="chip">${esc(r.hl)}</span>${r.active?'<span class="chip now">holds today</span>':''}${r.hindsight?'<span class="chip">threshold set with hindsight</span>':''}</div>
- <ul class="when">${r.names.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>
- <div class="rec">Rose in <b>${r.up} of ${r.entries}</b> separate entries, ${esc(r.first.slice(0,4))}–${esc(r.last.slice(0,4))}. Moves: worst ${pct(r.emin)}, middle ${pct(r.emed)}, best ${pct(r.emax)}.</div>
- <div class="strip" aria-label="move after each entry">${bars}</div>
- <dl class="kv"><dt>Estimate</dt><dd><b>${pct(r.expc,1)}</b> beyond BTC's normal drift (${pct(r.exp,1)} before the out-of-sample cut)</dd>
- <dt>Since 2022</dt><dd>${r.after==null?'too few days':(r.after>0?'above':'below')+' its usual, '+r.dafter+' days'}</dd>
- <dt>Neighbours</dt><dd>${r.nb==null?'none':Math.round(r.nb*100)+'% of nearby thresholds agree'}</dd>
- <dt>Elsewhere</dt><dd>ETH ${pct(r.eth)} (usual ${pct(r.ethu)}), S&amp;P ${pct(r.spx)} (${pct(r.spxu)}), gold ${pct(r.gold)} (${pct(r.goldu)})</dd></dl>
- <div class="trust">Chance: <b>${ch}</b>${r.chance==null?'':` (z ${r.z.toFixed(1)})`}. ${kind}</div></article>`};
+ const p=r.post,mv=p.moves||[],mx=Math.max(...mv.map(Math.abs),.01);
+ const bars=mv.map((v,i)=>`<i class="${v<0?'n':''}" style="height:${Math.max(4,Math.abs(v)/mx*100)}%" title="${esc(p.dates[i])}: ${pct(v)}"></i>`).join('');
+ const now=r.open?`<span class="chip now">in a trade since ${esc(r.open[0])}, closes ${esc(r.open[1])}</span>`:r.today?'<span class="chip now">fires today</span>':'';
+ const tags=r.tags.map(t=>TAG[t]).filter(Boolean).map(t=>`<span class="chip">${esc(t)}</span>`).join('');
+ const after=p.n?`<div class="money"><b class="${cls(p.grow,p.rand)}">${usd(p.grow)}</b> from $1,000 since 2022 · random days ${usd(p.rand)}</div>
+ <div class="small">${p.n} trade${p.n>1?'s':''}, ${p.won} won · average trade ${pct(p.avg)} · worst ${pct(p.worst)} · best ${pct(p.best)}</div>
+ <div class="strip" aria-label="result of each trade since 2022">${bars}</div>`:'<div class="money">Has not fired since 2022.</div>';
+ return `<article class="card"><div class="top"><span class="chip ${r.side}">${r.side=='buy'?'BUY':'SELL SHORT'}</span><span class="chip">hold ${esc(r.hold)}</span>${now}</div>
+ <ul class="when">${r.when.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>
+ ${after}
+ <div class="small">Up to 2021, where it was found: ${r.pre.n} trades, ${r.pre.won} won, average trade ${pct(r.pre.avg)}</div>
+ ${tags?`<div class="top">${tags}</div>`:''}</article>`};
 const draw=()=>{
- const dir=document.getElementById('dir').value,kind=document.getElementById('kind').value,th=document.getElementById('theme').value,sz=document.getElementById('size').value,so=document.getElementById('sort').value;
- let L=D.filter(r=>r.h==state.h&&(dir=='all'||(dir=='up')==(r.z>=0))&&(!kind||r.tags.includes(kind))&&(!th||r.themes.includes(th))&&(!sz||r.order==sz));
- L.sort((a,b)=>so=='z'?Math.abs(b.z)-Math.abs(a.z):so=='entries'?b.entries-a.entries:Math.abs(b.expc)-Math.abs(a.expc));
- document.getElementById('count').textContent=`${L.length} statements`;
- document.getElementById('cards').innerHTML=L.slice(0,state.n).map(card).join('');
- document.getElementById('more').hidden=L.length<=state.n;
- const T=D.filter(r=>r.active&&r.h==state.th).sort((a,b)=>Math.abs(b.expc)-Math.abs(a.expc)).slice(0,12);
- document.getElementById('tcards').innerHTML=T.length?T.map(card).join(''):'<p class="small">Nothing among the kept statements holds today at this horizon.</p>';
- for(const [id,key] of [['hbar','h'],['tbar','th']])document.getElementById(id).innerHTML=H.map(h=>`<button data-k="${key}" data-h="${h}" aria-pressed="${state[key]==h}">${HL[h]}</button>`).join('');
+ let L=R.filter(r=>st.side[r.side]&&(!st.h||r.h==st.h)&&(!st.now||r.today||r.open));
+ const so=document.getElementById('sort').value;
+ const key={post:r=>r.post.grow,edge:r=>r.post.grow-r.post.rand,pre:r=>r.pre.avg,n:r=>r.post.n}[so];
+ L.sort((a,b)=>key(b)-key(a));
+ document.getElementById('count').textContent=`${L.length} rules`;
+ document.getElementById('cards').innerHTML=L.slice(0,st.n).map(card).join('')||'<p class="small">No rule matches.</p>';
+ document.getElementById('more').hidden=L.length<=st.n;
+ document.getElementById('hbar').innerHTML=[0,...H].map(h=>`<button data-h="${h}" aria-pressed="${st.h==h}">${h?HL[h]:'any hold'}</button>`).join(' ');
+ for(const b of document.querySelectorAll('button[data-side]'))b.setAttribute('aria-pressed',st.side[b.dataset.side]);
+ document.getElementById('now').setAttribute('aria-pressed',st.now);
 };
-const rows=(el,items)=>document.getElementById(el).innerHTML=items.map(([l,v,t,o])=>`<div class="row"><span>${esc(l)}</span><div class="track"><span class="${o?'o':''}" style="width:${Math.max(1,Math.min(100,v*100))}%"></span></div><span>${esc(t)}</span></div>`).join('');
+const cell=c=>c&&c.trades?`<b class="${cls(c.grow,c.rand)}">${usd(c.grow)}</b><span>random days ${usd(c.rand)} · ${c.trades.toLocaleString('en-US')} trades</span>`:'<span>never fired</span>';
 const start=async()=>{
- [D,M]=await Promise.all([fetch('statements.json').then(r=>r.json()),fetch('meta.json').then(r=>r.json())]);
- const C=M.copy||{};
- if(C.headline)document.getElementById('headline').textContent=C.headline;
- document.getElementById('subhead').textContent=C.subhead||'';
- document.getElementById('asof').textContent=M.asof;
- document.getElementById('figs').innerHTML=(C.figs||[]).map(([b,t])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(t)}</span></div>`).join('');
- document.getElementById('method').innerHTML=(C.method||[]).map(([h,t])=>`<p><b>${esc(h)}</b> ${esc(t)}</p>`).join('');
- const themes=[...new Set(D.flatMap(r=>r.themes))].sort();
- document.getElementById('theme').innerHTML+=themes.map(t=>`<option>${esc(t)}</option>`).join('');
- const K=M.calibration,cal=[];
- for(const h of H)for(const s of ['up','down'])for(const o of [1,2,3,4]){const c=K[`${h}|${o}|${s}`];if(c)cal.push([`${HL[h]}, ${o} condition${o>1?'s':''}, ${s=='up'?'rose':'fell'}`,c.right_way,`kept ${Math.round(Math.max(-9,Math.min(9,c.kept))*100)}%`,c.right_way<.5])}
- rows('cal',cal);
- rows('luck',M.luck.map(x=>[`${HL[x.h]}, ${x.o} condition${x.o>1?'s':''}`,Math.min(1,x.real/Math.max(x.real,x.chance,1)),`${x.real} vs ${x.chance}`,x.real<x.chance]));
+ [R,S]=await Promise.all([fetch('strategies.json').then(r=>r.json()),fetch('summary.json').then(r=>r.json())]);
+ for(const e of document.querySelectorAll('.asof'))e.textContent=S.asof;
+ const G=S.groups;
+ const best=G.reduce((a,g)=>g.sets.money.grow>a.sets.money.grow?g:a);
+ const beat=G.filter(g=>g.sets.money.trades&&g.sets.money.grow>g.sets.money.rand).length;
+ document.getElementById('figs').innerHTML=[
+  [usd(S.hold_btc),`$1,000 in BTC on 1 Jan 2022, held to ${S.asof}`],
+  [usd(best.sets.money.grow),`the 10 best ${best.side} rules (hold ${best.hold}) by their backtest to 2021; random days ${usd(best.sets.money.rand)}`],
+  [`${beat} of ${G.length}`,`rule sets (picked by backtest to 2021) that beat the same trades on random days`]
+ ].map(([b,t])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(t)}</span></div>`).join('');
+ document.getElementById('sets').innerHTML='<tr><th>Rule</th><th>10 best backtests to 2021</th><th>10 strongest patterns</th><th>Every rule found</th></tr>'+
+  G.map(g=>`<tr><td><b>${g.side=='buy'?'Buy':'Sell short'}</b><span>hold ${esc(g.hold)}</span></td><td>${cell(g.sets.money)}</td><td>${cell(g.sets.score)}</td><td>${cell(g.sets.all)}<span> · ${g.sets.all.rules.toLocaleString('en-US')} rules</span></td></tr>`).join('');
  draw();
 };
-document.addEventListener('click',e=>{const b=e.target.closest('button[data-h]');if(b){state[b.dataset.k]=+b.dataset.h;if(b.dataset.k=='h')state.n=30;draw()}if(e.target.id=='more'){state.n+=30;draw()}});
-for(const id of ['dir','kind','theme','size','sort'])document.getElementById(id).addEventListener('change',()=>{state.n=30;draw()});
-start().catch(()=>{document.getElementById('count').textContent='The atlas data did not load.'});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.h!=null){st.h=+b.dataset.h;st.n=30}else if(b.dataset.side){st.side[b.dataset.side]=!st.side[b.dataset.side];st.n=30}else if(b.id=='now'){st.now=!st.now;st.n=30}else if(b.id=='more'){st.n+=30}else return;draw()});
+document.getElementById('sort').addEventListener('change',()=>{st.n=30;draw()});
+start().catch(()=>{document.getElementById('count').textContent='The data did not load.'});
 }
 </script>
 </body>
