@@ -13,6 +13,7 @@ in
       patches = (old.patches or [ ]) ++ [
         ../../pkgs/vicinae/dmenu-icons.patch
         ../../pkgs/vicinae/ctrl-alt-jk-nav.patch
+        ../../pkgs/vicinae/hyprland-event-reconnect.patch
       ];
     });
     systemd.enable = true;

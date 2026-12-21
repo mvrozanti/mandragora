@@ -1,0 +1,164 @@
+--- a/src/server/src/services/window-manager/hyprland/hyprland.cpp
++++ b/src/server/src/services/window-manager/hyprland/hyprland.cpp
+@@ -28,6 +28,10 @@
+   connect(&m_ev, &Hyprland::EventListener::openwindow, this, [this]() { emit windowsChanged(); });
+   connect(&m_ev, &Hyprland::EventListener::closewindow, this, [this]() { emit windowsChanged(); });
+   connect(&m_ev, &Hyprland::EventListener::activewindowchanged, this, [this]() { emit focusChanged(); });
++  connect(&m_ev, &Hyprland::EventListener::reconnected, this, [this]() {
++    emit windowsChanged();
++    emit focusChanged();
++  });
+ }
+ 
+ QString HyprlandWindowManager::id() const { return "hyprland"; }
+--- a/src/server/src/services/window-manager/hyprland/hypr-listener.cpp
++++ b/src/server/src/services/window-manager/hyprland/hypr-listener.cpp
+@@ -4,9 +4,13 @@
+ #include <qlogging.h>
+ #include <filesystem>
+ #include <qsocketnotifier.h>
++#include <qtimer.h>
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ #include <QDebug>
++#include <algorithm>
++#include <cerrno>
++#include <cstring>
+ #include <ranges>
+ 
+ using namespace Hyprland;
+@@ -18,20 +22,31 @@
+ }
+ 
+ bool EventListener::start() {
++  if (connectSocket()) return true;
++  scheduleReconnect();
++  return false;
++}
++
++bool EventListener::connectSocket() {
+   auto his = getenv("HYPRLAND_INSTANCE_SIGNATURE");
+ 
+-  if (!his) { qWarning() << "Hyprctl::execute() failed: HYPRLAND_INSTANCE_SIGNATURE is not set"; }
++  if (!his) {
++    qWarning() << "Hyprland::EventListener failed: HYPRLAND_INSTANCE_SIGNATURE is not set";
++    return false;
++  }
+ 
+   fs::path rundir = "/tmp";
+ 
+   if (auto p = getenv("XDG_RUNTIME_DIR")) rundir = p;
+ 
+   fs::path const sockPath = rundir / "hypr" / his / ".socket2.sock";
+-  int const sock = socket(AF_UNIX, SOCK_STREAM, 0);
++  // CLOEXEC: without it every app launched from here (Steam, for one)
++  // inherits the event socket.
++  int const sock = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+ 
+   if (sock < 0) {
+-    qWarning() << "Hyprctl::execute() failed: socket() =>" << strerror(errno);
+-    return {};
++    qWarning() << "Hyprland::EventListener failed: socket() =>" << strerror(errno);
++    return false;
+   }
+ 
+   struct sockaddr_un serverAddr;
+@@ -46,12 +61,40 @@
+     return false;
+   }
+ 
++  m_fd = sock;
++  m_message.clear();
+   m_notifier->setSocket(sock);
+   m_notifier->setEnabled(true);
+ 
+   return true;
+ }
+ 
++void EventListener::disconnectSocket() {
++  m_notifier->setEnabled(false);
++  if (m_fd >= 0) close(m_fd);
++  m_fd = -1;
++  m_message.clear();
++}
++
++void EventListener::scheduleReconnect() {
++  if (m_retryPending) return;
++  m_retryPending = true;
++
++  QTimer::singleShot(m_retryMs, this, [this]() {
++    m_retryPending = false;
++
++    if (connectSocket()) {
++      qInfo() << "Hyprland::EventListener reconnected to the event socket";
++      m_retryMs = 500;
++      emit reconnected();
++      return;
++    }
++
++    m_retryMs = std::min(m_retryMs * 2, 30000);
++    scheduleReconnect();
++  });
++}
++
+ void EventListener::processEvent(const std::string &event) {
+   auto ss = ranges_to<std::vector>(std::views::split(event, std::string_view(">>")));
+ 
+@@ -73,10 +116,11 @@
+ }
+ 
+ void EventListener::handleRead() {
+-  int const fd = m_notifier->socket();
+-  int rc = 0;
++  if (m_fd < 0) return;
+ 
+-  while ((rc = recv(fd, &m_buf, m_buf.size(), MSG_NOSIGNAL | MSG_DONTWAIT)) > 0) {
++  ssize_t rc = 0;
++
++  while ((rc = recv(m_fd, m_buf.data(), m_buf.size(), MSG_NOSIGNAL | MSG_DONTWAIT)) > 0) {
+     m_message += {m_buf.data(), static_cast<size_t>(rc)};
+     auto pos = std::string::npos;
+ 
+@@ -85,4 +129,13 @@
+       m_message = m_message.substr(pos + 1);
+     }
+   }
++
++  if (rc < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return;
++
++  // EOF or a hard error: the socket stays readable forever, so without this the
++  // notifier spins the main thread at 100% and the window list freezes.
++  qWarning() << "Hyprland::EventListener lost the event socket:"
++             << (rc == 0 ? "closed by Hyprland" : strerror(errno)) << "- reconnecting";
++  disconnectSocket();
++  scheduleReconnect();
+ }
+--- a/src/server/src/services/window-manager/hyprland/hypr-listener.hpp
++++ b/src/server/src/services/window-manager/hyprland/hypr-listener.hpp
+@@ -16,6 +16,9 @@
+                   const QString &title) const;
+   void closewindow(const WindowAddress &addr) const;
+   void activewindowchanged() const;
++  // Hyprland drops a client whose event queue overflows; events missed while
++  // disconnected mean the window list has to be read again.
++  void reconnected() const;
+ 
+ public:
+   EventListener();
+@@ -25,10 +28,16 @@
+ private:
+   void handleRead();
+   void processEvent(const std::string &event);
++  bool connectSocket();
++  void disconnectSocket();
++  void scheduleReconnect();
+ 
+   QSocketNotifier *m_notifier = new QSocketNotifier(QSocketNotifier::Type::Read, this);
+   std::array<char, 1 << 16> m_buf;
+   std::string m_message;
++  int m_fd = -1;
++  int m_retryMs = 500;
++  bool m_retryPending = false;
+ 
+   Q_OBJECT
+ };
