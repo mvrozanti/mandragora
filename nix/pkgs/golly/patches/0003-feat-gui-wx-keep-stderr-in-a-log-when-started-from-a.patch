@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-Subject: [PATCH 3/6] feat(gui-wx): keep stderr in a log when started from a
+Subject: [PATCH 3/7] feat(gui-wx): keep stderr in a log when started from a
  launcher
 
 Launched from a desktop launcher, Golly's stderr went nowhere, so a

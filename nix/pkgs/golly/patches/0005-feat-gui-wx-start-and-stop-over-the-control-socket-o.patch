@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-Subject: [PATCH 5/6] feat(gui-wx): start and stop over the control socket;
+Subject: [PATCH 5/7] feat(gui-wx): start and stop over the control socket;
  open stops first
 
 key return toggles, so a client that does not know the current state

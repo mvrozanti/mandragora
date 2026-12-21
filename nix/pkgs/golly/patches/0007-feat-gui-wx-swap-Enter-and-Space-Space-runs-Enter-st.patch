@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH 7/7] =?UTF-8?q?feat(gui-wx):=20swap=20Enter=20and=20Space?=
+ =?UTF-8?q?=20=E2=80=94=20Space=20runs,=20Enter=20steps=20one=20generation?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Enter was start/stop and Space was next-generation; they are swapped so
+Space starts and stops and Enter advances a single generation. These are
+defaults only: Golly writes the full key table to prefs on first run, so
+an existing profile keeps its saved bindings until they are edited.
+---
+ gui-wx/wxprefs.cpp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/gui-wx/wxprefs.cpp b/gui-wx/wxprefs.cpp
+index e2f27be..005cc64 100644
+--- a/gui-wx/wxprefs.cpp
++++ b/gui-wx/wxprefs.cpp
+@@ -432,8 +432,8 @@ void AddDefaultKeyActions()
+     keyaction[(int)'c'][0].id =         DO_CURSCYCLE;
+ 
+     // Control menu
+-    keyaction[IK_RETURN][0].id =        DO_STARTSTOP;
+-    keyaction[(int)' '][0].id =         DO_NEXTGEN;
++    keyaction[IK_RETURN][0].id =        DO_NEXTGEN;
++    keyaction[(int)' '][0].id =         DO_STARTSTOP;
+     keyaction[IK_TAB][0].id =           DO_NEXTSTEP;
+     keyaction[(int)'r'][mk_CMD].id =    DO_RESET;
+     keyaction[(int)'+'][0].id =         DO_FASTER;
