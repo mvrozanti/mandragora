@@ -107,6 +107,7 @@ in
     ../../modules/services/voice-rvc.nix
     ../../modules/services/voice-convert-core.nix
     ../../modules/services/ocr-core.nix
+    ../../modules/services/watermark-web.nix
     ../../modules/services/llm-visualizer.nix
     ../../modules/user/home-manager.nix
     ../../modules/audits/default.nix
@@ -176,4 +177,5 @@ in
   mandragora.voiceRvc.enable = false;
   mandragora.voiceConvertCore.enable = true;
   mandragora.ocrCore.enable = true;
+  mandragora.watermarkWeb.enable = true;
 }

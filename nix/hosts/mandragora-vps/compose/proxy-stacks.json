@@ -119,6 +119,22 @@
       "upstream_host": "desktop",
       "upstream_port": 8100,
       "logging": false
+    },
+    {
+      "name": "watermark",
+      "kind": "authelia-simple",
+      "host": "watermark",
+      "comment": [
+        "Reverse-proxy-only stack. watermark.mvr.ac is gated behind authelia and",
+        "forwarded over tailscale to the watermark remover on mandragora-desktop",
+        "({desktop}:6693, socket-activated). It drives the desktop GPU under",
+        "gpu-lock, so the authelia gate is mandatory."
+      ],
+      "upstream_var": "WATERMARK_UPSTREAM",
+      "upstream_host": "desktop",
+      "upstream_port": 6693,
+      "request_body_max_size": "100MB",
+      "logging": false
     }
   ]
 }
