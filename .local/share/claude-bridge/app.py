@@ -141,6 +141,9 @@ BACKGROUND_SECONDS = 3
 DESK_COMMANDS = {"claude": "claude", "deepseek": "deepseek"}
 DESK_MODES = {"default": "manual"}
 DESK_READY_SECONDS = 45
+# A dialog before the session starts (a folder's trust, since Claude Code 2.1.353 no longer lets the home folder's
+# trust cover the folders under it) waits for an answer from the phone, which can take longer than a start.
+DESK_ANSWER_SECONDS = 600
 DESK_FALLBACK_SESSION = os.environ.get("CLAUDE_BRIDGE_TMUX_SESSION", "claude")
 DESK_WINDOW = "#{session_name}:#{window_index} #{pane_id}"
 CLOSE_SECONDS = 6
@@ -738,6 +741,7 @@ class Bridge:
         self.made: set[str] = set()
         self.releasing: set[asyncio.Task] = set()
         self.opening: dict[str, asyncio.Task] = {}
+        self.starting: dict[str, str] = {}
         self.typing: dict[str, asyncio.Lock] = {}
         self.deliveries: set[asyncio.Task] = set()
         self.commands_cache: dict[str, tuple[float, list[dict]]] = {}
@@ -1080,13 +1084,28 @@ class Bridge:
         known = await asyncio.to_thread(session_cwd, sid)
         command = desk_command(sid, DESK_COMMANDS[provider], self.model_arg(provider, model), self.choice(sid), known is None)
         place, pane = await asyncio.to_thread(open_window, known or directory, command)
-        deadline = time.monotonic() + DESK_READY_SECONDS
-        while time.monotonic() < deadline:
-            await asyncio.sleep(0.5)
-            live = self.live_sessions().get(sid)
-            if live is not None and live.get("status") == "idle" and await asyncio.to_thread(desk_ready, pane):
-                return pane
-        raise RuntimeError(f"opened in tmux window {place} on the desktop, but it was not ready within {DESK_READY_SECONDS} s; a dialog there may be waiting")
+        self.starting[sid] = pane
+        try:
+            deadline = time.monotonic() + DESK_READY_SECONDS
+            while time.monotonic() < deadline:
+                await asyncio.sleep(0.5)
+                live = self.live_sessions().get(sid)
+                if live is not None:
+                    if live.get("status") == "idle" and await asyncio.to_thread(desk_ready, pane):
+                        return pane
+                    if live.get("status") == "waiting":
+                        deadline = max(deadline, time.monotonic() + DESK_ANSWER_SECONDS)
+                    continue
+                # Until the session starts it has no index entry, so the watcher never reads its window: this loop does.
+                if not await asyncio.to_thread(pane_alive, pane):
+                    raise RuntimeError(f"claude closed in tmux window {place} before the session started, so nothing was sent")
+                if await self.sync_starting(sid, pane) is not None:
+                    deadline = max(deadline, time.monotonic() + DESK_ANSWER_SECONDS)
+            raise RuntimeError(f"opened in tmux window {place} on the desktop, but it was not ready within {DESK_READY_SECONDS} s; a dialog there may be waiting")
+        finally:
+            self.starting.pop(sid, None)
+            if sid not in self.live_sessions():
+                self.show_screen(sid, None)
 
     def deliver(self, sid: str, opened: asyncio.Task, text: str) -> None:
         lock = self.typing.setdefault(sid, asyncio.Lock())
@@ -1335,6 +1354,16 @@ class Bridge:
                 self.misses.pop(sid, None)
         else:
             self.misses.pop(sid, None)
+        return self.show_screen(sid, payload)
+
+    async def sync_starting(self, sid: str, pane: str) -> dict | None:
+        try:
+            payload = await asyncio.to_thread(starting_payload, sid, pane, self.screens.get(sid))
+        except (RuntimeError, OSError, subprocess.SubprocessError, ValueError):
+            payload = None
+        return self.show_screen(sid, payload)
+
+    def show_screen(self, sid: str, payload: dict | None) -> dict | None:
         before = self.screens.get(sid)
         if payload is None:
             if before is not None:
@@ -2234,9 +2263,10 @@ async def press_screen(request: web.Request) -> web.Response:
     key = str(body.get("key") or "")
     said = body.get("text") if isinstance(body.get("text"), str) else None
     live = bridge.live_sessions().get(sid)
-    if live is None:
+    starting = bridge.starting.get(sid) if live is None else None
+    if live is None and starting is None:
         return json_error("that session is no longer open on the desktop", 409)
-    current = await bridge.sync_screen(sid, live, patient=False)
+    current = await (bridge.sync_screen(sid, live, patient=False) if starting is None else bridge.sync_starting(sid, starting))
     if current is None:
         return json_error("nothing is waiting for an answer there any more", 409)
     if current["id"] != body.get("id"):
@@ -2247,10 +2277,10 @@ async def press_screen(request: web.Request) -> web.Response:
     elif key not in SCREEN_KEYS:
         return json_error("unknown key", 400)
     try:
-        pane = await asyncio.to_thread(pane_of, int(live["pid"]))
+        pane = starting or await asyncio.to_thread(pane_of, int(live["pid"]))
         if pane is None:
             return json_error("that session runs outside tmux; answer it there", 409)
-        if current.get("held"):
+        if current.get("held") and live is not None:
             # Until the half-typed prompt is set aside, every key would be typed into it instead of reaching the dialog.
             current = await free_dialog(bridge, sid, live, pane)
             if current is None:
@@ -2262,7 +2292,9 @@ async def press_screen(request: web.Request) -> web.Response:
     except (RuntimeError, OSError, subprocess.SubprocessError, ValueError) as err:
         return json_error(f"could not reach the desktop terminal: {str(err)[:120]}", 503)
     await asyncio.sleep(0.7)
-    after = await bridge.sync_screen(sid, bridge.live_sessions().get(sid), patient=False)
+    now = bridge.live_sessions().get(sid)
+    still = bridge.starting.get(sid) if now is None else None
+    after = await (bridge.sync_starting(sid, still) if still is not None else bridge.sync_screen(sid, now, patient=False))
     return web.json_response({"screen": after})
 
 
@@ -2504,6 +2536,13 @@ def stop_pane(pane: str, said: str | None) -> None:
 
 def pane_lines(pane: str) -> list[str]:
     return tmux("capture-pane", "-p", "-J", "-t", pane).splitlines()
+
+
+def pane_alive(pane: str) -> bool:
+    try:
+        return tmux("display-message", "-p", "-t", pane, "#{pane_dead}").strip() == "0"
+    except RuntimeError:
+        return False
 
 
 def desk_mode(lines: list[str]) -> str | None:
@@ -3136,6 +3175,16 @@ def screen_payload(sid: str, live: dict, previous: dict | None) -> dict | None:
     if parsed is None:
         tail = [line.rstrip() for line in screen.splitlines() if line.strip()][-25:]
         parsed = {"body": textwrap.dedent("\n".join(tail)).strip(), "question": "", "title": "", "context": "", "options": SCREEN_RAW_OPTIONS, "tabs": False, "steps": [], "raw": True}
+    return screen_card(sid, live.get("waiting") or "an answer", parsed, pending, previous)
+
+
+def starting_payload(sid: str, pane: str, previous: dict | None) -> dict | None:
+    # Only a menu the parser reads becomes a card here: a window still drawing its first screen is not a question.
+    parsed = parse_screen(tmux("capture-pane", "-p", "-J", "-t", pane))
+    return None if parsed is None else screen_card(sid, "an answer before it starts", parsed, [], previous)
+
+
+def screen_card(sid: str, waiting: str, parsed: dict, pending: list[dict], previous: dict | None) -> dict:
     ask_id = screen_id(sid, parsed, pending)
     if previous is not None and previous["id"] == ask_id:
         return previous
@@ -3143,7 +3192,7 @@ def screen_payload(sid: str, live: dict, previous: dict | None) -> dict | None:
     return {
         "id": ask_id,
         "sessionID": sid,
-        "waiting": live.get("waiting") or "an answer",
+        "waiting": waiting,
         "body": parsed["question"] if plan else parsed["body"],
         "plan": plan,
         "title": parsed["title"],
@@ -3247,7 +3296,7 @@ async def watch_outside(bridge) -> None:
             for sid in [s for s in statuses if s not in live]:
                 if statuses.pop(sid) != "idle:":
                     bridge.bus.emit("session.status", {"sessionID": sid, "status": {"type": "idle"}})
-            for sid in [s for s in bridge.screens if s not in live]:
+            for sid in [s for s in bridge.screens if s not in live and s not in bridge.starting]:
                 await bridge.sync_screen(sid, None)
             for sid, updated in changed_transcripts(paths, seen, bridge.runs.keys(), announce_new=seeded):
                 bridge.bus.emit("transcript.changed", {"sessionID": sid, "updated": updated})

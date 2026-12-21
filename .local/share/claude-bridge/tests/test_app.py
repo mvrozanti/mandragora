@@ -1337,3 +1337,65 @@ def test_a_folder_a_missing_path_or_an_unreadable_file_is_refused(tmp_path):
         assert call_file({"path": str(locked)}).status == 403
     finally:
         locked.chmod(0o600)
+
+
+# Read off the window the phone opened in a folder Claude Code had never run in (2026-12-21).
+TRUST = "\n".join([
+    "─" * 110,
+    " Trust this folder?",
+    " /home/m/Projects/golly",
+    " Files here can run code without asking. Learn more",
+    " ❯ No, exit",
+    "   Yes, I trust this folder",
+    " enter to confirm · esc to cancel",
+    "",
+])
+
+
+def test_a_folder_trust_dialog_is_a_card_the_phone_can_answer(monkeypatch):
+    monkeypatch.setattr(app, "tmux", lambda *args, stdin=None: TRUST if args[0] == "capture-pane" else "")
+    card = app.starting_payload("s1", "%9", None)
+    assert card is not None
+    assert [o["label"] for o in card["options"]] == ["No, exit", "Yes, I trust this folder"]
+    assert "/home/m/Projects/golly" in card["body"]
+    assert app.screen_keys(card, "2", None) == [("key", "Down"), ("key", "Enter")]
+
+
+def test_a_window_still_drawing_is_not_a_card(monkeypatch):
+    monkeypatch.setattr(app, "tmux", lambda *args, stdin=None: "\n\n Claude Code v2.1.353\n" if args[0] == "capture-pane" else "")
+    assert app.starting_payload("s1", "%9", None) is None
+
+
+def starting_bridge(monkeypatch, tmp_path, screens, live, alive):
+    monkeypatch.setattr(app, "CHOICES_FILE", tmp_path / "choices.json")
+    monkeypatch.setattr(app, "REWOUND_FILE", tmp_path / "rewound.json")
+    monkeypatch.setattr(app, "session_cwd", lambda sid: None)
+    monkeypatch.setattr(app, "open_window", lambda directory, command: ("2:7", "%9"))
+    monkeypatch.setattr(app, "desk_ready", lambda pane: True)
+    monkeypatch.setattr(app, "pane_alive", lambda pane: alive.pop(0) if len(alive) > 1 else alive[0])
+    monkeypatch.setattr(app, "tmux", lambda *args, stdin=None: (screens.pop(0) if len(screens) > 1 else screens[0]) if args[0] == "capture-pane" else "")
+    real_sleep = app.asyncio.sleep
+    monkeypatch.setattr(app.asyncio, "sleep", lambda seconds: real_sleep(0))
+    bridge = app.Bridge()
+    events = []
+    monkeypatch.setattr(bridge.bus, "emit", lambda kind, payload: events.append((kind, payload)))
+    monkeypatch.setattr(bridge, "live_sessions", lambda: live.pop(0) if len(live) > 1 else live[0])
+    return bridge, events
+
+
+def test_a_dialog_before_the_session_starts_reaches_the_phone_and_clears(monkeypatch, tmp_path):
+    ready = {"s1": {"status": "idle", "pid": 1}}
+    bridge, events = starting_bridge(monkeypatch, tmp_path, [TRUST, TRUST, "❯ \n"], [{}, {}, {}, ready], [True])
+    assert app.asyncio.run(bridge.bring_up("s1", "/home/m/Projects/golly", "claude", "opus")) == "%9"
+    kinds = [kind for kind, _ in events]
+    assert kinds == ["screen.asked", "screen.cleared"]
+    assert events[0][1]["sessionID"] == "s1" and events[0][1]["options"][1]["label"] == "Yes, I trust this folder"
+    assert bridge.screens == {} and bridge.starting == {}
+
+
+def test_answering_no_ends_the_start_with_a_reason(monkeypatch, tmp_path):
+    bridge, events = starting_bridge(monkeypatch, tmp_path, [TRUST], [{}], [True, True, False])
+    with pytest.raises(RuntimeError, match="before the session started"):
+        app.asyncio.run(bridge.bring_up("s1", "/home/m/Projects/golly", "claude", "opus"))
+    assert [kind for kind, _ in events] == ["screen.asked", "screen.cleared"]
+    assert bridge.screens == {} and bridge.starting == {}
