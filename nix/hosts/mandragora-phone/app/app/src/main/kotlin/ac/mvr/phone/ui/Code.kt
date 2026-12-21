@@ -2,6 +2,11 @@ package ac.mvr.phone.ui
 
 import ac.mvr.phone.logic.ABORTED
 import ac.mvr.phone.logic.answeredOf
+import ac.mvr.phone.logic.fileFolder
+import ac.mvr.phone.logic.fileName
+import ac.mvr.phone.logic.isSentFiles
+import ac.mvr.phone.logic.sentCaption
+import ac.mvr.phone.logic.sentFiles
 import ac.mvr.phone.logic.Maker
 import ac.mvr.phone.logic.makerOf
 import ac.mvr.phone.logic.Shown
@@ -73,6 +78,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.Dp
@@ -82,6 +89,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import ac.mvr.phone.state.CodeStore
+import ac.mvr.phone.state.Viewed
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -143,6 +151,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -966,6 +975,8 @@ private fun EntryView(
     parts: List<CodePart> = entry.parts,
     tail: Boolean = true,
     onRedo: (String) -> Unit = {},
+    opening: Set<String> = emptySet(),
+    onOpenFile: (String) -> Unit = {},
 ) {
     val clipboard = LocalClipboardManager.current
     val chip = stops.chips[entry.info.id]
@@ -986,10 +997,7 @@ private fun EntryView(
                     if (!part.ignored && !text.isNullOrBlank()) Held(copy) { MarkdownText(text, scheme) }
                 }
                 "reasoning" -> ReasoningLine(part)
-                "tool" -> {
-                    val answered = answeredOf(part)
-                    if (answered != null) AnsweredCard(answered, part.id, onRedo) else ToolLine(part)
-                }
+                "tool" -> ToolPart(part, onRedo, opening, onOpenFile)
                 "divider" -> Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.weight(1f).height(1.dp).background(scheme.outlineVariant))
                     Label(part.text.orEmpty(), modifier = Modifier.padding(horizontal = 10.dp), color = scheme.outline)
@@ -1040,6 +1048,96 @@ private fun BubbleBody(text: String) {
         if (words.isNotEmpty()) {
             Box(modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerHigh).padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Text(words, style = ReplyBody, color = scheme.onSurface)
+            }
+        }
+    }
+}
+
+// A file the session sent: one tap fetches it from the desktop and hands it to
+// whichever app on the phone opens that type.
+@Composable
+private fun ToolPart(part: CodePart, onRedo: (String) -> Unit, opening: Set<String>, onOpenFile: (String) -> Unit) {
+    val answered = answeredOf(part)
+    when {
+        answered != null -> AnsweredCard(answered, part.id, onRedo)
+        isSentFiles(part) && sentFiles(part).isNotEmpty() -> SentFilesCard(part, opening, onOpenFile)
+        else -> ToolLine(part)
+    }
+}
+
+@Composable
+private fun SentFilesCard(part: CodePart, opening: Set<String>, onOpen: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        sentCaption(part)?.let { Text(it, style = Trail, color = scheme.onSurfaceVariant) }
+        sentFiles(part).forEach { path ->
+            val name = fileName(path)
+            val busy = path in opening
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainerHigh)
+                    .clickable(enabled = !busy, onClickLabel = "open") { onOpen(path) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(fileIcon(name), null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val folder = fileFolder(path)
+                    if (folder.isNotEmpty()) Text(folder, style = Trail, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (busy) CircularProgressIndicator(strokeWidth = 2.dp, color = scheme.primary, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+private fun fileIcon(name: String): androidx.compose.ui.graphics.vector.ImageVector {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).orEmpty()
+    return when {
+        ext == "pdf" -> Icons.Filled.PictureAsPdf
+        mime.startsWith("image/") -> Icons.Filled.Image
+        mime.startsWith("audio/") -> Icons.Filled.AudioFile
+        mime.startsWith("video/") -> Icons.Filled.Movie
+        else -> Icons.Filled.Description
+    }
+}
+
+// A text file a session sent (code, a log, a config): shown here because phones
+// rarely carry an app for those; long lines wrap, a long press selects to copy.
+@Composable
+private fun TextViewer(viewed: Viewed, onClose: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val lines = remember(viewed) { viewed.text.lines() }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(modifier = Modifier.fillMaxSize().background(scheme.surface).systemBarsPadding()) {
+            Row(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    viewed.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "close", tint = scheme.onSurface) }
+            }
+            if (viewed.cut) Text("only the first 2 MB", style = Trail, color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+            androidx.compose.foundation.text.selection.SelectionContainer(modifier = Modifier.weight(1f)) {
+                LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+                    items(lines.size) { n ->
+                        Text(
+                            lines[n].ifEmpty { " " },
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurface,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1369,6 +1467,8 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     val asks by code.asks.collectAsStateWithLifecycle()
     val questions by code.questions.collectAsStateWithLifecycle()
     val screens by code.screens.collectAsStateWithLifecycle()
+    val opening by code.opening.collectAsStateWithLifecycle()
+    val viewed by code.viewed.collectAsStateWithLifecycle()
     val model by code.model.collectAsStateWithLifecycle()
     val more by code.more.collectAsStateWithLifecycle()
     val earlierLoading by code.earlierLoading.collectAsStateWithLifecycle()
@@ -1513,14 +1613,17 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
                     when (item) {
                         is ShownEntry -> EntryView(
                             item.entry, scheme, stops, onEdit = onEdit, onResend = onResend, onRetry = retryOf(item.entry), parts = item.parts, tail = item.tail,
-                            onRedo = onResend,
+                            onRedo = onResend, opening = opening, onOpenFile = { code.openFile(it) },
                         )
                         is ShownCalls -> CallsView(item)
                     }
                 }
             } else {
                 items(entries.asReversed(), key = { it.info.id }) { entry ->
-                    EntryView(entry, scheme, stops, onEdit = onEdit, onResend = onResend, onRetry = retryOf(entry), onRedo = onResend)
+                    EntryView(
+                        entry, scheme, stops, onEdit = onEdit, onResend = onResend, onRetry = retryOf(entry), onRedo = onResend,
+                        opening = opening, onOpenFile = { code.openFile(it) },
+                    )
                 }
             }
             if (more && entries.isNotEmpty()) {
@@ -1591,6 +1694,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
         )
     }
     if (voicing) VoiceSheet(store) { voicing = false }
+    viewed?.let { TextViewer(it) { code.closeViewed() } }
     if (dirPicking) {
         DirPickerSheet(
             store = store,

@@ -63,8 +63,9 @@ class ShownEntry(val entry: CodeEntry, val parts: List<CodePart>, val tail: Bool
 
 class ShownCalls(val parts: List<CodePart>, val squashed: Boolean, override val key: String) : Shown
 
-// An answered question stays out of the folded calls so it can be tapped and answered again.
-fun isCall(part: CodePart) = (part.type == "tool" && !isQuestion(part)) || part.type == "reasoning"
+// An answered question stays out of the folded calls so it can be tapped and answered again;
+// so do files sent to the user, which are there to be opened.
+fun isCall(part: CodePart) = (part.type == "tool" && !isQuestion(part) && !isSentFiles(part)) || part.type == "reasoning"
 
 fun squashCalls(entries: List<CodeEntry>): List<Shown> {
     val out = ArrayList<Shown>()

@@ -83,8 +83,10 @@ object Http {
         }
     }
 
-    suspend fun download(url: String, out: OutputStream, onProgress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url).build()
+    suspend fun download(url: String, out: OutputStream, onProgress: (Long, Long) -> Unit, headers: Map<String, String> = emptyMap()) = withContext(Dispatchers.IO) {
+        val builder = Request.Builder().url(url)
+        headers.forEach { (k, v) -> builder.header(k, v) }
+        val request = builder.build()
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("${response.code} ${request.url.encodedPath}")

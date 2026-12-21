@@ -1306,3 +1306,34 @@ def test_a_held_dialog_is_freed_with_one_ctrl_s(monkeypatch):
     assert freed is free
     assert sent == [("send-keys", "-t", "%1", "C-s")]
     assert app.asyncio.run(app.free_dialog(cast(app.Bridge, HeldBridge(held)), "s1", {}, "%1")) is None
+
+
+def call_file(query):
+    request = app.SimpleNamespace(query=query)
+    return app.asyncio.run(app.file_get(cast(app.web.Request, request)))
+
+
+def test_a_sent_file_is_served_by_its_path_or_from_the_session_folder(tmp_path):
+    song = tmp_path / "out" / "voz feminina.m4a"
+    song.parent.mkdir()
+    song.write_bytes(b"\x00\x00\x00\x18ftypM4A ")
+    answer = call_file({"path": str(song)})
+    assert isinstance(answer, app.web.FileResponse)
+    assert answer.headers["Content-Type"] == "audio/mp4"
+    assert answer.headers["Content-Disposition"] == "inline; filename*=UTF-8''voz%20feminina.m4a"
+    relative = call_file({"path": "out/voz feminina.m4a", "directory": str(tmp_path)})
+    assert isinstance(relative, app.web.FileResponse)
+    assert call_file({"path": str(tmp_path / "out" / "x.nix")}).status == 404
+
+
+def test_a_folder_a_missing_path_or_an_unreadable_file_is_refused(tmp_path):
+    assert call_file({}).status == 400
+    assert call_file({"path": "  "}).status == 400
+    assert call_file({"path": str(tmp_path)}).status == 404
+    locked = tmp_path / "locked.txt"
+    locked.write_text("no")
+    locked.chmod(0)
+    try:
+        assert call_file({"path": str(locked)}).status == 403
+    finally:
+        locked.chmod(0o600)

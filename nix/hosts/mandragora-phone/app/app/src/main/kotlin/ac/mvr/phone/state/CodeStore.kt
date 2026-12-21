@@ -424,6 +424,35 @@ class CodeStore(private val store: Store) {
         return client(backend)
     }
 
+    private val openingFlow = MutableStateFlow<Set<String>>(emptySet())
+    val opening: StateFlow<Set<String>> = openingFlow
+
+    private val viewedFlow = MutableStateFlow<Viewed?>(null)
+    val viewed: StateFlow<Viewed?> = viewedFlow
+
+    fun closeViewed() {
+        viewedFlow.value = null
+    }
+
+    private val opened by lazy { OpenedFiles(store.appContext) }
+
+    // Fetched fresh on every tap, since the session may have rewritten the file since.
+    fun openFile(path: String) = run {
+        val client = currentClient() ?: throw IOException("desktop unreachable")
+        if (path in openingFlow.value) return@run
+        openingFlow.value += path
+        try {
+            val io = kotlinx.coroutines.Dispatchers.IO
+            val target = kotlinx.coroutines.withContext(io) { opened.slot(path) }
+            opened.fill(target) { client.fetch(path, directory, it) }
+            val mime = opened.mimeOf(target)
+            val text = if (ac.mvr.phone.logic.mayBeText(mime)) kotlinx.coroutines.withContext(io) { opened.text(target) } else null
+            if (text != null) viewedFlow.value = text else opened.view(target, mime)
+        } finally {
+            openingFlow.value -= path
+        }
+    }
+
     private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
         Result.success(block())
     } catch (err: kotlinx.coroutines.CancellationException) {

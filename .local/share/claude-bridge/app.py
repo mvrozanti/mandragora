@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import mimetypes
 import random
 import re
 import os
@@ -19,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from gpu_lock import GpuBusy, gpu_lock
@@ -1726,6 +1728,31 @@ async def dir_list(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "path": str(p), "parent": parent, "entries": entries})
 
 
+def readable_file(raw: str, directory: str | None) -> tuple[Path, int | None]:
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        path = Path(directory or HOME).expanduser() / path
+    if not path.is_file():
+        return path, 404
+    return path, None if os.access(path, os.R_OK) else 403
+
+
+# Any file the bridge's user can read, for the phone to open what a session sent:
+# a session can already run any command here, so reading a file widens nothing.
+async def file_get(request: web.Request) -> web.StreamResponse:
+    raw = (request.query.get("path") or "").strip()
+    if not raw:
+        return json_error("no path", 400)
+    path, refused = await asyncio.to_thread(readable_file, raw, request.query.get("directory"))
+    if refused is not None:
+        return json_error(f"{'not a file' if refused == 404 else 'not readable'}: {path}", refused)
+    kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return web.FileResponse(path, headers={
+        "Content-Type": kind,
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(path.name)}",
+    })
+
+
 async def zoxide_list(request: web.Request) -> web.Response:
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -3263,6 +3290,7 @@ def make_app() -> web.Application:
     app.router.add_get("/find", find)
     app.router.add_get("/command", commands)
     app.router.add_get("/dir", dir_list)
+    app.router.add_get("/file", file_get)
     app.router.add_get("/zoxide", zoxide_list)
     app.router.add_post("/upload", upload)
     app.router.add_post("/session", create_session)

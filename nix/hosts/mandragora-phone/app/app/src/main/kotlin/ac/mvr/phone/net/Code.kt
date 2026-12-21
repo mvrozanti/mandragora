@@ -261,6 +261,10 @@ class CodeClient(val id: String, private val baseUrl: () -> String, private val 
     suspend fun upload(bytes: ByteArray, type: String = "image/jpeg", name: String? = null): String =
         json.decodeFromString<Uploaded>(Http.postBytes(url("/upload" + (name?.let { "?name=" + enc(it) } ?: "")), bytes, type, headers())).path
 
+    // A file on the desktop by its path; a relative one is taken from the session's folder.
+    suspend fun fetch(path: String, directory: String?, out: java.io.OutputStream) =
+        Http.download(url("/file?path=" + enc(path), directory), out, { _, _ -> }, headers())
+
     suspend fun find(query: String, limit: Int): List<CodeSession> =
         json.decodeFromString<List<CodeSession>>(Http.get(url("/find?limit=$limit&q=" + enc(query)), headers())).onEach { it.backend = id }
 
