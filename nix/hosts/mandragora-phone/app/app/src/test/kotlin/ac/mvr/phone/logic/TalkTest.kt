@@ -60,10 +60,112 @@ class TalkTest {
         assertTrue(ear.speaking)
     }
 
+    // Ten seconds of talk, then three of thinking, six times over: a minute
+    // that must arrive as one turn, sent only by the long pause at its end.
     @Test
-    fun aMonologueIsCutAtTheLongestAllowed() {
-        val ear = EndOfSpeech(quietMs = 1_500, longestMs = 2_000)
-        assertEquals(Heard.SPOKE, feed(ear, listOf(100) + List(40) { 8_000 }).first)
+    fun aLongTurnWithPausesToThinkIsNeverCut() {
+        val ear = EndOfSpeech()
+        var now = 0L
+        feed(ear, List(10) { 200 }).also { now = it.second }
+        repeat(6) {
+            val (talk, after) = feed(ear, List(100) { if (it % 5 == 4) 300 else 6_000 }, now)
+            assertEquals(Heard.LISTENING, talk)
+            val (pause, later) = feed(ear, List(30) { 250 }, after)
+            assertEquals(Heard.LISTENING, pause)
+            now = later
+        }
+        val (end, at) = feed(ear, List(60) { 250 }, now)
+        assertEquals(Heard.SPOKE, end)
+        // The last loud sample was 3.1 s before this last stretch of quiet began.
+        assertEquals(END_OF_TURN_MS - 3_100, at - now)
+    }
+
+    @Test
+    fun aNoiseThatStartsAndStaysBecomesTheFloor() {
+        val ear = EndOfSpeech(quietMs = 1_500)
+        feed(ear, List(10) { 200 })
+        val (talk, at) = feed(ear, List(10) { 6_000 }, 1_000)
+        assertEquals(Heard.LISTENING, talk)
+        assertTrue(ear.speaking)
+        assertEquals(Heard.SPOKE, feed(ear, List(200) { 2_000 }, at).first)
+    }
+
+    @Test
+    fun aTurnBegunOverTheVoiceIsAlreadySpeech() {
+        val ear = EndOfSpeech(quietMs = 1_500)
+        ear.spokeAt(0, 200.0)
+        assertTrue(ear.speaking)
+        assertEquals(Heard.SPOKE, feed(ear, List(20) { 200 }).first)
+    }
+
+    private fun barge(gate: BargeIn, levels: List<Int>, from: Long, audible: Boolean = true): Long? {
+        var now = from
+        for (level in levels) {
+            now += 50
+            if (gate.feed(level, now, audible)) return now
+        }
+        return null
+    }
+
+    @Test
+    fun talkingOverTheVoiceIsHeardWithinAFewHundredMs() {
+        val gate = BargeIn()
+        assertNull(barge(gate, List(10) { 200 }, 0, audible = false))
+        assertNull(barge(gate, List(60) { if (it % 3 == 0) 3_000 else 1_800 }, 500))
+        val at = barge(gate, List(20) { 9_000 }, 3_500)
+        assertEquals(3_700L, at)
+        assertEquals(3_550L, gate.onset)
+    }
+
+    @Test
+    fun theVoicesOwnEchoAndALoudWordAreNotHim() {
+        val gate = BargeIn()
+        barge(gate, List(10) { 200 }, 0, audible = false)
+        val echo = List(200) { if (it % 7 == 0) 4_500 else 2_500 } + List(3) { 7_000 } + List(40) { 3_000 }
+        assertNull(barge(gate, echo, 500))
+    }
+
+    @Test
+    fun aSoundingStartIsLearntNotTakenForHim() {
+        val gate = BargeIn()
+        barge(gate, List(10) { 200 }, 0, audible = false)
+        assertNull(barge(gate, List(40) { 5_000 }, 500))
+        assertNull(barge(gate, List(20) { 200 }, 2_500, audible = false))
+        assertNull(barge(gate, List(40) { 5_000 }, 3_500))
+    }
+
+    // As the emulator heard it: the echo lags the playback by about 250 ms and
+    // its first syllable is soft, the next ones three times louder.
+    @Test
+    fun anEchoThatArrivesLateAndSwellsIsNotHim() {
+        val gate = BargeIn()
+        barge(gate, List(20) { 26 }, 0, audible = false)
+        val echo = List(5) { 26 } + List(3) { 2_600 } + List(80) { listOf(8_800, 8_700, 2_700, 870)[it % 4] }
+        assertNull(barge(gate, echo, 1_000))
+    }
+
+    @Test
+    fun heIsHeardInAPauseOfTheVoice() {
+        val gate = BargeIn()
+        barge(gate, List(10) { 200 }, 0, audible = false)
+        assertNull(barge(gate, List(40) { 5_000 }, 500))
+        assertNull(barge(gate, List(12) { 200 }, 2_500, audible = false))
+        assertEquals(3_300L, barge(gate, List(10) { 3_000 }, 3_100, audible = false))
+    }
+
+    @Test
+    fun talkingBeforeTheVoiceSoundsStopsItBeforeItStarts() {
+        val gate = BargeIn()
+        barge(gate, List(10) { 200 }, 0, audible = false)
+        assertEquals(700L, barge(gate, List(10) { 6_000 }, 500, audible = false))
+    }
+
+    @Test
+    fun shutUpAloneIsNotATurn() {
+        assertTrue(hushOnly("Cala a boca!"))
+        assertTrue(hushOnly("Para."))
+        assertTrue(hushOnly("shut up"))
+        assertFalse(hushOnly("para de falar e roda os testes"))
     }
 
     @Test

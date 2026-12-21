@@ -106,6 +106,8 @@ class Speaker(context: Context, engine: String = "") {
         return true
     }
 
+    val audible: Boolean get() = runCatching { tts.isSpeaking }.getOrDefault(false)
+
     fun stop() {
         tts.stop()
         finished?.complete(Unit)

@@ -1393,11 +1393,11 @@ private fun Composer(
 }
 
 private fun talkStatus(phase: TalkPhase): String = when (phase) {
-    TalkPhase.LISTENING -> "listening · a pause sends it"
+    TalkPhase.LISTENING -> "listening · a long pause sends it"
     TalkPhase.ASKING -> "answer out loud"
     TalkPhase.HEARING -> "transcribing…"
     TalkPhase.WORKING -> "claude is working…"
-    TalkPhase.SPEAKING -> "speaking"
+    TalkPhase.SPEAKING -> "speaking · talk or tap to cut in"
 }
 
 @Composable
@@ -1426,7 +1426,9 @@ private fun TalkPanel(phase: TalkPhase, level: Float, heard: String, onEnd: () -
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RoundButton(Icons.Filled.Close, "end voice mode", scheme.onSurface, onClick = onEnd)
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // While it speaks the whole bar is a target: a tap anywhere cuts the voice.
+        val cutIn = if (phase == TalkPhase.SPEAKING) Modifier.clickable(onClickLabel = "interrupt and talk", onClick = onAct) else Modifier
+        Column(modifier = Modifier.weight(1f).then(cutIn).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TalkMark(phase, level)
                 Text(talkStatus(phase), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)

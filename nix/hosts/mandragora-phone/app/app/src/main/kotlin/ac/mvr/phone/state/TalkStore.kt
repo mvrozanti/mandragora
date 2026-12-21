@@ -30,13 +30,14 @@ private const val TICK_MS = 100L
 private const val TRIES = 2
 private val DESK_LANGS = setOf("pt", "en")
 
-// Voice mode for the code screen: the phone listens until a pause, the
+// Voice mode for the code screen: the phone listens until a long pause, the
 // desktop's Whisper writes it down, the session gets it with a note asking for
 // a reply meant to be heard, and the phone's own voice reads that reply back
-// before listening again. A dialog the session opens on the way is read out
-// and answered by voice. It runs only while the app is in front. The reply is
-// read by the phone's own engine, or by a desktop voice picked in the model
-// sheet; when the desktop cannot speak, the phone's voice reads the rest.
+// before listening again; talking over the voice, or a tap, stops it at once.
+// A dialog the session opens on the way is read out and answered by voice.
+// It runs only while the app is in front. The reply is read by the phone's
+// own engine, or by a desktop voice picked in the model sheet; when the
+// desktop cannot speak, the phone's voice reads the rest.
 class TalkStore(private val store: Store) {
     private val code get() = store.code
     private val stt = SttClient { store.bridgeUrl }
@@ -50,6 +51,8 @@ class TalkStore(private val store: Store) {
     private var speaker: Speaker? = null
     private val desk = DeskSpeaker(stt)
     private var deskWarned = false
+
+    @Volatile private var hushed = false
 
     val voices = TalkVoices(store, stt, desk) { job?.isActive == true }
     private val phrases: Phrases get() = Phrases(ear.lang)
@@ -94,13 +97,16 @@ class TalkStore(private val store: Store) {
     fun act() {
         when (phaseFlow.value) {
             TalkPhase.LISTENING, TalkPhase.ASKING -> ear.cut()
-            TalkPhase.SPEAKING -> {
-                desk.stop()
-                speaker?.stop()
-            }
+            TalkPhase.SPEAKING -> hush()
             TalkPhase.WORKING -> code.stop()
             TalkPhase.HEARING, null -> Unit
         }
+    }
+
+    private fun hush() {
+        hushed = true
+        desk.stop()
+        speaker?.stop()
     }
 
     private suspend fun converse() {
@@ -122,12 +128,17 @@ class TalkStore(private val store: Store) {
 
     private suspend fun say(text: String) {
         phaseFlow.value = TalkPhase.SPEAKING
-        val prefs = store.prefs
-        val rest = if (prefs.talkDesk != PHONE_VOICE && ear.lang in DESK_LANGS) sayOnDesk(text, prefs.talkDesk) else text
-        if (rest.isBlank()) return
-        val voice = if (ear.lang == "en") prefs.talkVoiceEn else prefs.talkVoicePt
-        val spoke = speaker?.say(rest, ear.lang, voice, prefs.talkRate) ?: false
-        check(spoke) { "this phone has no text-to-speech voice ready" }
+        hushed = false
+        val audible = { desk.audible || speaker?.audible == true }
+        ear.overVoice(audible, ::hush) {
+            val prefs = store.prefs
+            val rest = if (prefs.talkDesk != PHONE_VOICE && ear.lang in DESK_LANGS) sayOnDesk(text, prefs.talkDesk) else text
+            if (rest.isNotBlank() && !hushed) {
+                val voice = if (ear.lang == "en") prefs.talkVoiceEn else prefs.talkVoicePt
+                val spoke = speaker?.say(rest, ear.lang, voice, prefs.talkRate) ?: false
+                check(spoke || hushed) { "this phone has no text-to-speech voice ready" }
+            }
+        }
     }
 
     // What the desktop voice left unsaid: nothing, unless it failed partway.
@@ -135,7 +146,7 @@ class TalkStore(private val store: Store) {
         val chunks = speechChunks(text)
         val spoken = desk.say(chunks, ear.lang, voice, store.prefs.talkRate)
         val error = spoken.error
-        if (error == null || desk.halted) return ""
+        if (error == null || desk.halted || hushed) return ""
         if (!deskWarned) {
             deskWarned = true
             store.report(IllegalStateException("the desktop voice failed (${speechFailure(error.message)}); the phone's voice reads instead"))
@@ -154,6 +165,7 @@ class TalkStore(private val store: Store) {
             if (dialog != null && dialog.key != asked) {
                 asked = dialog.key
                 answer(dialog)
+                ear.forget()
                 phaseFlow.value = TalkPhase.WORKING
             }
             val now = SystemClock.elapsedRealtime()

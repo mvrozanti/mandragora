@@ -9,12 +9,14 @@ import android.media.AudioTrack
 import android.media.PlaybackParams
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -38,8 +40,14 @@ class DeskSpeaker(private val client: SttClient) {
     @Volatile var halted = false
         private set
 
+    @Volatile private var hush = CompletableDeferred<Unit>()
+
+    // Whether the voice is sounding now, rather than waiting for its next piece.
+    val audible: Boolean get() = track != null
+
     suspend fun say(chunks: List<String>, lang: String, voice: String, rate: Float): Spoken {
         halted = false
+        hush = CompletableDeferred()
         var played = 0
         return try {
             coroutineScope {
@@ -48,10 +56,11 @@ class DeskSpeaker(private val client: SttClient) {
                     for (chunk in chunks) ready.send(client.speak(chunk, voice, lang))
                     ready.close()
                 }
-                for (wav in ready) {
-                    if (halted) break
+                var wav = next(ready)
+                while (wav != null) {
                     play(wav, rate)
                     played += 1
+                    wav = next(ready)
                 }
                 fetching.cancel()
             }
@@ -63,6 +72,12 @@ class DeskSpeaker(private val client: SttClient) {
         } catch (err: IllegalStateException) {
             Spoken(played, err)
         }
+    }
+
+    // A stop while the next piece is still being made must not wait for it.
+    private suspend fun next(ready: Channel<ByteArray>): ByteArray? = if (halted) null else select {
+        ready.onReceiveCatching { it.getOrNull() }
+        hush.onAwait { null }
     }
 
     private suspend fun play(wav: ByteArray, rate: Float) = withContext(Dispatchers.IO) {
@@ -106,6 +121,7 @@ class DeskSpeaker(private val client: SttClient) {
     // Cuts the voice off mid-word; say() returns with what was played so far.
     fun stop() {
         halted = true
+        hush.complete(Unit)
         track?.let { runCatching { it.pause(); it.flush() } }
     }
 }
