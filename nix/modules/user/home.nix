@@ -244,6 +244,7 @@ in
         ../../pkgs/golly/patches/0005-feat-gui-wx-start-and-stop-over-the-control-socket-o.patch
         ../../pkgs/golly/patches/0006-feat-gui-wx-socket-keys-reach-a-running-script-like-.patch
         ../../pkgs/golly/patches/0007-feat-gui-wx-swap-Enter-and-Space-Space-runs-Enter-st.patch
+        ../../pkgs/golly/patches/0008-feat-gui-wx-toolbar-button-to-randomize-the-lattice-.patch
       ];
       # sourceRoot is gui-wx, but the patches also touch gollybase
       patchFlags = [

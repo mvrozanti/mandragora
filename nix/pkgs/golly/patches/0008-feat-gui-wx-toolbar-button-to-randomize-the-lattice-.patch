@@ -1,0 +1,339 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH 8/8] feat(gui-wx): toolbar button to randomize the lattice,
+ with a config menu
+
+Adds a Randomize button next to Reset: left-click fills the current
+lattice with random cells (the selection, else the whole bounded grid,
+else the visible viewport) at the Random Fill percentage. Right-click
+opens a menu for the initial state: Random density (10/25/50/75/90%),
+Clear, and One cell.
+
+RandomizeLattice/ClearLattice/SingleCellLattice live on PatternView;
+ClearLattice and SingleCellLattice use a local EmptyCurrentUniverse that
+mirrors Selection::EmptyUniverse, which is private. The right-click is
+connected directly to the button (a wxEVT_RIGHT_DOWN on the panel never
+fires, because wxBitmapButton consumes the button press).
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ gui-wx/bitmaps/random.xpm |  27 ++++++++++
+ gui-wx/wxmain.cpp         |  48 ++++++++++++++++++
+ gui-wx/wxmain.h           |   7 +++
+ gui-wx/wxview.cpp         | 101 ++++++++++++++++++++++++++++++++++++++
+ gui-wx/wxview.h           |   3 ++
+ 5 files changed, 186 insertions(+)
+ create mode 100644 gui-wx/bitmaps/random.xpm
+
+diff --git a/gui-wx/bitmaps/random.xpm b/gui-wx/bitmaps/random.xpm
+new file mode 100644
+index 0000000..5929790
+--- /dev/null
++++ b/gui-wx/bitmaps/random.xpm
+@@ -0,0 +1,27 @@
++/* XPM */
++static const char *random_xpm[] =
++{
++/* width height ncolors chars_per_pixel */
++"16 16 3 1",
++/* colors */
++"A c #000000008080",
++"D c #9A9AB6B6E4E4",
++"G c None",
++/* pixels */
++"GGGGGGGGGGGGGGGG",
++"GAAAAAAAAAAAAAAG",
++"GADDDDDDDDDDDDAG",
++"GADAADDDDDDAADAG",
++"GADAADDDDDDAADAG",
++"GADDDDDDDDDDDDAG",
++"GADDDDDDDDDDDDAG",
++"GADDDDDAADDDDDAG",
++"GADDDDDAADDDDDAG",
++"GADDDDDDDDDDDDAG",
++"GADDDDDDDDDDDDAG",
++"GADAADDDDDDAADAG",
++"GADAADDDDDDAADAG",
++"GADDDDDDDDDDDDAG",
++"GAAAAAAAAAAAAAAG",
++"GGGGGGGGGGGGGGGG",
++};
+diff --git a/gui-wx/wxmain.cpp b/gui-wx/wxmain.cpp
+index 823a907..fb06a9f 100644
+--- a/gui-wx/wxmain.cpp
++++ b/gui-wx/wxmain.cpp
+@@ -61,6 +61,7 @@ enum {
+     START_TOOL = 0,
+     STOP_TOOL,
+     RESET_TOOL,
++    RAND_TOOL,
+     ALGO_TOOL,
+     AUTOFIT_TOOL,
+     HYPER_TOOL,
+@@ -77,6 +78,7 @@ enum {
+ #include "bitmaps/play.xpm"
+ #include "bitmaps/stop.xpm"
+ #include "bitmaps/reset.xpm"
++#include "bitmaps/random.xpm"
+ #include "bitmaps/algo.xpm"
+ #include "bitmaps/autofit.xpm"
+ #include "bitmaps/hyper.xpm"
+@@ -120,6 +122,7 @@ public:
+     // detect press and release of a bitmap button
+     void OnButtonDown(wxMouseEvent& event);
+     void OnButtonUp(wxMouseEvent& event);
++    void OnRightClick(wxMouseEvent& event);
+     void OnKillFocus(wxFocusEvent& event);
+     
+ private:
+@@ -161,6 +164,9 @@ const int TOOLBARWD = 32;        // width of (vertical) tool bar
+ // tool bar buttons (must be global to use Connect/Disconnect on Windows)
+ wxBitmapButton* tbbutt[NUM_BUTTONS];
+ 
++// popup menu for the Randomize button (right-click)
++static wxMenu* randmenu = NULL;
++
+ // width and height of bitmap buttons
+ #ifdef __WXGTK__
+     const int BUTTON_WD = 28;
+@@ -185,6 +191,7 @@ ToolBar::ToolBar(wxWindow* parent, wxCoord xorg, wxCoord yorg, int wd, int ht)
+     normtool[START_TOOL] =     XPM_BITMAP(play);
+     normtool[STOP_TOOL] =      XPM_BITMAP(stop);
+     normtool[RESET_TOOL] =     XPM_BITMAP(reset);
++    normtool[RAND_TOOL] =      XPM_BITMAP(random);
+     normtool[ALGO_TOOL] =      XPM_BITMAP(algo);
+     normtool[AUTOFIT_TOOL] =   XPM_BITMAP(autofit);
+     normtool[HYPER_TOOL] =     XPM_BITMAP(hyper);
+@@ -275,6 +282,7 @@ void ToolBar::OnButton(wxCommandEvent& event)
+     switch (id) {
+         case START_TOOL:     cmdid = ID_START; break;
+         case RESET_TOOL:     cmdid = ID_RESET; break;
++        case RAND_TOOL:      viewptr->RandomizeLattice(); return;
+         case ALGO_TOOL:      return;                    // handled in OnButtonDown
+         case AUTOFIT_TOOL:   cmdid = ID_AUTO; break;
+         case HYPER_TOOL:     cmdid = ID_HYPER; break;
+@@ -350,6 +358,21 @@ void ToolBar::OnButtonDown(wxMouseEvent& event)
+ 
+ // -----------------------------------------------------------------------------
+ 
++void ToolBar::OnRightClick(wxMouseEvent& event)
++{
++    // right-clicking the Randomize button opens its options menu
++    int id = event.GetId();
++    if (id == RAND_TOOL && randmenu) {
++        int ht;
++        tbbutt[id]->GetClientSize(NULL, &ht);
++        tbbutt[id]->PopupMenu(randmenu, 0, ht);
++        return;
++    }
++    event.Skip();
++}
++
++// -----------------------------------------------------------------------------
++
+ void ToolBar::OnButtonUp(wxMouseEvent& event)
+ {
+     // a tool bar button has been released (only called in wxMSW)
+@@ -393,6 +416,7 @@ void ToolBar::AddButton(int id, const wxString& tip)
+     } else {
+         ypos += BUTTON_HT + smallgap;
+         tbbutt[id]->SetToolTip(tip);
++        tbbutt[id]->Connect(id, wxEVT_RIGHT_UP, wxMouseEventHandler(ToolBar::OnRightClick));
+ #ifdef __WXMSW__
+         // fix problem with tool bar buttons when generating/inscript
+         // due to focus being changed to viewptr
+@@ -492,6 +516,7 @@ void MainFrame::CreateToolbar()
+     // add buttons to tool bar
+     toolbarptr->AddButton(START_TOOL,      _("Start generating"));
+     toolbarptr->AddButton(RESET_TOOL,      _("Reset"));
++    toolbarptr->AddButton(RAND_TOOL,       _("Randomize (right-click for options)"));
+     toolbarptr->AddSeparator();
+     toolbarptr->AddButton(ALGO_TOOL,       _("Set algorithm"));
+     toolbarptr->AddButton(AUTOFIT_TOOL,    _("Auto fit"));
+@@ -506,6 +531,21 @@ void MainFrame::CreateToolbar()
+     toolbarptr->AddButton(INFO_TOOL,       _("Show pattern information"));
+     toolbarptr->AddButton(HELP_TOOL,       _("Show help window"));
+     
++    // the right-click menu for the Randomize button
++    if (!randmenu) {
++        randmenu = new wxMenu();
++        wxMenu* density = new wxMenu();
++        density->Append(ID_RAND10,  _("10%"));
++        density->Append(ID_RAND25,  _("25%"));
++        density->Append(ID_RAND50,  _("50%"));
++        density->Append(ID_RAND75,  _("75%"));
++        density->Append(ID_RAND90,  _("90%"));
++        randmenu->AppendSubMenu(density, _("Random density"));
++        randmenu->AppendSeparator();
++        randmenu->Append(ID_RAND_CLEAR,   _("Clear"));
++        randmenu->Append(ID_RAND_ONECELL, _("One cell"));
++    }
++    
+     toolbarptr->Show(showtool);
+ }
+ 
+@@ -529,6 +569,7 @@ void MainFrame::UpdateToolBar()
+         toolbarptr->EnableButton(START_TOOL,      active && !timeline);
+         toolbarptr->EnableButton(RESET_TOOL,      active && !timeline && !inscript &&
+                                                   (generating || currlayer->algo->getGeneration() > currlayer->startgen));
++        toolbarptr->EnableButton(RAND_TOOL,       active && !timeline && !inscript);
+         toolbarptr->EnableButton(ALGO_TOOL,       active && !timeline && !inscript);
+         toolbarptr->EnableButton(AUTOFIT_TOOL,    active);
+         toolbarptr->EnableButton(HYPER_TOOL,      active && !timeline);
+@@ -1336,6 +1377,13 @@ void MainFrame::OnMenu(wxCommandEvent& event)
+         case ID_SHRINK:         viewptr->ShrinkSelection(false); break;
+         case ID_SHRINKFIT:      viewptr->ShrinkSelection(true); break;
+         case ID_RANDOM:         viewptr->RandomFill(); break;
++        case ID_RAND10:         viewptr->RandomizeLattice(10); break;
++        case ID_RAND25:         viewptr->RandomizeLattice(25); break;
++        case ID_RAND50:         viewptr->RandomizeLattice(50); break;
++        case ID_RAND75:         viewptr->RandomizeLattice(75); break;
++        case ID_RAND90:         viewptr->RandomizeLattice(90); break;
++        case ID_RAND_CLEAR:     viewptr->ClearLattice(); break;
++        case ID_RAND_ONECELL:   viewptr->SingleCellLattice(); break;
+         case ID_FLIPTB:         viewptr->FlipSelection(true); break;
+         case ID_FLIPLR:         viewptr->FlipSelection(false); break;
+         case ID_ROTATEC:        viewptr->RotateSelection(true); break;
+diff --git a/gui-wx/wxmain.h b/gui-wx/wxmain.h
+index 79d0dad..b823241 100755
+--- a/gui-wx/wxmain.h
++++ b/gui-wx/wxmain.h
+@@ -279,6 +279,13 @@ enum {
+     ID_SHRINK,
+     ID_SHRINKFIT,  // there's currently no menu item for "Shrink and Fit"
+     ID_RANDOM,
++    ID_RAND10,
++    ID_RAND25,
++    ID_RAND50,
++    ID_RAND75,
++    ID_RAND90,
++    ID_RAND_CLEAR,
++    ID_RAND_ONECELL,
+     ID_FLIPTB,
+     ID_FLIPLR,
+     ID_ROTATEC,
+diff --git a/gui-wx/wxview.cpp b/gui-wx/wxview.cpp
+index 038c72a..01f6962 100644
+--- a/gui-wx/wxview.cpp
++++ b/gui-wx/wxview.cpp
+@@ -978,6 +978,107 @@ void PatternView::RandomFill()
+ 
+ // -----------------------------------------------------------------------------
+ 
++// clear the whole universe but keep the rule, step, scale and view position
++// (mirrors the private Selection::EmptyUniverse, which PatternView cannot call)
++static void EmptyCurrentUniverse()
++{
++    int savebase = currlayer->currbase;
++    int saveexpo = currlayer->currexpo;
++    int savemag = currlayer->view->getmag();
++    bigint savex = currlayer->view->x;
++    bigint savey = currlayer->view->y;
++    bigint savegen = currlayer->algo->getGeneration();
++    mainptr->CreateUniverse();
++    currlayer->currbase = savebase;
++    mainptr->SetStepExponent(saveexpo);
++    currlayer->view->setpositionmag(savex, savey, savemag);
++    currlayer->algo->setGeneration(savegen);
++    mainptr->UpdatePatternAndStatus();
++}
++
++// -----------------------------------------------------------------------------
++
++void PatternView::RandomizeLattice(int density)
++{
++    // randomize the current lattice: the selection if there is one, otherwise
++    // the whole bounded grid, otherwise the visible cells.  density < 0 means
++    // use the Random Fill percentage set in the status bar.
++    if (density < 0) density = randomfill;
++
++    if (currlayer->currsel.Exists()) {
++        int oldperc = randomfill;
++        randomfill = density;
++        currlayer->currsel.RandomFill();
++        randomfill = oldperc;
++        return;
++    }
++
++    lifealgo* algo = currlayer->algo;
++    int itop, ileft, ibottom, iright;
++    if (algo->gridwd > 0 && algo->gridht > 0) {
++        itop = algo->gridtop.toint();
++        ileft = algo->gridleft.toint();
++        ibottom = algo->gridbottom.toint();
++        iright = algo->gridright.toint();
++    } else {
++        // unbounded universe: fill the cells currently visible in the viewport
++        pair<bigint,bigint> tl = currlayer->view->at(0, 0);
++        pair<bigint,bigint> br = currlayer->view->at(currlayer->view->getxmax(),
++                                                     currlayer->view->getymax());
++        itop = tl.second.toint();
++        ileft = tl.first.toint();
++        ibottom = br.second.toint();
++        iright = br.first.toint();
++        if (itop > ibottom) { int t = itop; itop = ibottom; ibottom = t; }
++        if (ileft > iright) { int t = ileft; ileft = iright; iright = t; }
++    }
++
++    Selection sel(itop, ileft, ibottom, iright);
++    if (sel.Exists()) {
++        int oldperc = randomfill;
++        randomfill = density;
++        sel.RandomFill();
++        randomfill = oldperc;
++    }
++}
++
++// -----------------------------------------------------------------------------
++
++void PatternView::ClearLattice()
++{
++    // clear the selection if there is one, otherwise clear the whole lattice
++    if (currlayer->currsel.Exists()) {
++        ClearSelection();
++    } else {
++        EmptyCurrentUniverse();
++    }
++}
++
++// -----------------------------------------------------------------------------
++
++void PatternView::SingleCellLattice()
++{
++    // clear the lattice, then put one live cell in the centre of the view
++    if (currlayer->currsel.Exists()) currlayer->currsel.Deselect();
++    EmptyCurrentUniverse();
++    lifealgo* algo = currlayer->algo;
++    int x = currlayer->view->x.toint();
++    int y = currlayer->view->y.toint();
++    if (algo->gridwd > 0 && algo->gridht > 0) {
++        // keep the cell inside a bounded grid
++        if (x < algo->gridleft.toint())   x = algo->gridleft.toint();
++        if (x > algo->gridright.toint())  x = algo->gridright.toint();
++        if (y < algo->gridtop.toint())    y = algo->gridtop.toint();
++        if (y > algo->gridbottom.toint()) y = algo->gridbottom.toint();
++    }
++    algo->setcell(x, y, 1);
++    algo->endofpattern();
++    MarkLayerDirty();
++    mainptr->UpdatePatternAndStatus();
++}
++
++// -----------------------------------------------------------------------------
++
+ bool PatternView::FlipPastePattern(bool topbottom)
+ {
+     bool result;
+diff --git a/gui-wx/wxview.h b/gui-wx/wxview.h
+index 9950536..ecbe917 100755
+--- a/gui-wx/wxview.h
++++ b/gui-wx/wxview.h
+@@ -40,6 +40,9 @@ public:
+     void RemoveSelection();
+     void ShrinkSelection(bool fit);
+     void RandomFill();
++    void RandomizeLattice(int density = -1);   // whole lattice, or the selection
++    void ClearLattice();
++    void SingleCellLattice();
+     bool FlipSelection(bool topbottom, bool inundoredo = false);
+     bool RotateSelection(bool clockwise, bool inundoredo = false);
+     void SetCursorMode(wxCursor* curs);

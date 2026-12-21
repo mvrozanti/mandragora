@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-Subject: [PATCH 4/7] feat(gui-wx): control socket for driving a running Golly
+Subject: [PATCH 4/8] feat(gui-wx): control socket for driving a running Golly
 
 Each Golly listens on $XDG_RUNTIME_DIR/golly/<pid>.sock (mode 0600) for
 one-line commands: status, key <name> [modifiers], open <path>, quit.

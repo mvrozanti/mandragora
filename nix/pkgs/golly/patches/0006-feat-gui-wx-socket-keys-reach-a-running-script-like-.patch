@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-Subject: [PATCH 6/7] feat(gui-wx): socket keys reach a running script like
+Subject: [PATCH 6/8] feat(gui-wx): socket keys reach a running script like
  real keys
 
 The socket refused keys while a script ran, so a script that reads keys
