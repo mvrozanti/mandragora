@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH 5/5] feat(gui-wx): start and stop over the control socket;
+ open stops first
+
+key return toggles, so a client that does not know the current state
+started Golly when it meant to stop it. start and stop are idempotent.
+open queued the file until Golly went idle, which never happens while
+generating, so it now stops first as the Open menu does.
+---
+ gui-wx/gollyctl     |  3 ++-
+ gui-wx/wxbridge.cpp | 12 ++++++++++--
+ gui-wx/wxbridge.h   |  5 +++--
+ 3 files changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/gui-wx/gollyctl b/gui-wx/gollyctl
+index feaff68..b2d6947 100755
+--- a/gui-wx/gollyctl
++++ b/gui-wx/gollyctl
+@@ -2,7 +2,8 @@
+ """Drive a running Golly through its control socket (see wxbridge.h).
+ 
+     gollyctl status                 generation, population, step, rule, ...
+-    gollyctl key return             start or stop generating
++    gollyctl start ; gollyctl stop  start or stop generating
++    gollyctl key return             press a key (here: toggle generating)
+     gollyctl key = ; gollyctl key - faster / slower
+     gollyctl open FILE              open a pattern or run a script
+     gollyctl quit
+diff --git a/gui-wx/wxbridge.cpp b/gui-wx/wxbridge.cpp
+index bfd1433..97e78c3 100644
+--- a/gui-wx/wxbridge.cpp
++++ b/gui-wx/wxbridge.cpp
+@@ -197,18 +197,26 @@ wxString Bridge::Run(const wxString& line)
+         if (arg.IsEmpty()) return wxT("error: usage: open <path>\n");
+         if (!wxFileExists(arg)) return wxT("error: no such file\n");
+         // the same queue that dropped files and command-line files use;
+-        // MainFrame::OnIdle opens it once Golly is idle
++        // OnIdle only runs it once Golly stops, so stop first as the Open
++        // menu does
++        if (mainptr->generating) mainptr->Stop();
+         mainptr->pendingfiles.Add(arg);
+         wxWakeUpIdle();
+         return wxT("ok\n");
+     }
+ 
++    if (cmd == wxT("start") || cmd == wxT("stop")) {
++        if (inscript) return wxT("error: a script is running\n");
++        if (mainptr->generating != (cmd == wxT("start"))) mainptr->StartOrStop();
++        return wxT("ok\n");
++    }
++
+     if (cmd == wxT("quit")) {
+         mainptr->CallAfter(&MainFrame::QuitApp);
+         return wxT("ok\n");
+     }
+ 
+-    return wxT("error: unknown command (status, key, open, quit)\n");
++    return wxT("error: unknown command (status, start, stop, key, open, quit)\n");
+ }
+ 
+ // -----------------------------------------------------------------------------
+diff --git a/gui-wx/wxbridge.h b/gui-wx/wxbridge.h
+index e0a87a2..53eb2c8 100644
+--- a/gui-wx/wxbridge.h
++++ b/gui-wx/wxbridge.h
+@@ -11,11 +11,12 @@
+ //
+ //   status                  key=value lines: generation, population, step,
+ //                           algorithm, rule, file, generating, script
++//   start, stop             start or stop generating (no-op if already so)
+ //   key <name> <modifiers>  act as if the key was pressed in the viewport,
+ //                           using the same names as doevent ("key return none",
+ //                           "key = none", "key f5 shift")
+-//   open <path>             open a pattern or run a script, as if dropped
+-//                           on the window
++//   open <path>             stop generating, then open a pattern or run a
++//                           script as if it was dropped on the window
+ //   quit                    close Golly as if its window was closed
+ 
+ void StartBridge();

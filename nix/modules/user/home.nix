@@ -241,6 +241,7 @@ in
         ../../pkgs/golly/patches/0002-feat-ruleloader-built-in-AsyncECA-R-rule-S-scheme-ru.patch
         ../../pkgs/golly/patches/0003-feat-gui-wx-keep-stderr-in-a-log-when-started-from-a.patch
         ../../pkgs/golly/patches/0004-feat-gui-wx-control-socket-for-driving-a-running-Gol.patch
+        ../../pkgs/golly/patches/0005-feat-gui-wx-start-and-stop-over-the-control-socket-o.patch
       ];
       # sourceRoot is gui-wx, but the patches also touch gollybase
       patchFlags = [
