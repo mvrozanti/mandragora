@@ -1,0 +1,546 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH 4/4] feat(gui-wx): control socket for driving a running Golly
+
+Each Golly listens on $XDG_RUNTIME_DIR/golly/<pid>.sock (mode 0600) for
+one-line commands: status, key <name> [modifiers], open <path>, quit.
+Keys go through PatternView::ProcessKey exactly like a keypress in the
+viewport, and open uses the queue dropped files use, so both are as safe
+as their interactive versions while generating. Sockets left by a
+crashed Golly are removed at the next start. gollyctl is the client.
+
+The key-name parser moves out of GSF_doevent into ParseKeyEvent so the
+socket and scripts' doevent accept the same names.
+---
+ gui-wx/gollyctl     |  87 +++++++++++++++++
+ gui-wx/makefile-gtk |   8 +-
+ gui-wx/wxbridge.cpp | 224 ++++++++++++++++++++++++++++++++++++++++++++
+ gui-wx/wxbridge.h   |  23 +++++
+ gui-wx/wxgolly.cpp  |   5 +
+ gui-wx/wxscript.cpp |  85 +++++++++--------
+ gui-wx/wxscript.h   |   5 +
+ 7 files changed, 398 insertions(+), 39 deletions(-)
+ create mode 100755 gui-wx/gollyctl
+ create mode 100644 gui-wx/wxbridge.cpp
+ create mode 100644 gui-wx/wxbridge.h
+
+diff --git a/gui-wx/gollyctl b/gui-wx/gollyctl
+new file mode 100755
+index 0000000..feaff68
+--- /dev/null
++++ b/gui-wx/gollyctl
+@@ -0,0 +1,87 @@
++#!/usr/bin/env python3
++"""Drive a running Golly through its control socket (see wxbridge.h).
++
++    gollyctl status                 generation, population, step, rule, ...
++    gollyctl key return             start or stop generating
++    gollyctl key = ; gollyctl key - faster / slower
++    gollyctl open FILE              open a pattern or run a script
++    gollyctl quit
++    gollyctl list                   pids of running Gollys
++
++Without -p it talks to the most recently started Golly.
++"""
++import argparse
++import glob
++import os
++import socket
++import sys
++
++
++def live_sockets():
++    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
++    found = []
++    for path in glob.glob(os.path.join(runtime, "golly", "*.sock")):
++        name = os.path.basename(path)[: -len(".sock")]
++        if name.isdigit() and os.path.exists(f"/proc/{name}"):
++            found.append((os.path.getmtime(path), int(name), path))
++    return [(pid, path) for _, pid, path in sorted(found)]
++
++
++def ask(path, line, timeout):
++    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
++        s.settimeout(timeout)
++        s.connect(path)
++        s.sendall((line + "\n").encode())
++        chunks = []
++        while True:
++            chunk = s.recv(65536)
++            if not chunk:
++                break
++            chunks.append(chunk)
++    return b"".join(chunks).decode(errors="replace")
++
++
++def main():
++    parser = argparse.ArgumentParser(
++        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
++    )
++    parser.add_argument("-p", "--pid", type=int, help="which Golly to talk to")
++    parser.add_argument(
++        "-t", "--timeout", type=float, default=10, help="seconds to wait for a reply"
++    )
++    parser.add_argument("command", nargs="+")
++    args = parser.parse_args()
++
++    sockets = live_sockets()
++    if args.command == ["list"]:
++        for pid, _ in sockets:
++            print(pid)
++        return 0
++    if args.pid is not None:
++        sockets = [(pid, path) for pid, path in sockets if pid == args.pid]
++    if not sockets:
++        print("gollyctl: no running Golly found", file=sys.stderr)
++        return 1
++    pid, path = sockets[-1]
++
++    if args.command[0] == "open" and len(args.command) == 2:
++        args.command[1] = os.path.abspath(args.command[1])
++    try:
++        reply = ask(path, " ".join(args.command), args.timeout)
++    except socket.timeout:
++        print(f"gollyctl: Golly {pid} did not answer within {args.timeout:g} s", file=sys.stderr)
++        return 2
++    except OSError as err:
++        print(f"gollyctl: Golly {pid}: {err}", file=sys.stderr)
++        return 1
++
++    head, _, rest = reply.partition("\n")
++    if head != "ok":
++        print(f"gollyctl: {head or 'no reply'}", file=sys.stderr)
++        return 1
++    sys.stdout.write(rest)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/gui-wx/makefile-gtk b/gui-wx/makefile-gtk
+index 9358f2b..5a7b8ed 100644
+--- a/gui-wx/makefile-gtk
++++ b/gui-wx/makefile-gtk
+@@ -97,12 +97,13 @@ BASEOBJ = $(OBJDIR)/bigint.o $(OBJDIR)/lifealgo.o $(OBJDIR)/hlifealgo.o \
+     $(OBJDIR)/generationsalgo.o $(OBJDIR)/superalgo.o
+ WXH = wxalgos.h wxedit.h wxgolly.h wxhelp.h wxinfo.h wxlayer.h wxmain.h wxprefs.h \
+     wxlua.h wxpython.h wxrender.h wxrule.h wxscript.h wxselect.h wxstatus.h \
+-    wxtimeline.h wxundo.h wxutils.h wxview.h wxoverlay.h
++    wxtimeline.h wxundo.h wxutils.h wxview.h wxoverlay.h wxbridge.h
+ WXOBJ = $(OBJDIR)/wxutils.o $(OBJDIR)/wxprefs.o $(OBJDIR)/wxalgos.o $(OBJDIR)/wxrule.o \
+     $(OBJDIR)/wxinfo.o $(OBJDIR)/wxhelp.o $(OBJDIR)/wxstatus.o $(OBJDIR)/wxview.o $(OBJDIR)/wxoverlay.o \
+     $(OBJDIR)/wxrender.o $(OBJDIR)/wxscript.o $(OBJDIR)/wxlua.o $(OBJDIR)/wxpython.o \
+     $(OBJDIR)/wxfile.o $(OBJDIR)/wxedit.o $(OBJDIR)/wxcontrol.o $(OBJDIR)/wxtimeline.o \
+-    $(OBJDIR)/wxundo.o $(OBJDIR)/wxselect.o $(OBJDIR)/wxlayer.o $(OBJDIR)/wxmain.o $(OBJDIR)/wxgolly.o
++    $(OBJDIR)/wxundo.o $(OBJDIR)/wxselect.o $(OBJDIR)/wxlayer.o $(OBJDIR)/wxmain.o $(OBJDIR)/wxgolly.o \
++    $(OBJDIR)/wxbridge.o
+ 
+ all: $(OBJDIR) golly bgolly
+ 
+@@ -263,6 +264,9 @@ $(OBJDIR)/wxlayer.o: wxlayer.cpp
+ $(OBJDIR)/wxmain.o: wxmain.cpp
+ 	$(CXXC) $(CXXFLAGS) $(WX_CXXFLAGS) -c -o $@ wxmain.cpp
+ 
++$(OBJDIR)/wxbridge.o: wxbridge.cpp
++	$(CXXC) $(CXXFLAGS) $(WX_CXXFLAGS) -c -o $@ wxbridge.cpp
++
+ $(OBJDIR)/wxgolly.o: wxgolly.cpp
+ 	$(CXXC) $(CXXFLAGS) $(WX_CXXFLAGS) -c -o $@ wxgolly.cpp
+ 
+diff --git a/gui-wx/wxbridge.cpp b/gui-wx/wxbridge.cpp
+new file mode 100644
+index 0000000..bfd1433
+--- /dev/null
++++ b/gui-wx/wxbridge.cpp
+@@ -0,0 +1,224 @@
++// This file is part of Golly.
++// See docs/License.html for the copyright notice.
++
++#include "wx/wxprec.h"     // for compilers that support precompilation
++#ifndef WX_PRECOMP
++    #include "wx/wx.h"     // for all others include the necessary headers
++#endif
++
++#include "wx/socket.h"     // for wxSocketServer, wxUNIXaddress
++#include "wx/dir.h"        // for wxDir
++
++#include <cerrno>
++#include <cstdlib>         // for atexit
++#include <map>
++#include <string>
++#include <signal.h>        // for kill
++#include <sys/stat.h>      // for chmod
++#include <unistd.h>        // for getpid
++
++#include "bigint.h"
++#include "lifealgo.h"
++
++#include "wxgolly.h"       // for mainptr, viewptr
++#include "wxmain.h"        // for mainptr->generating, pendingfiles, QuitApp
++#include "wxview.h"        // for viewptr->ProcessKey
++#include "wxlayer.h"       // for currlayer
++#include "wxalgos.h"       // for GetAlgoName
++#include "wxscript.h"      // for inscript, ParseKeyEvent
++#include "wxbridge.h"
++
++// -----------------------------------------------------------------------------
++
++namespace {
++
++const int SERVER_ID = wxID_HIGHEST + 900;
++const int CLIENT_ID = wxID_HIGHEST + 901;
++const size_t MAX_LINE = 4096;
++
++class Bridge : public wxEvtHandler
++{
++public:
++    bool Listen();
++
++private:
++    void OnServer(wxSocketEvent& event);
++    void OnClient(wxSocketEvent& event);
++    wxString Run(const wxString& line);
++
++    wxSocketServer* server = nullptr;
++    wxString path;
++    std::map<wxSocketBase*, std::string> input;
++};
++
++Bridge* bridge = nullptr;
++std::string sockpath;      // for the atexit handler, which must not touch wx
++
++void RemoveSocket()
++{
++    if (!sockpath.empty()) unlink(sockpath.c_str());
++}
++
++// a crashed Golly leaves its socket behind; drop the ones whose process is gone
++void RemoveStale(const wxString& dir)
++{
++    wxDir d(dir);
++    if (!d.IsOpened()) return;
++    wxString name;
++    bool more = d.GetFirst(&name, wxT("*.sock"), wxDIR_FILES);
++    while (more) {
++        long pid;
++        if (name.BeforeLast('.').ToLong(&pid) && pid > 0 && kill((pid_t)pid, 0) != 0 && errno == ESRCH) {
++            wxRemoveFile(dir + wxT("/") + name);
++        }
++        more = d.GetNext(&name);
++    }
++}
++
++} // namespace
++
++// -----------------------------------------------------------------------------
++
++bool Bridge::Listen()
++{
++    wxString runtime;
++    if (!wxGetEnv(wxT("XDG_RUNTIME_DIR"), &runtime) || runtime.IsEmpty()) return false;
++    wxString dir = runtime + wxT("/golly");
++    if (!wxDirExists(dir) && !wxMkdir(dir, 0700)) return false;
++    RemoveStale(dir);
++
++    path = wxString::Format(wxT("%s/%d.sock"), dir, (int)getpid());
++    if (wxFileExists(path)) wxRemoveFile(path);
++
++    wxUNIXaddress addr;
++    addr.Filename(path);
++    server = new wxSocketServer(addr, wxSOCKET_NOWAIT);
++    if (!server->IsOk()) {
++        server->Destroy();
++        server = nullptr;
++        return false;
++    }
++    sockpath = std::string(path.mb_str(wxConvFile));
++    chmod(sockpath.c_str(), 0600);
++    // Golly leaves through exit() without tearing down its windows
++    atexit(RemoveSocket);
++
++    Bind(wxEVT_SOCKET, &Bridge::OnServer, this, SERVER_ID);
++    Bind(wxEVT_SOCKET, &Bridge::OnClient, this, CLIENT_ID);
++    server->SetEventHandler(*this, SERVER_ID);
++    server->SetNotify(wxSOCKET_CONNECTION_FLAG);
++    server->Notify(true);
++    return true;
++}
++
++// -----------------------------------------------------------------------------
++
++// -----------------------------------------------------------------------------
++
++void Bridge::OnServer(wxSocketEvent& WXUNUSED(event))
++{
++    wxSocketBase* sock = server->Accept(false);
++    if (!sock) return;
++    sock->SetFlags(wxSOCKET_NOWAIT);
++    sock->SetEventHandler(*this, CLIENT_ID);
++    sock->SetNotify(wxSOCKET_INPUT_FLAG | wxSOCKET_LOST_FLAG);
++    sock->Notify(true);
++    input[sock];
++}
++
++// -----------------------------------------------------------------------------
++
++void Bridge::OnClient(wxSocketEvent& event)
++{
++    wxSocketBase* sock = event.GetSocket();
++    if (event.GetSocketEvent() == wxSOCKET_LOST) {
++        input.erase(sock);
++        sock->Destroy();
++        return;
++    }
++
++    char buf[512];
++    sock->Read(buf, sizeof(buf));
++    std::string& in = input[sock];
++    in.append(buf, sock->LastReadCount());
++
++    size_t nl = in.find('\n');
++    if (nl == std::string::npos && in.size() < MAX_LINE) return;
++
++    wxString line = wxString::FromUTF8(in.substr(0, nl).c_str());
++    line.Trim(true).Trim(false);
++    // Run can re-enter the event loop (a key may stop generating), so the
++    // reply goes out and the socket is forgotten before anything else runs
++    input.erase(sock);
++    sock->Notify(false);
++
++    std::string reply = Run(line).ToStdString(wxConvUTF8);
++    sock->Write(reply.data(), reply.size());
++    sock->Destroy();
++}
++
++// -----------------------------------------------------------------------------
++
++wxString Bridge::Run(const wxString& line)
++{
++    wxString cmd = line.BeforeFirst(' ');
++    wxString arg = line.AfterFirst(' ');
++
++    if (cmd == wxT("status")) {
++        lifealgo* algo = currlayer->algo;
++        bigint pop = algo->getPopulation();
++        wxString s = wxT("ok\n");
++        s += wxString::Format(wxT("pid=%d\n"), (int)getpid());
++        s += wxT("generation=") + wxString(algo->getGeneration().tostring(0), wxConvUTF8) + wxT("\n");
++        s += wxT("population=") + (pop.sign() < 0 ? wxString(wxT("?")) : wxString(pop.tostring(0), wxConvUTF8)) + wxT("\n");
++        s += wxString::Format(wxT("step=%d^%d\n"), currlayer->currbase, currlayer->currexpo);
++        s += wxT("algorithm=") + wxString(GetAlgoName(currlayer->algtype), wxConvUTF8) + wxT("\n");
++        s += wxT("rule=") + wxString(algo->getrule(), wxConvUTF8) + wxT("\n");
++        s += wxT("file=") + currlayer->currfile + wxT("\n");
++        s += wxString::Format(wxT("generating=%d\n"), mainptr->generating ? 1 : 0);
++        s += wxString::Format(wxT("script=%d\n"), inscript ? 1 : 0);
++        return s;
++    }
++
++    if (cmd == wxT("key")) {
++        if (inscript) return wxT("error: a script is running\n");
++        // doevent's parser wants "key <name> <modifiers>"
++        wxString event = line;
++        if (arg.Find(' ') == wxNOT_FOUND) event += wxT(" none");
++        if (event.length() <= 7) return wxT("error: usage: key <name> [modifiers]\n");
++        int key, modifiers;
++        const char* err = ParseKeyEvent(event, key, modifiers);
++        if (err) return wxString(wxT("error: ")) + wxString(err, wxConvUTF8) + wxT("\n");
++        viewptr->ProcessKey(key, modifiers);
++        return wxT("ok\n");
++    }
++
++    if (cmd == wxT("open")) {
++        if (arg.IsEmpty()) return wxT("error: usage: open <path>\n");
++        if (!wxFileExists(arg)) return wxT("error: no such file\n");
++        // the same queue that dropped files and command-line files use;
++        // MainFrame::OnIdle opens it once Golly is idle
++        mainptr->pendingfiles.Add(arg);
++        wxWakeUpIdle();
++        return wxT("ok\n");
++    }
++
++    if (cmd == wxT("quit")) {
++        mainptr->CallAfter(&MainFrame::QuitApp);
++        return wxT("ok\n");
++    }
++
++    return wxT("error: unknown command (status, key, open, quit)\n");
++}
++
++// -----------------------------------------------------------------------------
++
++void StartBridge()
++{
++    if (bridge) return;
++    bridge = new Bridge();
++    if (!bridge->Listen()) {
++        delete bridge;
++        bridge = nullptr;
++    }
++}
+diff --git a/gui-wx/wxbridge.h b/gui-wx/wxbridge.h
+new file mode 100644
+index 0000000..e0a87a2
+--- /dev/null
++++ b/gui-wx/wxbridge.h
+@@ -0,0 +1,23 @@
++// This file is part of Golly.
++// See docs/License.html for the copyright notice.
++
++#ifndef _WXBRIDGE_H_
++#define _WXBRIDGE_H_
++
++// A control socket so other programs can drive a running Golly. Each
++// instance listens on $XDG_RUNTIME_DIR/golly/<pid>.sock; a client writes
++// one command line and reads the reply until the socket closes. The reply
++// starts with "ok" or "error: <reason>". Commands:
++//
++//   status                  key=value lines: generation, population, step,
++//                           algorithm, rule, file, generating, script
++//   key <name> <modifiers>  act as if the key was pressed in the viewport,
++//                           using the same names as doevent ("key return none",
++//                           "key = none", "key f5 shift")
++//   open <path>             open a pattern or run a script, as if dropped
++//                           on the window
++//   quit                    close Golly as if its window was closed
++
++void StartBridge();
++
++#endif
+diff --git a/gui-wx/wxgolly.cpp b/gui-wx/wxgolly.cpp
+index cb7fa9b..eb80871 100755
+--- a/gui-wx/wxgolly.cpp
++++ b/gui-wx/wxgolly.cpp
+@@ -32,6 +32,7 @@
+ #include "wxview.h"        // defines PatternView class
+ #include "wxutils.h"       // for Warning, Fatal, BeginProgress, etc
+ #include "wxprefs.h"       // for GetPrefs, gollydir, rulesdir, userrules
++#include "wxbridge.h"      // for StartBridge
+ 
+ #ifdef __WXMSW__
+     // app icons are loaded via .rc file
+@@ -439,6 +440,10 @@ bool GollyApp::OnInit()
+     mainptr->Show(true);
+     SetTopWindow(mainptr);
+     
++#ifdef __WXGTK__
++    StartBridge();
++#endif
++    
+     // true means call wxApp::OnRun() which will enter the main event loop;
+     // false means exit immediately
+     return true;
+diff --git a/gui-wx/wxscript.cpp b/gui-wx/wxscript.cpp
+index 7066c1d..6e55fad 100644
+--- a/gui-wx/wxscript.cpp
++++ b/gui-wx/wxscript.cpp
+@@ -1237,47 +1237,58 @@ static int GetModifiers(const wxString& modstring)
+ 
+ // -----------------------------------------------------------------------------
+ 
++const char* ParseKeyEvent(const wxString& event, int& key, int& modifiers)
++{
++    // parse event string like "key x altshift"
++    key = event[4];
++    if (event[4] == 'f' && event[5] >= '1' && event[5] <= '9') {
++        // parse function key (f1 to f24)
++        if (event[6] == ' ') {
++            // f1 to f9
++            key = WXK_F1 + (event[5] - '1');
++        } else if (event[6] >= '0' && event[6] <= '9') {
++            // f10 to f24
++            key = WXK_F1 + 10 * (event[5] - '0') + (event[6] - '0') - 1;
++            if (key > WXK_F24)
++                return "Bad function key (must be f1 to f24).";
++        } else {
++            return "Bad function key (must be f1 to f24).";
++        }
++    } else if (event[5] != ' ') {
++        // parse special char name like space, tab, etc
++        // must match reverse conversion in PassKeyToScript and PassKeyUpToScript
++        if (event.Contains(wxT("space")))      key = ' '; else
++        if (event.Contains(wxT("home")))       key = WXK_HOME; else
++        if (event.Contains(wxT("end")))        key = WXK_END; else
++        if (event.Contains(wxT("pageup")))     key = WXK_PAGEUP; else
++        if (event.Contains(wxT("pagedown")))   key = WXK_PAGEDOWN; else
++        if (event.Contains(wxT("help")))       key = WXK_HELP; else
++        if (event.Contains(wxT("insert")))     key = WXK_INSERT; else
++        if (event.Contains(wxT("delete")))     key = WXK_DELETE; else
++        if (event.Contains(wxT("tab")))        key = WXK_TAB; else
++        if (event.Contains(wxT("enter")))      key = WXK_RETURN; else
++        if (event.Contains(wxT("return")))     key = WXK_RETURN; else
++        if (event.Contains(wxT("left")))       key = WXK_LEFT; else
++        if (event.Contains(wxT("right")))      key = WXK_RIGHT; else
++        if (event.Contains(wxT("up")))         key = WXK_UP; else
++        if (event.Contains(wxT("down")))       key = WXK_DOWN; else
++        return "Unknown key.";
++    }
++
++    modifiers = GetModifiers(event.AfterLast(' '));
++    return NULL;
++}
++
++// -----------------------------------------------------------------------------
++
+ const char* GSF_doevent(const wxString& event)
+ {
+     if (event.length() > 0) {
+         if (event.StartsWith(wxT("key ")) && event.length() > 7) {
+-            // parse event string like "key x altshift"
+-            int key = event[4];
+-            if (event[4] == 'f' && event[5] >= '1' && event[5] <= '9') {
+-                // parse function key (f1 to f24)
+-                if (event[6] == ' ') {
+-                    // f1 to f9
+-                    key = WXK_F1 + (event[5] - '1');
+-                } else if (event[6] >= '0' && event[6] <= '9') {
+-                    // f10 to f24
+-                    key = WXK_F1 + 10 * (event[5] - '0') + (event[6] - '0') - 1;
+-                    if (key > WXK_F24)
+-                        return "Bad function key (must be f1 to f24).";
+-                } else {
+-                    return "Bad function key (must be f1 to f24).";
+-                }
+-            } else if (event[5] != ' ') {
+-                // parse special char name like space, tab, etc
+-                // must match reverse conversion in PassKeyToScript and PassKeyUpToScript
+-                if (event.Contains(wxT("space")))      key = ' '; else
+-                if (event.Contains(wxT("home")))       key = WXK_HOME; else
+-                if (event.Contains(wxT("end")))        key = WXK_END; else
+-                if (event.Contains(wxT("pageup")))     key = WXK_PAGEUP; else
+-                if (event.Contains(wxT("pagedown")))   key = WXK_PAGEDOWN; else
+-                if (event.Contains(wxT("help")))       key = WXK_HELP; else
+-                if (event.Contains(wxT("insert")))     key = WXK_INSERT; else
+-                if (event.Contains(wxT("delete")))     key = WXK_DELETE; else
+-                if (event.Contains(wxT("tab")))        key = WXK_TAB; else
+-                if (event.Contains(wxT("enter")))      key = WXK_RETURN; else
+-                if (event.Contains(wxT("return")))     key = WXK_RETURN; else
+-                if (event.Contains(wxT("left")))       key = WXK_LEFT; else
+-                if (event.Contains(wxT("right")))      key = WXK_RIGHT; else
+-                if (event.Contains(wxT("up")))         key = WXK_UP; else
+-                if (event.Contains(wxT("down")))       key = WXK_DOWN; else
+-                return "Unknown key.";
+-            }
+-
+-            viewptr->ProcessKey(key, GetModifiers(event.AfterLast(' ')));
++            int key, modifiers;
++            const char* err = ParseKeyEvent(event, key, modifiers);
++            if (err) return err;
++            viewptr->ProcessKey(key, modifiers);
+ 
+             if (showtitle) {
+                 // update window title
+diff --git a/gui-wx/wxscript.h b/gui-wx/wxscript.h
+index af98596..d38398c 100644
+--- a/gui-wx/wxscript.h
++++ b/gui-wx/wxscript.h
+@@ -106,6 +106,11 @@ void GSF_setname(const wxString& name, int index);
+ void GSF_select(int x, int y, int wd, int ht);
+ void GSF_getevent(wxString& event, int get);
+ const char* GSF_doevent(const wxString& event);
++
++// Parse a "key <name> <modifiers>" event string as used by doevent.
++// Returns an error message, or NULL on success.
++const char* ParseKeyEvent(const wxString& event, int& key, int& modifiers);
++
+ char GSF_getkey();
+ void GSF_dokey(const char* ascii);
+ void GSF_update();

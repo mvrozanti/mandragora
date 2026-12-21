@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-Subject: [PATCH 2/2] feat(ruleloader): built-in AsyncECA-R<rule>-S<scheme>
+Subject: [PATCH 2/4] feat(ruleloader): built-in AsyncECA-R<rule>-S<scheme>
  rules
 
 Asynchronous elementary CAs updated by neighbourhood priority (the scheme

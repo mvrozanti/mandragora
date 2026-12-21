@@ -231,12 +231,16 @@ in
     inkscape
     # Patches come from the fork in ~/Projects/golly: the sidebar watches the
     # folder named by GOLLY_USER_DIR and refreshes when files change, and
-    # AsyncECA-R<rule>-S<scheme> rules are built in. Cool-Rules is read live from
-    # the main checkout, so new patterns need no rebuild or restart.
+    # AsyncECA-R<rule>-S<scheme> rules are built in, stderr goes to
+    # ~/.local/state/golly/golly.log when launched from vicinae, and gollyctl
+    # drives a running Golly over its control socket. Cool-Rules is read live
+    # from the main checkout, so new patterns need no rebuild or restart.
     (pkgs.golly.overrideAttrs (oldAttrs: {
       patches = (oldAttrs.patches or [ ]) ++ [
         ../../pkgs/golly/patches/0001-feat-gui-wx-watch-the-user-folder-and-refresh-the-fi.patch
         ../../pkgs/golly/patches/0002-feat-ruleloader-built-in-AsyncECA-R-rule-S-scheme-ru.patch
+        ../../pkgs/golly/patches/0003-feat-gui-wx-keep-stderr-in-a-log-when-started-from-a.patch
+        ../../pkgs/golly/patches/0004-feat-gui-wx-control-socket-for-driving-a-running-Gol.patch
       ];
       # sourceRoot is gui-wx, but the patches also touch gollybase
       patchFlags = [
@@ -245,6 +249,7 @@ in
         ".."
       ];
       enableParallelBuilding = true;
+      postInstall = (oldAttrs.postInstall or "") + "install -Dm755 gollyctl $out/bin/gollyctl\n";
       preFixup =
         (oldAttrs.preFixup or "")
         + "gappsWrapperArgs+=(--set-default GOLLY_USER_DIR /etc/nixos/mandragora/nix/pkgs/golly/Cool-Rules)";

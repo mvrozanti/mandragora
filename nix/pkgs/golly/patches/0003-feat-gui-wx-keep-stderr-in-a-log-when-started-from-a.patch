@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH 3/4] feat(gui-wx): keep stderr in a log when started from a
+ launcher
+
+Launched from a desktop launcher, Golly's stderr went nowhere, so a
+toolkit error that ends the process (GTK calls _exit on a Wayland
+disconnect, leaving no core dump) left no trace. When stderr is not a
+terminal it now goes to $XDG_STATE_HOME/golly/golly.log, rotated at
+1 MB, with a "started" and an "exited" line per session; a session
+without "exited" ended abnormally. GOLLY_LOG overrides the path and an
+empty value turns it off. Fatal() also writes its message there.
+---
+ gui-wx/wxgolly.cpp | 59 ++++++++++++++++++++++++++++++++++++++++++++++
+ gui-wx/wxutils.cpp |  2 ++
+ 2 files changed, 61 insertions(+)
+
+diff --git a/gui-wx/wxgolly.cpp b/gui-wx/wxgolly.cpp
+index 5f2ff98..cb7fa9b 100755
+--- a/gui-wx/wxgolly.cpp
++++ b/gui-wx/wxgolly.cpp
+@@ -16,6 +16,12 @@
+ #include "wx/filename.h"   // for wxFileName
+ #include "wx/fs_inet.h"    // for wxInternetFSHandler
+ #include "wx/fs_zip.h"     // for wxZipFSHandler
++#include "wx/datetime.h"   // for wxDateTime
++
++#ifndef __WXMSW__
++    #include <fcntl.h>     // for open
++    #include <unistd.h>    // for isatty, dup2, getpid
++#endif
+ 
+ #include "lifepoll.h"
+ #include "util.h"          // for lifeerrors
+@@ -264,12 +270,65 @@ void GollyApp::MacOpenFile(const wxString& path)
+ 
+ // -----------------------------------------------------------------------------
+ 
++#ifndef __WXMSW__
++
++static void LogLine(const char* what)
++{
++    fprintf(stderr, "=== %s golly %d %s\n",
++            (const char*) wxDateTime::Now().FormatISOCombined(' ').mb_str(wxConvUTF8),
++            (int) getpid(), what);
++}
++
++static void LogExit()
++{
++    LogLine("exited");
++}
++
++// Started from a launcher, Golly's stderr goes nowhere, so a toolkit error
++// that ends the process (a Wayland disconnect calls _exit without a core
++// dump) left no trace. Keep stderr in a log instead; a session with no
++// "exited" line ended abnormally. GOLLY_LOG overrides the path, and an
++// empty GOLLY_LOG turns this off.
++static void LogStderr()
++{
++    wxString path;
++    if (!wxGetEnv(wxT("GOLLY_LOG"), &path)) {
++        if (isatty(2)) return;
++        wxString state;
++        if (!wxGetEnv(wxT("XDG_STATE_HOME"), &state) || state.IsEmpty())
++            state = wxGetHomeDir() + wxT("/.local/state");
++        path = state + wxT("/golly/golly.log");
++    }
++    if (path.IsEmpty()) return;
++    
++    wxFileName::Mkdir(wxPathOnly(path), 0700, wxPATH_MKDIR_FULL);
++    wxULongLong size = wxFileName::GetSize(path);
++    if (size != wxInvalidSize && size > 1024 * 1024)
++        wxRenameFile(path, path + wxT(".old"), true);
++    
++    int fd = open(path.mb_str(wxConvFile), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
++    if (fd < 0) return;
++    dup2(fd, 2);
++    close(fd);
++    setvbuf(stderr, NULL, _IOLBF, 0);
++    LogLine("started");
++    atexit(LogExit);
++}
++
++#endif
++
++// -----------------------------------------------------------------------------
++
+ // app execution starts here
+ 
+ bool GollyApp::OnInit()
+ {
+     SetAppName(_("Golly"));    // for use in Warning/Fatal dialogs
+     
++#ifndef __WXMSW__
++    LogStderr();
++#endif
++    
+     // create a stopwatch so we can use Time() to get elapsed millisecs
+     stopwatch = new wxStopWatch();
+     
+diff --git a/gui-wx/wxutils.cpp b/gui-wx/wxutils.cpp
+index b5c2f34..bc49426 100644
+--- a/gui-wx/wxutils.cpp
++++ b/gui-wx/wxutils.cpp
+@@ -72,6 +72,8 @@ void Warning(const wxString& msg, bool showCancel)
+ 
+ void Fatal(const wxString& msg)
+ {
++    // keep the reason in the log (see LogStderr in wxgolly.cpp)
++    fprintf(stderr, "Fatal: %s\n", (const char*) msg.mb_str(wxConvUTF8));
+     Beep();
+     wxString title = wxGetApp().GetAppName() + _(" error:");
+     wxMessageBox(msg, title, wxOK | wxICON_ERROR, wxGetActiveWindow());
