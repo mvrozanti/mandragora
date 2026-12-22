@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1357,6 +1358,58 @@ def test_a_folder_a_missing_path_or_an_unreadable_file_is_refused(tmp_path):
         assert call_file({"path": str(locked)}).status == 403
     finally:
         locked.chmod(0o600)
+
+
+def call_files(handler, query):
+    request = app.SimpleNamespace(query=query)
+    answer = app.asyncio.run(handler(cast(app.web.Request, request)))
+    return answer.status, json.loads(answer.text)
+
+
+def test_a_folder_lists_folders_files_and_broken_links_with_the_hidden_ones_last(tmp_path):
+    (tmp_path / ".secret").write_text("x")
+    (tmp_path / "Zeta").mkdir()
+    (tmp_path / "ação.txt").write_text("four")
+    (tmp_path / "gone").symlink_to(tmp_path / "nowhere")
+    status, said = call_files(app.files_list, {"path": str(tmp_path)})
+    assert status == 200
+    assert (said["path"], said["parent"], said["total"]) == (str(tmp_path), str(tmp_path.parent), 4)
+    assert [(e["name"], e["dir"]) for e in said["entries"]] == [("ação.txt", False), ("gone", False), ("Zeta", True), (".secret", False)]
+    assert said["entries"][0]["size"] == 4
+    assert said["entries"][1]["broken"]
+
+
+def test_a_folder_that_is_gone_locked_or_a_file_says_so(tmp_path):
+    (tmp_path / "f").write_text("")
+    locked = tmp_path / "locked"
+    locked.mkdir(mode=0)
+    try:
+        assert call_files(app.files_list, {"path": str(locked)})[0] == 403
+    finally:
+        locked.chmod(0o700)
+    assert call_files(app.files_list, {"path": str(tmp_path / "x")})[0] == 404
+    assert call_files(app.files_list, {"path": str(tmp_path / "f")})[0] == 404
+
+
+def test_a_folder_on_a_dead_mount_is_reported_instead_of_waited_on(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "FILES_SECONDS", 0.05)
+    monkeypatch.setattr(app, "list_files", lambda folder: app.time.sleep(0.3))
+    assert call_files(app.files_list, {"path": str(tmp_path)})[0] == 504
+
+
+@pytest.mark.skipif(shutil.which("fd") is None, reason="needs fd")
+def test_search_wants_every_word_and_puts_names_that_start_with_it_first(tmp_path):
+    for name in ("sub/Relatorio final.pdf", "meu relatorio.txt", "final.txt", "node_modules/relatorio.js", "-relatorio [1].txt"):
+        path = tmp_path / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(name)
+    status, said = call_files(app.files_search, {"path": str(tmp_path), "q": " relatorio "})
+    assert status == 200
+    assert said["entries"][0]["path"] == str(tmp_path / "sub" / "Relatorio final.pdf")
+    assert {e["name"] for e in said["entries"]} == {"Relatorio final.pdf", "meu relatorio.txt", "-relatorio [1].txt"}
+    assert [e["name"] for e in call_files(app.files_search, {"path": str(tmp_path), "q": "FINAL relat"})[1]["entries"]] == ["Relatorio final.pdf"]
+    assert [e["name"] for e in call_files(app.files_search, {"path": str(tmp_path), "q": "-relatorio [1]"})[1]["entries"]] == ["-relatorio [1].txt"]
+    assert call_files(app.files_search, {"path": str(tmp_path), "q": " "})[0] == 400
 
 
 # Read off the window the phone opened in a folder Claude Code had never run in (2026-12-21).

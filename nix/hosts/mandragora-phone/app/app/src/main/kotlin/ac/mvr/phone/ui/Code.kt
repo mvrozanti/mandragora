@@ -1122,7 +1122,7 @@ private fun SentFilesCard(part: CodePart, opening: Map<String, Int>, onOpen: (St
     }
 }
 
-private fun fileIcon(name: String): androidx.compose.ui.graphics.vector.ImageVector {
+internal fun fileIcon(name: String): androidx.compose.ui.graphics.vector.ImageVector {
     val ext = name.substringAfterLast('.', "").lowercase()
     val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).orEmpty()
     return when {

@@ -712,10 +712,9 @@ class CodeStore(private val store: Store) {
         if (modelFlow.value?.backend != backend) modelFlow.value = choices().firstOrNull { it.backend == backend }
     }
 
-    private fun humanize(err: Throwable): Throwable {
-        if (err !is IOException) return err
-        val found = errorText.find(err.message ?: "")?.groupValues?.get(1) ?: return err
-        return IllegalStateException(found, err)
+    internal fun humanize(err: Throwable): Throwable {
+        val found = if (err is IOException) errorText.find(err.message ?: "")?.groupValues?.get(1) else null
+        return if (found != null) IllegalStateException(found, err) else err
     }
 
     private fun run(block: suspend () -> Unit): Job = store.scope.launch {

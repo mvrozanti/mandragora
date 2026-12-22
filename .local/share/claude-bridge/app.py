@@ -9,6 +9,7 @@ import re
 import os
 import secrets
 import signal
+import stat
 import subprocess
 import textwrap
 import time
@@ -1782,6 +1783,82 @@ async def file_get(request: web.Request) -> web.StreamResponse:
     })
 
 
+FILES_MAX = 5000
+FILES_SECONDS = 8.0
+FOUND_MAX = 200
+FOUND_SCAN = 5000
+FOUND_EXCLUDE = (".git", "node_modules", "__pycache__", ".venv", ".direnv")
+
+
+def file_entry(path: str, name: str) -> dict:
+    try:
+        info = os.stat(path)
+    except OSError:
+        return {"name": name, "path": path, "dir": False, "size": 0, "mtime": 0, "broken": True}
+    folder = stat.S_ISDIR(info.st_mode)
+    return {"name": name, "path": path, "dir": folder, "size": 0 if folder else info.st_size, "mtime": int(info.st_mtime)}
+
+
+def list_files(folder: Path) -> tuple[list[dict], int]:
+    names = sorted(os.listdir(folder), key=lambda n: (n.startswith("."), n.lower()))
+    return [file_entry(os.path.join(folder, n), n) for n in names[:FILES_MAX]], len(names)
+
+
+# A folder on a dead mount never answers, and the thread asking it cannot be
+# stopped, so the phone is told instead of waiting on it.
+async def files_list(request: web.Request) -> web.Response:
+    folder = resolve_dir(request.query.get("path"))
+    try:
+        entries, total = await asyncio.wait_for(asyncio.to_thread(list_files, folder), FILES_SECONDS)
+    except TimeoutError:
+        return json_error(f"{folder} does not answer", 504)
+    except PermissionError:
+        return json_error(f"the desktop may not read {folder}", 403)
+    except (FileNotFoundError, NotADirectoryError):
+        return json_error(f"{folder} is no longer a folder", 404)
+    except OSError as err:
+        return json_error(f"could not read {folder}: {err.strerror}", 503)
+    parent = str(folder.parent) if folder != folder.parent else None
+    return web.json_response({"path": str(folder), "parent": parent, "home": str(HOME), "total": total, "entries": entries})
+
+
+def search_command(folder: Path, terms: list[str]) -> list[str]:
+    command = ["fd", "--fixed-strings", "--ignore-case", "--no-ignore-vcs", "--absolute-path", "--print0", "--color=never"]
+    command += [f"--max-results={FOUND_SCAN}", *(f"--exclude={name}" for name in FOUND_EXCLUDE)]
+    if any(term.startswith(".") for term in terms):
+        command.append("--hidden")
+    command += [f"--and={term}" for term in terms[1:]]
+    return [*command, "--", terms[0], str(folder)]
+
+
+def rank_found(paths: list[str], query: str) -> list[dict]:
+    wanted = query.lower()
+    entries = [file_entry(p, os.path.basename(p)) for p in (raw.rstrip("/") for raw in paths) if p]
+    entries.sort(key=lambda e: (not e["name"].lower().startswith(wanted), -e["mtime"]))
+    return entries[:FOUND_MAX]
+
+
+async def files_search(request: web.Request) -> web.Response:
+    folder = resolve_dir(request.query.get("path"))
+    query = " ".join((request.query.get("q") or "").split())
+    if not query:
+        return json_error("no query", 400)
+    try:
+        proc = await asyncio.create_subprocess_exec(*search_command(folder, query.split()), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    except OSError as err:
+        return json_error(str(err), 503)
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), FILES_SECONDS)
+        paths = os.fsdecode(out).split("\0")
+        entries = await asyncio.wait_for(asyncio.to_thread(rank_found, paths, query), FILES_SECONDS)
+    except TimeoutError:
+        return json_error(f"searching {folder} took too long", 504)
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+    return web.json_response({"path": str(folder), "home": str(HOME), "total": len([p for p in paths if p]), "entries": entries})
+
+
 async def zoxide_list(request: web.Request) -> web.Response:
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -3351,6 +3428,8 @@ def make_app() -> web.Application:
     app.router.add_get("/command", commands)
     app.router.add_get("/dir", dir_list)
     app.router.add_get("/file", file_get)
+    app.router.add_get("/files", files_list)
+    app.router.add_get("/files/search", files_search)
     app.router.add_get("/zoxide", zoxide_list)
     app.router.add_post("/upload", upload)
     app.router.add_post("/session", create_session)

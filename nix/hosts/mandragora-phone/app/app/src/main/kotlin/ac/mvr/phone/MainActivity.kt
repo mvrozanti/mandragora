@@ -47,6 +47,7 @@ import ac.mvr.phone.state.OPEN_HERE
 import ac.mvr.phone.state.Store
 import ac.mvr.phone.ui.CodeScreen
 import ac.mvr.phone.ui.FileViewer
+import ac.mvr.phone.ui.FilesScreen
 import ac.mvr.phone.ui.FindScreen
 import ac.mvr.phone.ui.HomeScreen
 import ac.mvr.phone.ui.LocalChecking
@@ -213,6 +214,7 @@ private fun routes(store: Store, go: (String) -> Unit): Map<String, @Composable 
     "voice" to { VoiceScreen(store) { go("home") } },
     "watch" to { WatchScreen(store) { go("home") } },
     "share" to { ShareScreen(store) { go("home") } },
+    "files" to { FilesScreen(store) { go("home") } },
     "clipboard" to { ClipboardScreen(store) { go("home") } },
     "ask" to { AskScreen(store) { go("home") } },
     "launch" to { LaunchScreen(store) { go("home") } },

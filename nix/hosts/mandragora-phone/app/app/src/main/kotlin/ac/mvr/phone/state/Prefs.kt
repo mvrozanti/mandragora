@@ -7,7 +7,10 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.util.UUID
 
-val CARDS = listOf("music", "inbox", "money", "hub", "code", "ask", "launch", "voice", "plugin", "watch", "share", "clipboard", "panic", "gpu", "metrics", "power", "bluetooth")
+val CARDS = listOf(
+    "music", "inbox", "money", "hub", "code", "ask", "launch", "voice", "plugin",
+    "watch", "share", "files", "clipboard", "panic", "gpu", "metrics", "power", "bluetooth",
+)
 
 class Prefs(context: Context) {
     private val sp: SharedPreferences = context.getSharedPreferences("mandragora", Context.MODE_PRIVATE)
@@ -47,6 +50,14 @@ class Prefs(context: Context) {
 
     private val clipboardMirrorFlow = MutableStateFlow(sp.getBoolean("clipboardMirror", false))
     val clipboardMirror: StateFlow<Boolean> = clipboardMirrorFlow
+
+    private val filesNewestFlow = MutableStateFlow(sp.getBoolean("filesNewest", false))
+    val filesNewest: StateFlow<Boolean> = filesNewestFlow
+
+    fun setFilesNewest(value: Boolean) {
+        filesNewestFlow.value = value
+        sp.edit().putBoolean("filesNewest", value).apply()
+    }
 
     private val voiceTaskFlow = MutableStateFlow(sp.getString("voiceTask", "transcribe") ?: "transcribe")
     val voiceTask: StateFlow<String> = voiceTaskFlow

@@ -265,6 +265,12 @@ class CodeClient(val id: String, private val baseUrl: () -> String, private val 
     suspend fun fetch(path: String, directory: String?, out: java.io.OutputStream, onProgress: (Long, Long) -> Unit = { _, _ -> }) =
         Http.download(url("/file?path=" + enc(path), directory), out, onProgress, headers())
 
+    suspend fun files(path: String): DeskFolder =
+        json.decodeFromString(Http.get(url("/files?path=" + enc(path)), headers()))
+
+    suspend fun searchFiles(path: String, query: String): DeskFolder =
+        json.decodeFromString(Http.get(url("/files/search?path=" + enc(path) + "&q=" + enc(query)), headers()))
+
     suspend fun find(query: String, limit: Int): List<CodeSession> =
         json.decodeFromString<List<CodeSession>>(Http.get(url("/find?limit=$limit&q=" + enc(query)), headers())).onEach { it.backend = id }
 
