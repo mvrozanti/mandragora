@@ -193,6 +193,11 @@ function seekBy(delta) {
   jump(Math.max(0, Math.min(length(), time() + delta)));
 }
 
+function restart() {
+  jump(0);
+  if (current() >= 0) start();
+}
+
 function toggleRepeat() {
   repeatMode = repeatMode ? 0 : 1;
   $('repeat').setAttribute('aria-pressed', String(repeatMode === 1));
@@ -326,6 +331,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'W') seekBy(SEEK_BIG);
   else if (e.key === 'b') seekBy(-SEEK_SMALL);
   else if (e.key === 'B') seekBy(-SEEK_BIG);
+  else if (e.key === '0') restart();
   else if (e.key === 'r') toggleRepeat();
   else if (e.key === 's') toggleShuffle();
   else if (e.key === '<') step(-1);
