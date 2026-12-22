@@ -23,6 +23,9 @@ nix/hosts/mandragora-vps/compose/trade/deploy.sh
 The palette follows `setbg` through `/api/theme`, proxied by `nginx.conf` to the
 desktop bridge with a 204 fallback when the desktop sleeps (docs/design-system.md).
 
-`static/directions.html` is the two-direction deck (equity chart vs ledger) made
-for the rules page; it reads the rules page's three files. Link a direction with
-`#d=1` or `#d=2`, and add `&vp=phone` for the phone frame.
+`static/directions.html` is the ten-direction deck for the machine page: ten ways to
+show one strategy (card, row, line, strip, ballot, page, dot, recipe, bar, log entry).
+It reads `deck.json`, a one-off export with each strategy's money inside every
+stretch and in 2026 and its spells in BTC; deploy.sh copies it from algotrading's
+data/machine/page/ when present. Link a direction with `#start`, `#ledger`, …, and
+add `/phone` for the phone frame (`#start/phone`).

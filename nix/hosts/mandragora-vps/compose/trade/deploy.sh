@@ -20,6 +20,8 @@ done
 # the strategy machine's leaderboard and paper record (index.html); algotrading's nightly run also pushes this file
 [ -s "$MACHINE_PAGE/machine.json" ] || deploy_refuse "$MACHINE_PAGE/machine.json missing: run algotrading's scripts/machine/page.py"
 cp "$MACHINE_PAGE/machine.json" "$HERE/static/machine.json"
+# the direction deck's data (directions.html), while a page redesign is under review; optional
+if [ -s "$MACHINE_PAGE/deck.json" ]; then cp "$MACHINE_PAGE/deck.json" "$HERE/static/deck.json"; else rm -f "$HERE/static/deck.json"; fi
 
 deploy_mkdir static
 deploy_rsync "$HERE/docker-compose.yml" :
