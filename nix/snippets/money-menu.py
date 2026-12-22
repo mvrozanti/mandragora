@@ -55,8 +55,22 @@ FETCH_ERRORS = (OSError, ValueError, KeyError, TypeError, IndexError, ZeroDivisi
 COINGECKO = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd,brl"
 BINANCE = "https://api.binance.com"
 MEMPOOL_PRICES = "https://mempool.space/api/v1/prices"
-BLOCKSCOUT = "https://eth.blockscout.com/api/v2"
-BLOCKSCOUT_MAX_PAGES = 5
+ETHEREUM_RPCS = [
+    "https://ethereum-rpc.publicnode.com",
+    "https://1rpc.io/eth",
+]
+# Nodes cannot list an address's tokens, so a token missing here is not counted.
+ETHEREUM_TOKENS = [
+    ("USDT", "0xdAC17F958D2ee523a2206206994597C13D831ec7", 6),
+    ("USDC", "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", 6),
+    ("DAI", "0x6B175474E89094C44Da98b954EedeAC495271d0F", 18),
+    ("WETH", "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", 18),
+    ("WBTC", "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599", 8),
+    ("LINK", "0x514910771AF9Ca656af840dff83E8264EcF986CA", 18),
+    ("PAXG", "0x45804880De22913dAFE09f4980848ECE6EcbAf78", 18),
+    ("PENDLE", "0x808507121B80c02388fAd14726482e061B8da827", 18),
+    ("POL", "0x455e53CBB86018Ac2B8092FdCd39d8444aFFC3F6", 18),
+]
 HL_INFO = "https://api.hyperliquid.xyz/info"
 BCB_CDI = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json"
 HYPEREVM_RPC = "https://rpc.hyperliquid.xyz/evm"
@@ -701,36 +715,20 @@ def fetch_basis():
         return None, error or f"rates missing: {problem}"
 
 
-def blockscout_tokens(address):
-    items = []
-    params = {"type": "ERC-20"}
-    for _ in range(BLOCKSCOUT_MAX_PAGES):
-        page = http_json(f"{BLOCKSCOUT}/addresses/{address}/tokens?{urllib.parse.urlencode(params)}", timeout=20)
-        items += page.get("items", [])
-        if not page.get("next_page_params"):
-            break
-        params = {"type": "ERC-20", **page["next_page_params"]}
-    return items
-
-
 def fetch_ethereum(prices, address):
-    holdings = []
-    try:
-        info = http_json(f"{BLOCKSCOUT}/addresses/{address}", timeout=20)
-        wei = int(info.get("coin_balance") or 0)
-        if wei:
-            rate = usd_price(prices, "ETH") or float(info.get("exchange_rate") or 0) or None
-            amount = wei / 1e18
-            holdings.append(holding("native", "ETH", amount, amount * rate if rate else None))
-        for item in blockscout_tokens(address):
-            token = item.get("token") or {}
-            if not token.get("exchange_rate") or token.get("reputation") not in (None, "ok"):
-                continue
-            amount = int(item["value"]) / 10 ** int(token.get("decimals") or 0)
-            if amount > 0:
-                holdings.append(holding("erc-20", token.get("symbol") or "?", amount, amount * float(token["exchange_rate"])))
-    except FETCH_ERRORS as error:
-        return venue("ethereum", "Ethereum", error=str(error))
+    problems = []
+    for url in ETHEREUM_RPCS:
+        try:
+            native, *balances = evm_balances(url, address, ETHEREUM_TOKENS)
+            break
+        except FETCH_ERRORS as error:
+            problems.append(f"{urllib.parse.urlsplit(url).hostname}: {error}")
+    else:
+        return venue("ethereum", "Ethereum", error="; ".join(problems))
+    holdings = [priced(prices, "native", "ETH", native / 1e18)] if native else []
+    for (symbol, _, decimals), raw in zip(ETHEREUM_TOKENS, balances):
+        if raw:
+            holdings.append(priced(prices, "erc-20", symbol, raw / 10**decimals))
     return venue("ethereum", "Ethereum", holdings)
 
 
@@ -794,11 +792,15 @@ def evm_rpc(url, calls):
     return results
 
 
-def fetch_hyperevm(prices, address):
+def evm_balances(url, address, tokens):
     owner = address[2:].lower().rjust(64, "0")
     calls = [("eth_getBalance", [address, "latest"])]
-    calls += [("eth_call", [{"to": contract, "data": BALANCE_OF + owner}, "latest"]) for _, contract, _ in HYPEREVM_TOKENS]
-    native, *balances = evm_rpc(HYPEREVM_RPC, calls)
+    calls += [("eth_call", [{"to": contract, "data": BALANCE_OF + owner}, "latest"]) for _, contract, _ in tokens]
+    return evm_rpc(url, calls)
+
+
+def fetch_hyperevm(prices, address):
+    native, *balances = evm_balances(HYPEREVM_RPC, address, HYPEREVM_TOKENS)
     holdings = [priced(prices, "evm", "HYPE", native / 1e18)] if native else []
     for (symbol, _, decimals), raw in zip(HYPEREVM_TOKENS, balances):
         if raw:
