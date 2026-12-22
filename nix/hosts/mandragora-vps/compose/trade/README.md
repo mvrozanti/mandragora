@@ -3,8 +3,11 @@
 Static slot in the shape of `cv`: one nginx serves `./static/` at
 `https://trade.${MVR_AC:-mvr.ac}`, behind Authelia (`two_factor`).
 
-- `static/index.html`: what algotrading's strategy machine holds now (both
-  leaderboards, today's decision of each leader) and its paper record. It reads
+- `static/index.html`: the race. Each leader of algotrading's strategy machine is
+  a line of money in reais, week by week through 2026 (never scored) or month by
+  month inside any of the 20 scored stretches, beside payday buying, the CDB alone
+  and the money paid in; picking a line opens the strategy. Below it, today's
+  decisions and the paper record. It reads
   `machine.json`, built by `~/Projects/algotrading` (`scripts/machine/page.py`,
   run by the nightly `strategy-machine-paper` timer, which also pushes the file
   straight to the server's `static/`).
