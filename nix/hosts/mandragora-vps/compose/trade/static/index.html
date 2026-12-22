@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>trade · what BTC rules made</title>
+<title>trade · what the machine holds now</title>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/components.css">
 <script src="/theme.js" data-endpoint="/api/theme" data-poll="0"></script>
@@ -11,43 +11,41 @@
 :root{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--mv-bg);color:var(--mv-text);font:16px/1.55 var(--mv-font-sans);overflow-x:clip}
-h1,h2{font-weight:650;line-height:1.08;margin:0}
+h1,h2,h3{font-weight:650;line-height:1.08;margin:0}
 h1{font-size:clamp(28px,4.2vw,46px);max-width:24ch}
 h2{font-size:clamp(22px,2.8vw,30px);margin-bottom:8px}
+h3{font-size:15px;color:var(--mv-text-dim);font-weight:600;margin:4px 0 -4px}
+a{color:var(--mv-accent)}
 .wrap{max-width:1240px;margin:0 auto;padding:0 20px}
 .band{background:var(--mv-accent-soft);padding:34px 0 28px}
-.band p{max-width:70ch;margin:14px 0 0;color:var(--mv-text-dim)}
-.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;margin-top:22px}
+.band p{max-width:72ch;margin:14px 0 0;color:var(--mv-text-dim)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;margin-top:22px}
 .fig{background:var(--mv-bg-raised);border-radius:var(--mv-radius-2);padding:14px 16px}
 .fig b{display:block;font-size:clamp(24px,2.8vw,34px);line-height:1.1;color:var(--mv-accent)}
+.fig b.cdb{color:var(--mv-tone-3)}
 .fig span{font-size:14px;color:var(--mv-text-dim)}
 section{padding:32px 0 8px}
-.lead{color:var(--mv-text-dim);max-width:72ch;margin:0 0 16px}
+.lead{color:var(--mv-text-dim);max-width:76ch;margin:0 0 16px}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px;align-items:center}
-button,select{font:inherit;font-size:16px;min-height:44px;padding:8px 14px;border-radius:var(--mv-radius-1);border:1px solid var(--mv-line);background:var(--mv-bg-raised);color:var(--mv-text);cursor:pointer}
+button{font:inherit;font-size:16px;min-height:44px;padding:8px 14px;border-radius:var(--mv-radius-1);border:1px solid var(--mv-line);background:var(--mv-bg-raised);color:var(--mv-text);cursor:pointer}
 button[aria-pressed=true]{background:var(--mv-accent);color:var(--mv-on-accent);border-color:var(--mv-accent)}
-button:focus-visible,select:focus-visible,summary:focus-visible{outline:none;box-shadow:var(--mv-focus)}
-.tbl{width:100%;border-collapse:collapse;font-size:15px}
-.tbl th,.tbl td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--mv-line);vertical-align:top}
-.tbl th{font-weight:600;color:var(--mv-text-dim);font-size:14px}
-.tbl td b{font-size:19px;display:block}
-.tbl td span{font-size:13px;color:var(--mv-text-dim)}
-.scroll{overflow-x:auto}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:none;box-shadow:var(--mv-focus)}
 .good{color:var(--mv-accent)}.bad{color:var(--mv-down)}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr));gap:14px}
 .card{background:var(--mv-bg-elevated);border:1px solid var(--mv-line);border-radius:var(--mv-radius-2);padding:16px;display:flex;flex-direction:column;gap:9px}
 .top{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px}
 .chip{border:1px solid var(--mv-line);border-radius:var(--mv-radius-pill);padding:2px 10px;color:var(--mv-text-dim)}
-.chip.buy{background:var(--mv-accent);color:var(--mv-on-accent);border-color:var(--mv-accent);font-weight:650}
-.chip.sell{background:var(--mv-down);color:var(--mv-bg);border-color:var(--mv-down);font-weight:650}
-.chip.now{border-color:var(--mv-tone-3);color:var(--mv-tone-3)}
-.when{margin:0;padding:0;list-style:none;font-weight:600}
+.chip.btc{background:var(--mv-accent);color:var(--mv-on-accent);border-color:var(--mv-accent);font-weight:650}
+.chip.cdb{border-color:var(--mv-tone-3);color:var(--mv-tone-3);font-weight:650}
+.chip.rank{color:var(--mv-text);font-weight:650}
+.when{margin:0;padding:0;list-style:none;font-weight:600;font-size:15px}
 .when li+li::before{content:"and ";font-weight:400;color:var(--mv-text-dim)}
 .money{font-size:15px}
 .money b{font-size:26px;line-height:1.1}
-.strip{display:flex;align-items:center;gap:1px;height:48px}
-.strip i{flex:1;max-width:12px;display:block;background:var(--mv-accent);border-radius:2px}
+.strip{display:flex;align-items:flex-end;gap:2px;height:52px;border-bottom:1px solid var(--mv-line)}
+.strip i{flex:1;display:block;background:var(--mv-accent);border-radius:2px 2px 0 0}
 .strip i.n{background:var(--mv-down)}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--mv-text-dim);margin-top:-6px}
 .small{font-size:14px;color:var(--mv-text-dim)}
 .more{margin:18px 0}
 details{max-width:80ch;margin:12px 0 40px}
@@ -57,95 +55,97 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 </head>
 <body>
 <div class="band"><div class="wrap">
-<h1 id="headline">What each BTC rule made</h1>
-<p>Every rule here was found using data up to the end of 2021 only. The money figures are what it made trading from January 2022 to <span class="asof"></span>, years the search never saw. A buy rule buys BTC the day after it fires, holds for a set time, then sells; a sell rule sells BTC short the same way. 0.1% fee each way; the money sits in cash between trades.</p>
+<h1>What the strategy machine holds now</h1>
+<p>It searches day and night for ways to beat buying BTC on payday. Every strategy gets the same money on the same days as payday buying, <span class="pile"></span> at the start and <span class="pay"></span> on the 1st and 15th, in reais with fees and taxes, and on any day holds either BTC or a CDB paying CDI. It is judged on 20 four-year stretches from 2012 to 2025; 2026 is never used to judge, so it shows how each one does on days it never saw.</p>
 <div class="figs" id="figs"></div>
 </div></div>
 
 <div class="wrap">
 <section>
-<h2>Rule sets, January 2022 to now</h2>
-<p class="lead">$1,000 split equally across each set. "Random days" places the same number of trades on random dates in the same years: a rule set is only worth anything if it beats that.</p>
-<div class="scroll"><table class="tbl" id="sets"></table></div>
+<h2 id="paper-h">On paper, live</h2>
+<p class="lead">Every night the ten best of each kind join, and each one's decision for the next day is written down before the price moves; nothing is ever rewritten. Each runs from the day after it joined with <span class="pile"></span> and <span class="pay"></span> every payday, against payday buying with the same money on the same days.</p>
+<div class="cards" id="paper"></div>
+<button class="more" id="paper-more" hidden>Show all</button>
 </section>
 
 <section>
-<h2>Every rule</h2>
-<p class="lead">"On now" means the rule fires today or a trade it opened is still running.</p>
-<div class="bar">
-<button data-side="buy" aria-pressed="true">Buy</button><button data-side="sell" aria-pressed="true">Sell short</button>
-<span id="hbar"></span>
-<button id="now" aria-pressed="false">On now</button>
-<select id="sort" aria-label="sort"><option value="post">by money since 2022</option><option value="edge">by money over random days</option><option value="pre">by average trade to 2021</option><option value="n">by number of trades since 2022</option></select>
-</div>
-<p class="small" id="count"></p>
-<div class="cards" id="cards"></div>
-<div class="more"><button id="more">Show 30 more</button></div>
+<h2>Leaderboard</h2>
+<p class="lead">The ten best strategies of each kind, one per idea (the series they buy on), best first. The bars are the 20 four-year stretches, oldest first: how much more each one ended with than payday buying.</p>
+<div class="bar" id="fronts"></div>
+<p class="small" id="front-about"></p>
+<div class="cards" id="leaders"></div>
 </section>
 
 <details>
-<summary>How these were found and tested</summary>
-<p><b>Where the rules come from.</b> A search over about 170 series (BTC price and on-chain data, stocks, gold, oil, rates, money supply, the Fed's balance sheet, fear and greed, the calendar, the presidential cycle, wars and tariffs) tried every one and two conditions together, and the most promising three and four, for what BTC did over the next 7 days to 1 year. It ran on data up to the end of 2021 only.</p>
-<p><b>Which rules are shown.</b> For each hold and side: the 10 that made the most money up to 2021, the 10 the search scored as the strongest pattern, the 10 that made the most since 2022 (picked by looking at those years, so expect them to look better than they will), and the 10 best that are on now.</p>
-<p><b>How a trade works.</b> Signals are read on data as it was known that day. The trade opens at the next day's close, so nothing is bought on information that came later. No new trade while one is open. A short that would lose more than everything is closed at zero; the cost of borrowing for a short is left out.</p>
-<p><b>What this cannot tell you.</b> 2022 to now is one stretch: a crash, a recovery, and BTC ending about where it started. Rules in the same set often share conditions and trade on the same days, so ten rules are not ten independent bets.</p>
+<summary>How the numbers are made</summary>
+<p>Fees are 0.2% a trade. The CDB pays the real CDI from the central bank, and its interest is taxed at 20%. Selling more than R$35,000 of BTC in a month pays 15% of that month's gain; a strategy marked "no tax" never sells more than R$35,000 at a gain in a month. A decision taken at one day's close is traded at the next day's close.</p>
+<p>A strategy's score is half its typical stretch plus half its worst, so one lucky stretch cannot carry it. The random-dates check runs each strategy again 64 times with the same spells in BTC, the same number of trades and the same holding lengths, shuffled to random dates: what those copies make is what the time in BTC alone would have made, and the difference is what its timing earned.</p>
+<p>The search is deterministic: the same data gives the same leaderboard. <a href="/rules.html">The earlier rule search</a> (single rules found up to 2021, traded since 2022) is still here.</p>
 </details>
 </div>
 
 <script>
 {
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const pct=(x,d=1)=>x==null?"–":(x>0?"+":"")+(x*100).toFixed(d)+"%";
-const usd=g=>"$"+Math.round(1000*g).toLocaleString("en-US");
-const H=[7,30,90,180,365],HL={7:"7 days",30:"30 days",90:"3 months",180:"6 months",365:"1 year"};
-const TAG={"best by money to 2021":"best backtest to 2021","strongest pattern":"strongest pattern to 2021","best since 2022":"best since 2022, picked looking back","on now":""};
-let R=[],S={},st={h:0,side:{buy:true,sell:true},now:false,n:30};
-const cls=(g,r)=>g>r?"good":"bad";
-const card=r=>{
- const p=r.post,mv=p.moves||[],mx=Math.max(...mv.map(Math.abs),.01);
- const bars=mv.map((v,i)=>`<i class="${v<0?'n':''}" style="height:${Math.max(4,Math.abs(v)/mx*100)}%" title="${esc(p.dates[i])}: ${pct(v)}"></i>`).join('');
- const now=r.open?`<span class="chip now">in a trade since ${esc(r.open[0])}, closes ${esc(r.open[1])}</span>`:r.today?'<span class="chip now">fires today</span>':'';
- const tags=r.tags.map(t=>TAG[t]).filter(Boolean).map(t=>`<span class="chip">${esc(t)}</span>`).join('');
- const after=p.n?`<div class="money"><b class="${cls(p.grow,p.rand)}">${usd(p.grow)}</b> from $1,000 since 2022 · random days ${usd(p.rand)}</div>
- <div class="small">${p.n} trade${p.n>1?'s':''}, ${p.won} won · average trade ${pct(p.avg)} · worst ${pct(p.worst)} · best ${pct(p.best)}</div>
- <div class="strip" aria-label="result of each trade since 2022">${bars}</div>`:'<div class="money">Has not fired since 2022.</div>';
- return `<article class="card"><div class="top"><span class="chip ${r.side}">${r.side=='buy'?'BUY':'SELL SHORT'}</span><span class="chip">hold ${esc(r.hold)}</span>${now}</div>
- <ul class="when">${r.when.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>
- ${after}
- <div class="small">Up to 2021, where it was found: ${r.pre.n} trades, ${r.pre.won} won, average trade ${pct(r.pre.avg)}</div>
- ${tags?`<div class="top">${tags}</div>`:''}</article>`};
+const brl=v=>"R$"+Math.round(v).toLocaleString("en-US");
+const sbrl=v=>(v>=0?"+":"−")+"R$"+Math.abs(Math.round(v)).toLocaleString("en-US");
+const pct=x=>x==null?"–":(x>=0?"+":"−")+Math.abs(x*100).toFixed(Math.abs(x)>=1?0:1).replace(/\B(?=(\d{3})+(?!\d))/g,",")+"%";
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const day=s=>{const[y,m,d]=s.split("-");return `${+d} ${MON[m-1]} ${y}`};
+const mon=s=>{const[y,m]=s.split("-");return `${MON[m-1]} ${y}`};
+const big=n=>n>=1e6?(n/1e6).toFixed(1)+" million":n.toLocaleString("en-US");
+let J,st={front:"cycle",paperAll:false};
+const now=b=>b==null?"":b?'<span class="chip btc">holds BTC</span>':'<span class="chip cdb">in the CDB</span>';
+const rule=r=>`<h3>Buy BTC when</h3><ul class="when">${r.buy_when.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>
+ <h3>Back to the CDB</h3><ul class="when">${r.sell_when.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>
+ <div class="small">or after ${r.hold} days${r.stop?`, or once BTC closes ${Math.round(r.stop*100)}% below its best since buying`:""}${r.tax_aware?"; never sells more than R$35,000 at a gain in a month, so no tax":""}</div>`;
+const paperCard=p=>{
+ const money=p.value==null?'<div class="money">Starts trading tomorrow.</div>':
+  `<div class="money"><b class="${p.value>=p.payday?"good":"bad"}">${sbrl(p.value-p.payday)}</b> vs payday buying</div>
+   <div class="small">${brl(p.value)} now · payday buying ${brl(p.payday)}</div>`;
+ return `<article class="card"><div class="top">${now(p.in_btc)}<span class="chip">${esc(J.fronts[p.front]?.name||p.front)}</span><span class="chip">since ${day(p.since)}</span></div>${money}${rule(p.rule)}</article>`};
+const strip=(L,F)=>{
+ const h=L.windows.map(v=>Math.log1p(v)),mx=Math.max(...h.map(Math.abs),.01);
+ return `<div class="strip" aria-label="what it ended with over payday buying in each four-year stretch">${h.map((v,i)=>`<i class="${v<0?"n":""}" style="height:${Math.max(4,Math.abs(v)/mx*100)}%" title="${mon(F.windows[i][0])} – ${mon(F.windows[i][1])}: ${pct(L.windows[i])}"></i>`).join("")}</div>
+ <div class="axis"><span>${mon(F.windows[0][0])}</span><span>${mon(F.windows.at(-1)[0])} start</span></div>`};
+const leaderCard=(L,i,F)=>{
+ const luck=L.beats_luck==null?'<div class="small">Random-dates check: waiting its turn.</div>':
+  `<div class="small">The same time in BTC on random dates: typical stretch ${pct(L.luck_typical)}, 2026 ${brl(L.luck_fresh_value)}. Its timing beat ${Math.round(L.beats_luck*100)}% of 64 such copies.</div>`;
+ return `<article class="card"><div class="top"><span class="chip rank">#${i+1}</span>${now(L.in_btc)}<span class="chip">${L.trades} trades, in BTC ${Math.round(L.in_market*100)}% of the time</span></div>
+ <div class="money"><b class="${L.typical>=0?"good":"bad"}">${pct(L.typical)}</b> vs payday buying in a typical stretch</div>
+ <div class="small">Worst stretch ${pct(L.worst)} (${mon(L.worst_from)} – ${mon(L.worst_to)}) · ahead in ${L.ahead} of ${F.windows.length}</div>
+ ${strip(L,F)}
+ <div class="money">2026, never used to judge: <b class="${L.fresh_value>=F.fresh_payday?"good":"bad"}">${brl(L.fresh_value)}</b></div>
+ <div class="small">payday buying ${brl(F.fresh_payday)}, from ${brl(F.fresh_paid)} paid in since ${day(F.fresh_from)}</div>
+ ${luck}${rule(L.rule)}</article>`};
 const draw=()=>{
- let L=R.filter(r=>st.side[r.side]&&(!st.h||r.h==st.h)&&(!st.now||r.today||r.open));
- const so=document.getElementById('sort').value;
- const key={post:r=>r.post.grow,edge:r=>r.post.grow-r.post.rand,pre:r=>r.pre.avg,n:r=>r.post.n}[so];
- L.sort((a,b)=>key(b)-key(a));
- document.getElementById('count').textContent=`${L.length} rules`;
- document.getElementById('cards').innerHTML=L.slice(0,st.n).map(card).join('')||'<p class="small">No rule matches.</p>';
- document.getElementById('more').hidden=L.length<=st.n;
- document.getElementById('hbar').innerHTML=[0,...H].map(h=>`<button data-h="${h}" aria-pressed="${st.h==h}">${h?HL[h]:'any hold'}</button>`).join(' ');
- for(const b of document.querySelectorAll('button[data-side]'))b.setAttribute('aria-pressed',st.side[b.dataset.side]);
- document.getElementById('now').setAttribute('aria-pressed',st.now);
+ const F=J.fronts[st.front];
+ document.getElementById("fronts").innerHTML=Object.entries(J.fronts).map(([k,f])=>`<button data-front="${k}" aria-pressed="${k==st.front}">${esc(f.name)}</button>`).join("");
+ document.getElementById("front-about").textContent=F?`${F.about} ${big(F.simulated)} strategies simulated since ${day(F.began.slice(0,10))}; the best last improved ${day(F.improved.slice(0,10))} at ${F.improved.slice(11,16)}.`:"";
+ document.getElementById("leaders").innerHTML=F?F.leaders.map((L,i)=>leaderCard(L,i,F)).join(""):"";
+ const P=[...J.paper].sort((a,b)=>((b.value??0)-(b.payday??0))-((a.value??0)-(a.payday??0)));
+ document.getElementById("paper").innerHTML=(st.paperAll?P:P.slice(0,6)).map(paperCard).join("")||'<p class="small">Nothing on paper yet.</p>';
+ const more=document.getElementById("paper-more");more.hidden=st.paperAll||P.length<=6;more.textContent=`Show all ${P.length}`;
 };
-const cell=c=>c&&c.trades?`<b class="${cls(c.grow,c.rand)}">${usd(c.grow)}</b><span>random days ${usd(c.rand)} · ${c.trades.toLocaleString('en-US')} trades</span>`:'<span>never fired</span>';
 const start=async()=>{
- [R,S]=await Promise.all([fetch('strategies.json').then(r=>r.json()),fetch('summary.json').then(r=>r.json())]);
- for(const e of document.querySelectorAll('.asof'))e.textContent=S.asof;
- const G=S.groups;
- const best=G.reduce((a,g)=>g.sets.money.grow>a.sets.money.grow?g:a);
- const beat=G.filter(g=>g.sets.money.trades&&g.sets.money.grow>g.sets.money.rand).length;
- document.getElementById('figs').innerHTML=[
-  [usd(S.hold_btc),`$1,000 in BTC on 1 Jan 2022, held to ${S.asof}`],
-  [usd(best.sets.money.grow),`the 10 best ${best.side} rules (hold ${best.hold}) by their backtest to 2021; random days ${usd(best.sets.money.rand)}`],
-  [`${beat} of ${G.length}`,`rule sets (picked by backtest to 2021) that beat the same trades on random days`]
- ].map(([b,t])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(t)}</span></div>`).join('');
- document.getElementById('sets').innerHTML='<tr><th>Rule</th><th>10 best backtests to 2021</th><th>10 strongest patterns</th><th>Every rule found</th></tr>'+
-  G.map(g=>`<tr><td><b>${g.side=='buy'?'Buy':'Sell short'}</b><span>hold ${esc(g.hold)}</span></td><td>${cell(g.sets.money)}</td><td>${cell(g.sets.score)}</td><td>${cell(g.sets.all)}<span> · ${g.sets.all.rules.toLocaleString('en-US')} rules</span></td></tr>`).join('');
+ J=await fetch("machine.json").then(r=>r.json());
+ for(const e of document.querySelectorAll(".pile"))e.textContent=brl(J.pile);
+ for(const e of document.querySelectorAll(".pay"))e.textContent=brl(J.pay);
+ const first=J.paper.reduce((a,p)=>p.since<a?p.since:a,J.asof);
+ document.getElementById("paper-h").textContent=`On paper, live since ${day(first)}`;
+ const lead=k=>J.fronts[k]?.leaders[0];
+ const held=J.paper.filter(p=>p.in_btc).length;
+ const sim=Object.values(J.fronts).reduce((a,f)=>a+f.simulated,0);
+ const fig=(k,label)=>{const L=lead(k);return L?[L.in_btc?"Hold BTC":"Stay in the CDB",`the best ${label} strategy, for the day after ${day(J.asof)}`,L.in_btc?"":"cdb"]:null};
+ document.getElementById("figs").innerHTML=[fig("cycle","cycle"),fig("short","2–4 week"),
+  [`${held} of ${J.paper.length}`,"strategies on paper that hold BTC now",""],
+  [big(sim),`strategies simulated so far; page updated ${day(J.built.slice(0,10))} ${J.built.slice(11)}`,""]
+ ].filter(Boolean).map(([b,t,c])=>`<div class="fig"><b class="${c}">${esc(b)}</b><span>${esc(t)}</span></div>`).join("");
  draw();
 };
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
- if(b.dataset.h!=null){st.h=+b.dataset.h;st.n=30}else if(b.dataset.side){st.side[b.dataset.side]=!st.side[b.dataset.side];st.n=30}else if(b.id=='now'){st.now=!st.now;st.n=30}else if(b.id=='more'){st.n+=30}else return;draw()});
-document.getElementById('sort').addEventListener('change',()=>{st.n=30;draw()});
-start().catch(()=>{document.getElementById('count').textContent='The data did not load.'});
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+ if(b.dataset.front){st.front=b.dataset.front}else if(b.id=="paper-more"){st.paperAll=true}else return;draw()});
+start().catch(()=>{document.getElementById("figs").innerHTML='<p>The data did not load.</p>'});
 }
 </script>
 </body>

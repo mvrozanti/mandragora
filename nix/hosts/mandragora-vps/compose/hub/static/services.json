@@ -62,7 +62,7 @@
     { "name": "smartdca", "host": "smartdca.mvr.ac", "group": "money", "desc": "payday oracle · buy BTC or hold CDB", "access": "priv", "where": "desk" },
 
     { "name": "fin", "host": "fin.mvr.ac", "group": "money", "desc": "algotrading paper-trade live", "access": "open", "where": "vps" },
-    { "name": "trade", "host": "trade.mvr.ac", "group": "money", "desc": "BTC pattern atlas \u00b7 statements vs chance", "access": "priv", "where": "vps" },
+    { "name": "trade", "host": "trade.mvr.ac", "group": "money", "desc": "strategy machine \u00b7 leaderboard + paper, live", "access": "priv", "where": "vps" },
     { "name": "ofin", "host": "ofin.mvr.ac", "group": "money", "desc": "perguntas sobre o dinheiro · extratos e faturas Itaú", "access": "priv", "where": "vps" },
     { "name": "jade", "host": "jade.mvr.ac", "group": "money", "desc": "self-hosted jade pin oracle · replaces blkstrm.com/pn", "access": "open", "where": "vps" },
 
