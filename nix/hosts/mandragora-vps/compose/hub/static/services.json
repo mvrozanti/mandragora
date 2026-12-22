@@ -54,6 +54,7 @@
 
     { "name": "chess lens", "host": "chess.mvr.ac", "group": "lab", "desc": "chess.com → stockfish → clickhouse", "access": "priv", "where": "vps" },
     { "name": "lenia", "host": "lenia.mvr.ac", "group": "lab", "desc": "continuous cellular automaton · webgl2", "access": "open", "where": "vps" },
+    { "name": "hunt", "host": "hunt.mvr.ac", "group": "lab", "desc": "rare cellular automaton rules · finds + schedule", "access": "priv", "where": "desk" },
     { "name": "fly brain", "host": "fly.mvr.ac", "url": "https://fly.mvr.ac/simulator.html#brain", "group": "lab", "desc": "MaleCNS connectome · 211,577 neurons · needs fly-brain daemon", "access": "priv", "where": "desk" },
     { "name": "slither sim", "host": "slither.mvr.ac", "url": "https://slither.mvr.ac/simulator.html", "group": "lab", "desc": "browser sim + dashboard", "access": "priv", "where": "desk" },
     { "name": "manifold", "host": "manifold.mvr.ac", "group": "lab", "desc": "software maps · frozen layout · semantic zoom", "access": "open", "where": "vps" },

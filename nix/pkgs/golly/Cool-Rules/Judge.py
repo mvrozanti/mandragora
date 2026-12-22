@@ -49,7 +49,7 @@ def judged():
 
 def queue():
     files = []
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=True):  # Hunt/ is a link to the hunt's finds
         dirnames.sort()
         for name in sorted(filenames):
             if name.endswith(".rle"):

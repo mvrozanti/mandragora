@@ -67,6 +67,10 @@ let
       s = ../../../agent-skills/convince;
     }
     {
+      n = "hunt";
+      s = ../../../agent-skills/hunt;
+    }
+    {
       n = "sanity";
       s = ../../../agent-skills/sanity;
     }

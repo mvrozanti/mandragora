@@ -70,6 +70,7 @@ in
     ../../modules/services/hub-services.nix
     ../../modules/services/bitcoind.nix
     ../../modules/services/btc-wealth-flow.nix
+    ../../modules/services/ca-hunt.nix
     ../../modules/services/claude-web.nix
     ../../modules/services/cc-pocket.nix
     ../../modules/services/phone-bridge.nix

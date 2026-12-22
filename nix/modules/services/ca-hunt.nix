@@ -1,0 +1,45 @@
+{ pkgs, ... }:
+
+let
+  # Built and linked by the project's own install.sh, so changing the hunt needs no switch.
+  runtime = ".local/state/ca-hunt/runtime";
+in
+{
+  mandragora.hub.services.ca-hunt = {
+    port = 6694;
+    userService = true;
+    # The engine measured 80 MB on 16 threads, the portal about 30 MB.
+    memoryMax = "2G";
+    systemd = {
+      description = "hunt.mvr.ac — portal, schedule and search for rare cellular automaton rules";
+      wantedBy = [ "default.target" ];
+      unitConfig.ConditionPathExists = "%h/${runtime}/bin/hunt";
+      path = [
+        "/run/current-system/sw"
+        "/etc/profiles/per-user/m"
+      ];
+      environment = {
+        HUNT_HOST = "0.0.0.0";
+        HUNT_PORT = "6694";
+      };
+      serviceConfig = {
+        ExecStart = "%h/${runtime}/bin/hunt serve";
+        Restart = "on-failure";
+        RestartSec = "10s";
+        # Everything else on the desktop goes first: idle CPU class, first in line for the OOM killer.
+        CPUSchedulingPolicy = "idle";
+        IOSchedulingClass = "idle";
+        Nice = 19;
+        MemorySwapMax = 0;
+        OOMScoreAdjust = 1000;
+        TimeoutStopSec = "20s";
+      };
+    };
+  };
+
+  environment.systemPackages = [
+    (pkgs.writeShellScriptBin "hunt" ''
+      exec "$HOME/${runtime}/bin/hunt" "$@"
+    '')
+  ];
+}
