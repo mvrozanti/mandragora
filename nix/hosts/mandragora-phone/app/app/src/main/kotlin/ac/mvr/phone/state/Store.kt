@@ -64,6 +64,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 
 interface PlayerHost {
     fun useRemote()
@@ -125,6 +126,10 @@ class Store(private val app: Application) {
     val clipboard = ClipboardStore(this)
     val find = FindStore(this)
     val code = CodeStore(this)
+    val dictation = Dictation(
+        scope, File(app.filesDir, "said.m4a"),
+        transcribe = { bridge.transcribe(it).text.trim() }, deliver = { into, text -> code.dictated(into, text) }, report = { report(code.humanize(it)) },
+    )
     val talk = TalkStore(this)
     val photos = PhoneMediaStore(app, PhoneMediaApi { "http://$desktopIp:${port({ it.bridge }, BuildConfig.BRIDGE_PORT)}" })
     val music = MusicMirrorStore(app, bridge) { photos.refreshAllowed() }

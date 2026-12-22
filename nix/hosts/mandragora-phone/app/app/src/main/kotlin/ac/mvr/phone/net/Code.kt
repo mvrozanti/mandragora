@@ -1,11 +1,9 @@
 package ac.mvr.phone.net
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.job
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
@@ -388,24 +386,25 @@ class CodeClient(val id: String, private val baseUrl: () -> String, private val 
         val builder = Request.Builder().url(url("/event", directory)).header("Accept", "text/event-stream")
         headers().forEach { (k, v) -> builder.header(k, v) }
         val call = client.newCall(builder.build())
-        currentCoroutineContext().job.invokeOnCompletion { call.cancel() }
-        call.execute().use { response ->
-            if (!response.isSuccessful) throw IOException("${response.code} /event")
-            val source = response.body?.source() ?: throw IOException("empty event stream")
-            val data = StringBuilder()
-            while (true) {
-                val line = source.readUtf8Line() ?: break
-                if (line.isEmpty()) {
-                    if (data.isNotEmpty()) {
-                        val payload = data.toString()
-                        data.setLength(0)
-                        val obj = runCatching { json.parseToJsonElement(payload).jsonObject }.getOrNull()
-                        val type = obj?.get("type")?.jsonPrimitive?.contentOrNull
-                        if (obj != null && type != null) emit(CodeEvent(type, obj["properties"]?.jsonObject ?: JsonObject(emptyMap())))
+        whileWanted(call) {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw IOException("${response.code} /event")
+                val source = response.body?.source() ?: throw IOException("empty event stream")
+                val data = StringBuilder()
+                while (true) {
+                    val line = source.readUtf8Line() ?: break
+                    if (line.isEmpty()) {
+                        if (data.isNotEmpty()) {
+                            val payload = data.toString()
+                            data.setLength(0)
+                            val obj = runCatching { json.parseToJsonElement(payload).jsonObject }.getOrNull()
+                            val type = obj?.get("type")?.jsonPrimitive?.contentOrNull
+                            if (obj != null && type != null) emit(CodeEvent(type, obj["properties"]?.jsonObject ?: JsonObject(emptyMap())))
+                        }
+                    } else if (line.startsWith("data:")) {
+                        if (data.isNotEmpty()) data.append('\n')
+                        data.append(line.substring(5).trimStart())
                     }
-                } else if (line.startsWith("data:")) {
-                    if (data.isNotEmpty()) data.append('\n')
-                    data.append(line.substring(5).trimStart())
                 }
             }
         }

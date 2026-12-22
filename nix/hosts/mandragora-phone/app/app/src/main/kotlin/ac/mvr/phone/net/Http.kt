@@ -75,14 +75,13 @@ object Http {
         if (body != null) builder.post(body.toString().toRequestBody(jsonType))
         val request = builder.build()
         try {
-            (if (body != null) patient else client).newCall(request).execute().use { response ->
-                if (response.code == 404) return@withContext null
+            (if (body != null) patient else client).answered(request) { response ->
+                if (response.code == 404) return@answered null
                 if (!response.isSuccessful) throw IOException("${response.code} ${request.url.encodedPath}: ${response.body?.string().orEmpty().take(160)}")
                 response.body?.bytes()
             }
         } catch (err: IOException) {
-            if (err.message?.startsWith("4") == true || err.message?.startsWith("5") == true) throw err
-            throw Unreachable("${request.url.host} unreachable", err)
+            throw told(err, request)
         }
     }
 
@@ -98,7 +97,7 @@ object Http {
         headers.forEach { (k, v) -> builder.header(k, v) }
         val request = builder.build()
         try {
-            (if (body != null) sending else client).newCall(request).execute().use { response ->
+            (if (body != null) sending else client).answered(request) { response ->
                 if (!response.isSuccessful) throw IOException("${response.code} ${request.url.encodedPath}: ${response.body?.string().orEmpty().take(160)}")
                 val answer = response.body ?: throw IOException("empty body")
                 val total = answer.contentLength()
@@ -115,22 +114,19 @@ object Http {
                 }
             }
         } catch (err: IOException) {
-            if (err.message?.startsWith("4") == true || err.message?.startsWith("5") == true) throw err
-            throw Unreachable("${request.url.host} unreachable", err)
+            throw told(err, request)
         }
     }
 
-    private fun execute(request: Request, using: OkHttpClient = client): String {
+    private suspend fun execute(request: Request, using: OkHttpClient = client): String {
         try {
-            using.newCall(request).execute().use { response ->
+            return using.answered(request) { response ->
                 val text = response.body?.string() ?: ""
                 if (!response.isSuccessful) throw IOException("${response.code} ${request.url.encodedPath}: ${text.take(160)}")
-                return text
+                text
             }
         } catch (err: IOException) {
-            if (err is Unreachable) throw err
-            if (err.message?.startsWith("4") == true || err.message?.startsWith("5") == true) throw err
-            throw Unreachable("${request.url.host} unreachable", err)
+            throw told(err, request)
         }
     }
 

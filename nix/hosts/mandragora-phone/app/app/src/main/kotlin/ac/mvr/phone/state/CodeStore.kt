@@ -744,6 +744,19 @@ class CodeStore(private val store: Store) {
 
     fun resend(body: String) = run { post(body) }
 
+    val boxKey: String get() = drafts.shown
+
+    // Dictated words, for the session they were said to. They go out at once
+    // when it is still the one on screen, past whatever was typed meanwhile;
+    // otherwise they wait in its box.
+    fun dictated(into: String, text: String) {
+        when {
+            into != drafts.shown -> fill(drafts.putBack(into, text, emptyList(), box()))
+            draft.value.isBlank() && attachments.value.isEmpty() -> send(text)
+            else -> resend(text)
+        }
+    }
+
     // A sentence from voice mode: sent like a typed message, but past the
     // composer, so whatever is half-typed in the box stays there.
     suspend fun talk(body: String) {

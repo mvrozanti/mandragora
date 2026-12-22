@@ -18,6 +18,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
 private const val WRITE_BYTES = 16 * 1024
@@ -45,7 +46,9 @@ class DeskSpeaker(private val client: SttClient) {
     // Whether the voice is sounding now, rather than waiting for its next piece.
     val audible: Boolean get() = track != null
 
-    suspend fun say(chunks: List<String>, lang: String, voice: String, rate: Float): Spoken {
+    // A piece that takes longer than [patienceMs] counts as a failure, so a slow
+    // desktop is not minutes of silence.
+    suspend fun say(chunks: List<String>, lang: String, voice: String, rate: Float, patienceMs: Long): Spoken {
         halted = false
         hush = CompletableDeferred()
         var played = 0
@@ -53,7 +56,9 @@ class DeskSpeaker(private val client: SttClient) {
             coroutineScope {
                 val ready = Channel<ByteArray>(capacity = 1)
                 val fetching = launch {
-                    for (chunk in chunks) ready.send(client.speak(chunk, voice, lang))
+                    for (chunk in chunks) {
+                        ready.send(withTimeoutOrNull(patienceMs) { client.speak(chunk, voice, lang) } ?: throw IOException("the desktop voice took too long"))
+                    }
                     ready.close()
                 }
                 var wav = next(ready)

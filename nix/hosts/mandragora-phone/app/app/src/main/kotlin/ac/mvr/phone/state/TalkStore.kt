@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -28,6 +29,7 @@ enum class TalkPhase { LISTENING, HEARING, WORKING, SPEAKING, ASKING }
 
 private const val TICK_MS = 100L
 private const val TRIES = 2
+private const val DESK_PATIENCE_MS = 15_000L
 private val DESK_LANGS = setOf("pt", "en")
 
 // Voice mode for the code screen: the phone listens until a long pause, the
@@ -63,7 +65,9 @@ class TalkStore(private val store: Store) {
         deskWarned = false
         voices.stopPreview()
         store.scope.launch { runCatching { stt.warmup(store.prefs.talkDesk) } }
+        val before = job
         job = store.scope.launch {
+            before?.join()
             val talking = Speaker(store.appContext, store.prefs.talkEngine).also { speaker = it }
             val focus = TalkFocus(store.appContext)
             ear.open()
@@ -83,13 +87,15 @@ class TalkStore(private val store: Store) {
                 focus.release()
                 talking.close()
                 speaker = null
-                phaseFlow.value = null
+                if (job === coroutineContext.job) phaseFlow.value = null
             }
         }
     }
 
+    // The screen is free the moment he ends it, whatever is still winding down.
     fun end() {
         job?.cancel()
+        phaseFlow.value = null
     }
 
     // The one button beside the status line: sends a sentence before the
@@ -144,7 +150,7 @@ class TalkStore(private val store: Store) {
     // What the desktop voice left unsaid: nothing, unless it failed partway.
     private suspend fun sayOnDesk(text: String, voice: String): String {
         val chunks = speechChunks(text)
-        val spoken = desk.say(chunks, ear.lang, voice, store.prefs.talkRate)
+        val spoken = desk.say(chunks, ear.lang, voice, store.prefs.talkRate, DESK_PATIENCE_MS)
         val error = spoken.error
         if (error == null || desk.halted || hushed) return ""
         if (!deskWarned) {

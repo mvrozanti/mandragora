@@ -77,7 +77,7 @@ class TalkEar(private val store: Store, private val onPhase: (TalkPhase) -> Unit
         return when {
             verdict == Heard.NOTHING -> null
             audio == null -> ""
-            else -> transcribe(audio)
+            else -> transcribe(audio, keep = now == TalkPhase.LISTENING)
         }
     }
 
@@ -129,12 +129,15 @@ class TalkEar(private val store: Store, private val onPhase: (TalkPhase) -> Unit
         return verdict
     }
 
-    private suspend fun transcribe(audio: File): String {
+    // A turn the desktop did not write down, or that he left before it did, is
+    // kept by the message box to send from there; an answer to a dialog is not.
+    private suspend fun transcribe(audio: File, keep: Boolean): String {
         onPhase(TalkPhase.HEARING)
+        var written = false
         val result = try {
-            store.bridge.transcribe(audio)
+            store.bridge.transcribe(audio).also { written = true }
         } finally {
-            audio.delete()
+            if (keep && !written) store.dictation.keep(audio) else audio.delete()
         }
         result.language?.takeIf { it in SPOKEN_LANGUAGES }?.let { lang = it }
         val text = result.text.trim()

@@ -58,11 +58,17 @@ in
         "STT_CORE_DATA_DIR=${sttCoreState}/data"
         "STT_CORE_BIND_HOST=0.0.0.0"
         "STT_CORE_BIND_PORT=8091"
+        # glibc otherwise keeps the freed 3 GB model in its arenas; idle, that
+        # went to swap on the SSD and the next load waited 100 s to read it back.
+        "MALLOC_MMAP_THRESHOLD_=1048576"
+        "MALLOC_TRIM_THRESHOLD_=16777216"
+        "MALLOC_ARENA_MAX=2"
       ];
       Restart = "on-failure";
       RestartSec = 10;
       TimeoutStartSec = "10min";
       MemoryMax = "6G";
+      MemorySwapMax = "0";
     };
     Install = {
       WantedBy = [ "default.target" ];
@@ -99,6 +105,7 @@ in
       RestartSec = 10;
       TimeoutStartSec = "20min";
       MemoryMax = "8G";
+      MemorySwapMax = "0";
     };
     Install = {
       WantedBy = [ "default.target" ];

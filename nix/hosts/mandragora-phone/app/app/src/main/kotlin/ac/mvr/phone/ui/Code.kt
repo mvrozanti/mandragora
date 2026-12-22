@@ -1,5 +1,8 @@
 package ac.mvr.phone.ui
 
+import ac.mvr.phone.logic.BoxButton
+import ac.mvr.phone.logic.DictationPhase
+import ac.mvr.phone.logic.boxButton
 import ac.mvr.phone.logic.ABORTED
 import ac.mvr.phone.logic.DeskVoice
 import ac.mvr.phone.logic.PHONE_VOICE
@@ -140,6 +143,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1206,6 +1210,66 @@ private fun PermissionCard(ask: PermissionAsk, onReply: (String) -> Unit) {
     }
 }
 
+private fun boxHint(dictating: DictationPhase): String = when (dictating) {
+    DictationPhase.IDLE -> "say what to do"
+    DictationPhase.HEARING -> "transcribing… you can type"
+    DictationPhase.KEPT -> "not transcribed · ↻ retries"
+}
+
+@Composable
+private fun AttachButton(enabled: Boolean, onPicture: () -> Unit, onFile: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    var choosing by remember { mutableStateOf(false) }
+    Box {
+        RoundButton(Icons.Filled.Add, "attach", scheme.onSurface, enabled = enabled) { choosing = true }
+        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+            DropdownMenuItem(
+                text = { Text("a picture") },
+                leadingIcon = { Icon(Icons.Filled.Image, null) },
+                onClick = { choosing = false; onPicture() },
+            )
+            DropdownMenuItem(
+                text = { Text("a file or pdf") },
+                leadingIcon = { Icon(Icons.Filled.Description, null) },
+                onClick = { choosing = false; onFile() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttachmentRow(attachments: List<CodeStore.Attachment>, uploading: Boolean, onDetach: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        attachments.forEach { file ->
+            Box {
+                val thumb = file.thumb
+                if (!file.picture) {
+                    FileChip(file.name, Modifier.height(64.dp), end = 30.dp)
+                } else if (thumb != null) {
+                    Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
+                } else {
+                    Box(modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Image, "picture", tint = scheme.onSurfaceVariant)
+                    }
+                }
+                Box(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(22.dp).clip(CircleShape).background(scheme.surface.copy(alpha = 0.8f)).clickable { onDetach(file.path) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Close, "remove", tint = scheme.onSurface, modifier = Modifier.size(14.dp))
+                }
+            }
+        }
+        if (uploading) Box(modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
 @Composable
 private fun Composer(
     field: TextFieldValue,
@@ -1220,13 +1284,13 @@ private fun Composer(
     onPicture: () -> Unit,
     onFile: () -> Unit,
     onDetach: (String) -> Unit,
-    hearing: Boolean,
+    dictating: DictationPhase,
+    talking: Boolean,
     onSpoken: (File?) -> Unit,
+    onDrop: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    var choosing by remember { mutableStateOf(false) }
-    val draft = field.text
-    val stopping = busy && draft.isBlank() && attachments.isEmpty()
     val context = LocalContext.current
     val voice = remember { Voice(context) }
     var recording by remember { mutableStateOf(false) }
@@ -1249,37 +1313,8 @@ private fun Composer(
         }
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) listen() }
-    val speakable = !stopping && !hearing && draft.isBlank() && attachments.isEmpty() && !uploading
-    if (attachments.isNotEmpty() || uploading) {
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            attachments.forEach { file ->
-                Box {
-                    val thumb = file.thumb
-                    if (!file.picture) {
-                        FileChip(file.name, Modifier.height(64.dp), end = 30.dp)
-                    } else if (thumb != null) {
-                        Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
-                    } else {
-                        Box(modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Image, "picture", tint = scheme.onSurfaceVariant)
-                        }
-                    }
-                    Box(
-                        modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(22.dp).clip(CircleShape).background(scheme.surface.copy(alpha = 0.8f)).clickable { onDetach(file.path) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Filled.Close, "remove", tint = scheme.onSurface, modifier = Modifier.size(14.dp))
-                    }
-                }
-            }
-            if (uploading) Box(modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-            }
-        }
-    }
+    val empty = field.text.isBlank() && attachments.isEmpty() && !uploading
+    if (attachments.isNotEmpty() || uploading) AttachmentRow(attachments, uploading, onDetach)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1291,33 +1326,19 @@ private fun Composer(
     ) {
         if (recording) {
             RoundButton(Icons.Filled.Close, "drop the recording", scheme.error) { voice.cancel(); recording = false }
-        } else Box {
-            RoundButton(Icons.Filled.Add, "attach", scheme.onSurface, enabled = enabled && !uploading && !hearing) { choosing = true }
-            DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
-                DropdownMenuItem(
-                    text = { Text("a picture") },
-                    leadingIcon = { Icon(Icons.Filled.Image, null) },
-                    onClick = { choosing = false; onPicture() },
-                )
-                DropdownMenuItem(
-                    text = { Text("a file or pdf") },
-                    leadingIcon = { Icon(Icons.Filled.Description, null) },
-                    onClick = { choosing = false; onFile() },
-                )
-            }
+        } else if (dictating != DictationPhase.IDLE) {
+            RoundButton(Icons.Filled.Close, "drop what was said", scheme.error, onClick = onDrop)
+        } else {
+            AttachButton(enabled && !uploading, onPicture, onFile)
         }
         TextField(
             value = field,
             onValueChange = onChange,
             modifier = Modifier.weight(1f).focusRequester(focus),
-            enabled = !recording && !hearing,
+            enabled = !recording,
             placeholder = {
                 Text(
-                    when {
-                        recording -> "listening · %d:%02d · ✓ sends it".format(seconds / 60, seconds % 60)
-                        hearing -> "transcribing…"
-                        else -> "say what to do"
-                    },
+                    if (recording) "listening · %d:%02d · ✓ sends it".format(seconds / 60, seconds % 60) else boxHint(dictating),
                     color = if (recording) scheme.error else Color.Unspecified,
                 )
             },
@@ -1332,27 +1353,25 @@ private fun Composer(
                 disabledIndicatorColor = Color.Transparent,
             ),
         )
-        when {
-            recording -> RoundButton(Icons.Filled.Check, "send what was said", scheme.primary) { recording = false; onSpoken(voice.finish()) }
-            hearing -> Box(modifier = Modifier.padding(vertical = 6.dp).size(44.dp), contentAlignment = Alignment.Center) {
+        when (boxButton(recording, empty, dictating, talking, busy)) {
+            BoxButton.DONE -> RoundButton(Icons.Filled.Check, "send what was said", scheme.primary) { recording = false; onSpoken(voice.finish()) }
+            BoxButton.WAIT -> Box(modifier = Modifier.padding(vertical = 6.dp).size(44.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
             }
-            speakable -> RoundButton(Icons.Filled.Mic, "speak a prompt", scheme.onSurface, enabled = enabled) {
+            BoxButton.RETRY -> RoundButton(Icons.Filled.Refresh, "try again", scheme.primary, onClick = onRetry)
+            BoxButton.NONE -> Unit
+            BoxButton.MIC -> RoundButton(Icons.Filled.Mic, "speak a prompt", scheme.onSurface, enabled = enabled) {
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen()
                 else askMic.launch(Manifest.permission.RECORD_AUDIO)
             }
-            else -> RoundButton(
-                if (stopping) Icons.Filled.Stop else Icons.AutoMirrored.Filled.Send,
-                if (stopping) "stop" else "send",
-                if (stopping) scheme.error else scheme.primary,
-                enabled = enabled && !uploading && (stopping || draft.isNotBlank() || attachments.isNotEmpty()),
-            ) { if (stopping) onStop() else onSend() }
+            BoxButton.STOP -> RoundButton(Icons.Filled.Stop, "stop", scheme.error, enabled = enabled, onClick = onStop)
+            BoxButton.SEND -> RoundButton(Icons.AutoMirrored.Filled.Send, "send", scheme.primary, enabled = enabled && !uploading, onClick = onSend)
         }
     }
 }
 
 private fun talkStatus(phase: TalkPhase): String = when (phase) {
-    TalkPhase.LISTENING -> "listening · a long pause sends it"
+    TalkPhase.LISTENING -> "listening · pause to send"
     TalkPhase.ASKING -> "answer out loud"
     TalkPhase.HEARING -> "transcribing…"
     TalkPhase.WORKING -> "claude is working…"
@@ -1478,7 +1497,7 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     var picking by remember { mutableStateOf(false) }
     var tuning by remember { mutableStateOf(false) }
     var dirPicking by remember { mutableStateOf(false) }
-    var hearing by remember { mutableStateOf(false) }
+    val dictating by store.dictation.phase.collectAsStateWithLifecycle()
     var voicing by remember { mutableStateOf(false) }
     val talk = store.talk
     val talking by talk.phase.collectAsStateWithLifecycle()
@@ -1545,6 +1564,14 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     }
     val anchor = replyPin(screens.size + questions.size + asks.size, pendingHere.map { "s" + it.id to it.queued }, busy, entries, shown)
     val anchorNow by rememberUpdatedState(anchor)
+    var wasHearing by remember { mutableStateOf(false) }
+    LaunchedEffect(dictating) {
+        if (wasHearing && dictating == DictationPhase.IDLE) {
+            follow = true
+            pin = true
+        }
+        wasHearing = dictating == DictationPhase.HEARING
+    }
     LaunchedEffect(talking == TalkPhase.WORKING) {
         if (talking == TalkPhase.WORKING) {
             follow = true
@@ -1646,7 +1673,9 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
         if (rewindAt != null) EditingLine { code.cancelEdit() }
         val phase = talking
         if (phase != null) TalkPanel(phase, talkLevel, talkHeard, onEnd = { talk.end() }, onAct = { talk.act() })
-        else Composer(
+        // Nothing takes the message box away: with voice mode stuck, it was the
+        // only way into every session, and it was gone (2026-12-22).
+        Composer(
             field, focus, busy, reachable, attachments, uploading,
             onChange = { field = it; code.draft.value = it.text },
             onSend = { follow = true; pin = !busy; code.send(field.text) },
@@ -1654,26 +1683,14 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
             onPicture = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onFile = { files.launch(arrayOf("*/*")) },
             onDetach = { code.detach(it) },
-            hearing = hearing,
+            dictating = dictating,
+            talking = phase != null,
             onSpoken = { audio ->
-                if (audio == null) {
-                    store.report(IllegalStateException("nothing recorded; hold on a little longer"))
-                } else {
-                    hearing = true
-                    store.act {
-                        try {
-                            val text = store.bridge.transcribe(audio).text
-                            if (text.isBlank()) throw IllegalStateException("heard nothing")
-                            follow = true
-                            pin = true
-                            code.send(text)
-                        } finally {
-                            hearing = false
-                            audio.delete()
-                        }
-                    }
-                }
+                if (audio == null) store.report(IllegalStateException("nothing recorded; hold on a little longer"))
+                else store.dictation.hear(audio, code.boxKey)
             },
+            onDrop = { store.dictation.drop() },
+            onRetry = { store.dictation.send(code.boxKey) },
         )
     }
     if (tuning) {
