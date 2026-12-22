@@ -633,11 +633,31 @@ def test_a_prompt_is_not_mistaken_for_an_unnumbered_menu():
     assert app.parse_screen(ACCOUNT.replace("  enter to confirm · esc to exit\n", "")) is None
 
 
+LETTER = """│  Dear Marcelo,                                │
+│                                               │
+│  We can't wait to see what you make next.     │
+│                    The Claude Code team ✻     │
+│  [ something's attached · enter to flip ]     │
+╰───────────────────────────────────────────────╯
+                                     esc to close"""
+
+
 def test_a_screen_no_parser_reads_can_still_be_driven_from_the_phone():
-    assert all(option["key"] in app.SCREEN_KEYS for option in app.SCREEN_RAW_OPTIONS)
-    raw = {"options": app.SCREEN_RAW_OPTIONS, "raw": True}
+    options = app.raw_options("")
+    assert all(option["key"] in app.SCREEN_KEYS for option in options)
+    assert [option["key"] for option in options] == ["up", "down", "enter", "escape"]
+    raw = {"options": options, "raw": True}
     assert app.screen_keys(raw, "down", None) == [("key", "Down")]
     assert app.screen_keys(raw, "enter", None) == [("key", "Enter")]
+    assert app.screen_keys(raw, "escape", None) == [("key", "Escape")]
+
+
+def test_an_unread_overlay_offers_esc_and_names_its_keys():
+    assert app.parse_screen(LETTER) is None
+    labels = {option["key"]: option["label"] for option in app.raw_options(LETTER)}
+    assert labels["enter"] == "enter · flip"
+    assert labels["escape"] == "esc · close"
+    assert labels["up"] == "↑ move up"
 
 
 RULE ="\x1b[38;2;136;136;136m" + "─" * 60

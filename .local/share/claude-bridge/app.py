@@ -123,10 +123,10 @@ SCREEN_REPEATS = 40
 SCREEN_FREE_TRIES = 16
 SCREEN_KEYS = {"escape": "Escape", "next": "Right", "previous": "Left", "up": "Up", "down": "Down", "enter": "Enter"}
 # A screen no parser reads still goes out with keys that drive it, so a card never arrives without a way to answer.
-SCREEN_RAW_OPTIONS = [
-    {"key": key, "label": label, "detail": "", "text": False, "value": "", "current": False, "checked": None, "picked": False, "aside": False}
-    for key, label in (("up", "↑ move up"), ("down", "↓ move down"), ("enter", "enter"))
-]
+# Esc is always among them: an overlay like the year-end letter is left only by esc, and without it the phone was stuck.
+SCREEN_RAW_KEYS = (("up", "↑ move up", ""), ("down", "↓ move down", ""), ("enter", "enter", "enter"), ("escape", "esc · close or go back", "esc"))
+# The footer of a screen names its own keys ("enter to flip", "esc to close"); the verb makes the card say what a key does.
+SCREEN_RAW_HINT = re.compile(r"\b(esc|enter) to ([a-z][a-z']*(?: [a-z][a-z']*){0,2})(?= *(?:·|\]|,|\)|$))", re.I | re.M)
 SCREEN_EDGE = re.compile(r"^\s*[─━]{12,}")
 SCREEN_EFFORT = re.compile(r"[○◐●◉◈]\s+(low|medium|high|xhigh|max) · /effort")
 SCREEN_PICKED_EFFORT = re.compile(r"[○◐●◉◈]\s+(\w+) effort( \(default\))?\s+←/→")
@@ -3165,6 +3165,16 @@ def screen_id(sid: str, parsed: dict, pending: list[dict]) -> str:
     return "scr_" + sha1(seed.encode("utf-8")).hexdigest()[:16]
 
 
+def raw_options(body: str) -> list[dict]:
+    named: dict[str, str] = {}
+    for hint in SCREEN_RAW_HINT.finditer(body):
+        named.setdefault(hint[1].lower(), hint[2].lower())
+    return [
+        {"key": key, "label": f"{shown} · {named[shown]}" if shown in named else label, "detail": "", "text": False, "value": "", "current": False, "checked": None, "picked": False, "aside": False}
+        for key, label, shown in SCREEN_RAW_KEYS
+    ]
+
+
 def screen_payload(sid: str, live: dict, previous: dict | None) -> dict | None:
     pane = pane_of(int(live["pid"]))
     if pane is None:
@@ -3174,7 +3184,8 @@ def screen_payload(sid: str, live: dict, previous: dict | None) -> dict | None:
     parsed = read_screen(screen, pending, previous)
     if parsed is None:
         tail = [line.rstrip() for line in screen.splitlines() if line.strip()][-25:]
-        parsed = {"body": textwrap.dedent("\n".join(tail)).strip(), "question": "", "title": "", "context": "", "options": SCREEN_RAW_OPTIONS, "tabs": False, "steps": [], "raw": True}
+        body = textwrap.dedent("\n".join(tail)).strip()
+        parsed = {"body": body, "question": "", "title": "", "context": "", "options": raw_options(body), "tabs": False, "steps": [], "raw": True}
     return screen_card(sid, live.get("waiting") or "an answer", parsed, pending, previous)
 
 
