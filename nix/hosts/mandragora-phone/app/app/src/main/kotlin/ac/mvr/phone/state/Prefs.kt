@@ -212,6 +212,12 @@ class Prefs(context: Context) {
         get() = sp.getString("lastCodeDir", null)
         set(value) = putIfChanged("lastCodeDir", value)
 
+    // The desktop's last answer about itself, so the sessions still open when
+    // the phone bridge, which gives it, is down as the app starts.
+    var desktop: String?
+        get() = sp.getString("desktop", null)
+        set(value) = putIfChanged("desktop", value)
+
     var codeModel: String?
         get() = sp.getString("codeModel", null)
         set(value) = putIfChanged("codeModel", value)

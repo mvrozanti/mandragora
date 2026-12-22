@@ -7,7 +7,7 @@
     <ID>ComplexCondition:Turns.kt$settled &amp;&amp; tail != null &amp;&amp; !answered &amp;&amp; chips.isEmpty()</ID>
     <ID>CyclomaticComplexMethod:Code.kt$@Composable fun CodeScreen(store: Store, onCollapse: () -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:Code.kt$@Composable fun SessionsScreen(store: Store, onOpenSession: () -&gt; Unit, onCollapse: () -&gt; Unit)</ID>
-    <ID>CyclomaticComplexMethod:Code.kt$@Composable private fun Composer( field: TextFieldValue, focus: FocusRequester, busy: Boolean, enabled: Boolean, attachments: List&lt;CodeStore.Attachment&gt;, uploading: Boolean, onChange: (TextFieldValue) -&gt; Unit, onSend: () -&gt; Unit, onStop: () -&gt; Unit, onPicture: () -&gt; Unit, onFile: () -&gt; Unit, onDetach: (String) -&gt; Unit, dictating: DictationPhase, talking: Boolean, onSpoken: (File?) -&gt; Unit, onDrop: () -&gt; Unit, onRetry: () -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:Code.kt$@Composable private fun Composer( field: TextFieldValue, focus: FocusRequester, busy: Boolean, reachable: Boolean, attached: Boolean, uploading: Boolean, onChange: (TextFieldValue) -&gt; Unit, onSend: () -&gt; Unit, onStop: () -&gt; Unit, onPicture: () -&gt; Unit, onFile: () -&gt; Unit, dictating: DictationPhase, talking: Boolean, onSpoken: (File?) -&gt; Unit, onDrop: () -&gt; Unit, onRetry: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:Code.kt$@Composable private fun ToolLine(part: CodePart)</ID>
     <ID>CyclomaticComplexMethod:Code.kt$CodeClient$fun events(directory: String?): Flow&lt;CodeEvent&gt;</ID>
     <ID>CyclomaticComplexMethod:CodeStore.kt$CodeStore$private fun handle(event: CodeEvent)</ID>
@@ -37,7 +37,6 @@
     <ID>MaxLineLength:Chrome.kt$if (!reachable &amp;&amp; LocalChecking.current) Box(modifier = Modifier.size(8.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)) else StatusDot(reachable)</ID>
     <ID>MaxLineLength:Code.kt$Icon(if (name.endsWith(".pdf", ignoreCase = true)) Icons.Filled.PictureAsPdf else Icons.Filled.Description, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))</ID>
     <ID>MaxLineLength:Code.kt$Text(name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))</ID>
-    <ID>MaxLineLength:Code.kt$modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(22.dp).clip(CircleShape).background(scheme.surface.copy(alpha = 0.8f)).clickable { onDetach(file.path) }</ID>
     <ID>MaxLineLength:CodeStore.kt$CodeStore$projectsFlow.value = (answered.flatMap { it.projects } + projectsFlow.value.filter { it.backend in failed }).distinctBy { it.worktree }.sortedByDescending { it.time.updated }</ID>
     <ID>MaxLineLength:CodeStore.kt$CodeStore$store.appContext.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -&gt; if (c.moveToFirst()) c.getString(0) else null }</ID>
     <ID>MaxLineLength:Find.kt$Row</ID>

@@ -1238,7 +1238,7 @@ private fun AttachButton(enabled: Boolean, onPicture: () -> Unit, onFile: () -> 
 }
 
 @Composable
-private fun AttachmentRow(attachments: List<CodeStore.Attachment>, uploading: Boolean, onDetach: (String) -> Unit) {
+private fun AttachmentRow(attachments: List<CodeStore.Attachment>, uploading: Boolean, onDetach: (String) -> Unit, onStop: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 6.dp),
@@ -1256,18 +1256,47 @@ private fun AttachmentRow(attachments: List<CodeStore.Attachment>, uploading: Bo
                         Icon(Icons.Filled.Image, "picture", tint = scheme.onSurfaceVariant)
                     }
                 }
-                Box(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(22.dp).clip(CircleShape).background(scheme.surface.copy(alpha = 0.8f)).clickable { onDetach(file.path) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.Close, "remove", tint = scheme.onSurface, modifier = Modifier.size(14.dp))
-                }
+                CornerClose("remove", Modifier.align(Alignment.TopEnd)) { onDetach(file.path) }
             }
         }
         if (uploading) Box(modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            CornerClose("stop the upload", Modifier.align(Alignment.TopEnd), onStop)
         }
     }
+}
+
+@Composable
+private fun CornerClose(label: String, modifier: Modifier, onTap: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = modifier.padding(3.dp).size(22.dp).clip(CircleShape).background(scheme.surface.copy(alpha = 0.8f)).clickable(onClick = onTap),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Filled.Close, label, tint = scheme.onSurface, modifier = Modifier.size(14.dp))
+    }
+}
+
+// Takes no words only while the microphone of the box itself is on, which ✕ and ✓ end.
+@Composable
+private fun MessageField(field: TextFieldValue, listening: String?, hint: String, modifier: Modifier, onChange: (TextFieldValue) -> Unit) {
+    TextField(
+        value = field,
+        onValueChange = onChange,
+        modifier = modifier,
+        enabled = listening == null,
+        placeholder = { Text(listening ?: hint, color = if (listening != null) MaterialTheme.colorScheme.error else Color.Unspecified) },
+        maxLines = 6,
+        textStyle = MaterialTheme.typography.bodyLarge,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+        ),
+    )
 }
 
 @Composable
@@ -1275,15 +1304,14 @@ private fun Composer(
     field: TextFieldValue,
     focus: FocusRequester,
     busy: Boolean,
-    enabled: Boolean,
-    attachments: List<CodeStore.Attachment>,
+    reachable: Boolean,
+    attached: Boolean,
     uploading: Boolean,
     onChange: (TextFieldValue) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onPicture: () -> Unit,
     onFile: () -> Unit,
-    onDetach: (String) -> Unit,
     dictating: DictationPhase,
     talking: Boolean,
     onSpoken: (File?) -> Unit,
@@ -1313,8 +1341,7 @@ private fun Composer(
         }
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) listen() }
-    val empty = field.text.isBlank() && attachments.isEmpty() && !uploading
-    if (attachments.isNotEmpty() || uploading) AttachmentRow(attachments, uploading, onDetach)
+    val empty = field.text.isBlank() && !attached && !uploading
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1329,30 +1356,10 @@ private fun Composer(
         } else if (dictating != DictationPhase.IDLE) {
             RoundButton(Icons.Filled.Close, "drop what was said", scheme.error, onClick = onDrop)
         } else {
-            AttachButton(enabled && !uploading, onPicture, onFile)
+            AttachButton(reachable && !uploading, onPicture, onFile)
         }
-        TextField(
-            value = field,
-            onValueChange = onChange,
-            modifier = Modifier.weight(1f).focusRequester(focus),
-            enabled = !recording,
-            placeholder = {
-                Text(
-                    if (recording) "listening · %d:%02d · ✓ sends it".format(seconds / 60, seconds % 60) else boxHint(dictating),
-                    color = if (recording) scheme.error else Color.Unspecified,
-                )
-            },
-            maxLines = 6,
-            textStyle = MaterialTheme.typography.bodyLarge,
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                disabledIndicatorColor = Color.Transparent,
-            ),
-        )
+        val listening = if (recording) "listening · %d:%02d · ✓ sends it".format(seconds / 60, seconds % 60) else null
+        MessageField(field, listening, boxHint(dictating), Modifier.weight(1f).focusRequester(focus), onChange)
         when (boxButton(recording, empty, dictating, talking, busy)) {
             BoxButton.DONE -> RoundButton(Icons.Filled.Check, "send what was said", scheme.primary) { recording = false; onSpoken(voice.finish()) }
             BoxButton.WAIT -> Box(modifier = Modifier.padding(vertical = 6.dp).size(44.dp), contentAlignment = Alignment.Center) {
@@ -1360,12 +1367,14 @@ private fun Composer(
             }
             BoxButton.RETRY -> RoundButton(Icons.Filled.Refresh, "try again", scheme.primary, onClick = onRetry)
             BoxButton.NONE -> Unit
-            BoxButton.MIC -> RoundButton(Icons.Filled.Mic, "speak a prompt", scheme.onSurface, enabled = enabled) {
+            BoxButton.MIC -> RoundButton(Icons.Filled.Mic, "speak a prompt", scheme.onSurface, enabled = reachable) {
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen()
                 else askMic.launch(Manifest.permission.RECORD_AUDIO)
             }
-            BoxButton.STOP -> RoundButton(Icons.Filled.Stop, "stop", scheme.error, enabled = enabled, onClick = onStop)
-            BoxButton.SEND -> RoundButton(Icons.AutoMirrored.Filled.Send, "send", scheme.primary, enabled = enabled && !uploading, onClick = onSend)
+            // The sessions answer on their own port: they can be up while [reachable],
+            // which is the phone bridge, says otherwise. A send that fails puts the words back.
+            BoxButton.STOP -> RoundButton(Icons.Filled.Stop, "stop", scheme.error, onClick = onStop)
+            BoxButton.SEND -> RoundButton(Icons.AutoMirrored.Filled.Send, "send", scheme.primary, enabled = !uploading, onClick = onSend)
         }
     }
 }
@@ -1604,85 +1613,93 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
         if (pin && target != null) transcript.pinTop(target)
         else if (transcript.firstVisibleItemIndex != 0 || transcript.firstVisibleItemScrollOffset != 0) transcript.scrollToItem(0)
     }
+    val phase = talking
+    // A column gives room in the order it is written, and a weight takes what
+    // is left: the message box first, then voice mode and the files, then the
+    // rest. With the keyboard up and everything open at once there is not
+    // enough for all of it, and the box is what must not go.
     Column(modifier = Modifier.fillMaxSize()) {
-        val tunable = backend == "claude"
-        SessionHeader(
-            current, chipText(model, settings, tunable), model?.maker(), reachable, onCollapse,
-            onRename = { code.rename(it) }, onPick = { picking = true }, onModel = { tuning = true },
-            talking = talking != null, onTalk = onTalk, onVoice = { voicing = true },
-        )
-        Banner(reachable)
-        LazyColumn(
-            state = transcript,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            reverseLayout = true,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(screens, key = { "x" + it.sessionID }) { ask -> ScreenCard(ask) { key, text, then -> code.press(ask, key, text, then) } }
-            items(questions, key = { "q" + it.id }) { ask -> QuestionCard(ask, onAnswer = { code.answer(ask, it) }, onReject = { code.rejectQuestion(ask) }) }
-            items(asks, key = { "p" + it.id }) { ask -> PermissionCard(ask) { code.allow(ask, it) } }
-            items(pendingHere.asReversed(), key = { "s" + it.id }) { p -> PendingBubble(p.text, p.queued) { code.unqueue(p.id) } }
-            if (busy) item(key = "busy") { WorkingLine(brandOf(model?.maker()) ?: scheme.primary) }
-            val onResend: (String) -> Unit = { follow = true; pin = true; code.resend(it) }
-            val onEdit: (String, String) -> Unit = { id, text -> code.edit(id, text) }
-            val retryOf: (CodeEntry) -> (() -> Unit)? = { entry ->
-                openers[entry.info.id]?.takeIf { !busy }?.let { opener ->
-                    { follow = true; pin = true; code.retry(opener.info.id, said(opener)) }
-                }
-            }
-            if (shown != null) {
-                items(shown.asReversed(), key = { it.key }) { item ->
-                    when (item) {
-                        is ShownEntry -> EntryView(
-                            item.entry, scheme, stops, onEdit = onEdit, onResend = onResend, onRetry = retryOf(item.entry), parts = item.parts, tail = item.tail,
-                            onRedo = onResend, opening = opening, onOpenFile = { code.openFile(it) },
-                        )
-                        is ShownCalls -> CallsView(item)
+        Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f)) {
+                val tunable = backend == "claude"
+                SessionHeader(
+                    current, chipText(model, settings, tunable), model?.maker(), reachable, onCollapse,
+                    onRename = { code.rename(it) }, onPick = { picking = true }, onModel = { tuning = true },
+                    talking = talking != null, onTalk = onTalk, onVoice = { voicing = true },
+                )
+                Banner(reachable)
+                LazyColumn(
+                    state = transcript,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    reverseLayout = true,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(screens, key = { "x" + it.sessionID }) { ask -> ScreenCard(ask) { key, text, then -> code.press(ask, key, text, then) } }
+                    items(questions, key = { "q" + it.id }) { ask -> QuestionCard(ask, onAnswer = { code.answer(ask, it) }, onReject = { code.rejectQuestion(ask) }) }
+                    items(asks, key = { "p" + it.id }) { ask -> PermissionCard(ask) { code.allow(ask, it) } }
+                    items(pendingHere.asReversed(), key = { "s" + it.id }) { p -> PendingBubble(p.text, p.queued) { code.unqueue(p.id) } }
+                    if (busy) item(key = "busy") { WorkingLine(brandOf(model?.maker()) ?: scheme.primary) }
+                    val onResend: (String) -> Unit = { follow = true; pin = true; code.resend(it) }
+                    val onEdit: (String, String) -> Unit = { id, text -> code.edit(id, text) }
+                    val retryOf: (CodeEntry) -> (() -> Unit)? = { entry ->
+                        openers[entry.info.id]?.takeIf { !busy }?.let { opener ->
+                            { follow = true; pin = true; code.retry(opener.info.id, said(opener)) }
+                        }
+                    }
+                    if (shown != null) {
+                        items(shown.asReversed(), key = { it.key }) { item ->
+                            when (item) {
+                                is ShownEntry -> EntryView(
+                                    item.entry, scheme, stops, onEdit = onEdit, onResend = onResend, onRetry = retryOf(item.entry), parts = item.parts, tail = item.tail,
+                                    onRedo = onResend, opening = opening, onOpenFile = { code.openFile(it) },
+                                )
+                                is ShownCalls -> CallsView(item)
+                            }
+                        }
+                    } else {
+                        items(entries.asReversed(), key = { it.info.id }) { entry ->
+                            EntryView(
+                                entry, scheme, stops, onEdit = onEdit, onResend = onResend, onRetry = retryOf(entry), onRedo = onResend,
+                                opening = opening, onOpenFile = { code.openFile(it) },
+                            )
+                        }
+                    }
+                    if (more && entries.isNotEmpty()) {
+                        item(key = "earlier") {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                val label = if (earlierLoading) "loading earlier messages…" else "earlier messages"
+                                Chip(label, scheme.surfaceContainerHigh, scheme.onSurface, enabled = !earlierLoading) { code.earlier() }
+                            }
+                        }
+                    }
+                    if (entries.isEmpty()) {
+                        item(key = "empty") {
+                            Label(if (current == null) "new session in ${folderOf(newIn)}" else "nothing here yet")
+                        }
                     }
                 }
-            } else {
-                items(entries.asReversed(), key = { it.info.id }) { entry ->
-                    EntryView(
-                        entry, scheme, stops, onEdit = onEdit, onResend = onResend, onRetry = retryOf(entry), onRedo = onResend,
-                        opening = opening, onOpenFile = { code.openFile(it) },
-                    )
+                BackgroundLine(inBackground(current))
+                Notice(store, Modifier.padding(horizontal = 14.dp))
+                if (slash != null) SlashMenu(slashOffers, lookingUpCommands) { picked ->
+                    val text = slashPicked(picked)
+                    field = TextFieldValue(text, TextRange(text.length))
+                    code.draft.value = text
                 }
+                if (rewindAt != null) EditingLine { code.cancelEdit() }
             }
-            if (more && entries.isNotEmpty()) {
-                item(key = "earlier") {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        val label = if (earlierLoading) "loading earlier messages…" else "earlier messages"
-                        Chip(label, scheme.surfaceContainerHigh, scheme.onSurface, enabled = !earlierLoading) { code.earlier() }
-                    }
-                }
-            }
-            if (entries.isEmpty()) {
-                item(key = "empty") {
-                    Label(if (current == null) "new session in ${folderOf(newIn)}" else "nothing here yet")
-                }
-            }
+            if (phase != null) TalkPanel(phase, talkLevel, talkHeard, onEnd = { talk.end() }, onAct = { talk.act() })
+            if (attachments.isNotEmpty() || uploading) AttachmentRow(attachments, uploading, onDetach = { code.detach(it) }, onStop = { code.stopUploads() })
         }
-        BackgroundLine(inBackground(current))
-        Notice(store, Modifier.padding(horizontal = 14.dp))
-        if (slash != null) SlashMenu(slashOffers, lookingUpCommands) { picked ->
-            val text = slashPicked(picked)
-            field = TextFieldValue(text, TextRange(text.length))
-            code.draft.value = text
-        }
-        if (rewindAt != null) EditingLine { code.cancelEdit() }
-        val phase = talking
-        if (phase != null) TalkPanel(phase, talkLevel, talkHeard, onEnd = { talk.end() }, onAct = { talk.act() })
         // Nothing takes the message box away: with voice mode stuck, it was the
         // only way into every session, and it was gone (2026-12-22).
         Composer(
-            field, focus, busy, reachable, attachments, uploading,
+            field, focus, busy, reachable, attached = attachments.isNotEmpty(), uploading,
             onChange = { field = it; code.draft.value = it.text },
             onSend = { follow = true; pin = !busy; code.send(field.text) },
             onStop = { code.stop() },
             onPicture = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onFile = { files.launch(arrayOf("*/*")) },
-            onDetach = { code.detach(it) },
             dictating = dictating,
             talking = phase != null,
             onSpoken = { audio ->

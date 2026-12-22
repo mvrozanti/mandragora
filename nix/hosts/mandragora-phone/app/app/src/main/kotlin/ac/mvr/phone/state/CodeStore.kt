@@ -90,6 +90,7 @@ private fun contextLimitOf(provider: CodeProvider?, modelID: String): Int? =
     provider?.models?.get(modelID)?.get("limit")?.jsonObject?.get("context")?.jsonPrimitive?.intOrNull
 
 const val TRANSCRIPT_PAGE = 80
+private const val PRESS_PATIENCE_MS = 20_000L
 
 private val errorText = Regex("\"error\":\\s*\"([^\"]+)\"")
 
@@ -217,7 +218,7 @@ class CodeStore(private val store: Store) {
         if (next == null) return
         if (next.text != draft.value) replaceDraft(next.text, focus)
         attachments.value = next.files
-        uploading.value = drafts.uploading()
+        uploading.value = drafts.uploading
     }
 
     private fun showDraft(key: String) = fill(drafts.show(key, box()), focus = false)
@@ -278,16 +279,38 @@ class CodeStore(private val store: Store) {
 
     fun attach(uris: List<android.net.Uri>) = attachInto(drafts.shown, uris)
 
-    private fun attachInto(into: String, uris: List<android.net.Uri>) = run {
-        if (uris.isEmpty()) return@run
+    private class Upload(val into: String) {
+        var job: Job? = null
+    }
+
+    private val uploads = mutableListOf<Upload>()
+
+    private fun attachInto(into: String, uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) return
+        val upload = Upload(into)
+        uploads += upload
         drafts.count(into, 1)
-        uploading.value = drafts.uploading()
-        try {
-            uris.mapNotNull { uri -> attempt { fill(drafts.add(into, attachOne(uri), box())) }.exceptionOrNull() }.firstOrNull()?.let { throw it }
-        } finally {
-            drafts.count(into, -1)
-            uploading.value = drafts.uploading()
+        uploading.value = drafts.uploading
+        upload.job = run {
+            try {
+                uris.mapNotNull { uri -> attempt { fill(drafts.add(into, attachOne(uri), box())) }.exceptionOrNull() }.firstOrNull()?.let { throw it }
+            } finally {
+                ended(upload)
+            }
         }
+    }
+
+    private fun ended(upload: Upload) {
+        if (!uploads.remove(upload)) return
+        drafts.count(upload.into, -1)
+        uploading.value = drafts.uploading
+    }
+
+    // Frees the box at once: the app that serves the file may never let go of
+    // the read, and sending waits for the upload.
+    fun stopUploads() = uploads.filter { drafts.shows(it.into) }.forEach { upload ->
+        upload.job?.cancel()
+        ended(upload)
     }
 
     private suspend fun attachOne(uri: android.net.Uri): Attachment {
@@ -494,6 +517,8 @@ class CodeStore(private val store: Store) {
         if (providersFlow.value.isEmpty()) runCatching { loadProviders() }
         if (currentFlow.value != null || newIn.value != null) return
         runCatching { refresh() }
+        // He may have opened one himself while the list was slow to come.
+        if (currentFlow.value != null || newIn.value != null) return
         val last = store.prefs.lastCodeSession
         val found = sessionsFlow.value.firstOrNull { it.id == last }
         if (found != null) open(found) else startNew()
@@ -550,25 +575,35 @@ class CodeStore(private val store: Store) {
 
     private fun adjustable(): CodeSession? = currentFlow.value?.takeIf { it.backend == "claude" }
 
-    private val changes = Mutex()
-    private var queuedChanges = 0
+    // What goes to one session goes in order. Every session has its own line:
+    // with a shared one, a message that hung held back all the others.
+    private class Lane {
+        val outbox = Mutex()
+        val changes = Mutex()
+        var queuedChanges = 0
+    }
+
+    private val lanes = HashMap<String, Lane>()
+
+    private fun lane(id: String): Lane = lanes.getOrPut(id) { Lane() }
 
     private fun change(body: kotlinx.serialization.json.JsonObject) {
         val session = adjustable() ?: return
-        queuedChanges += 1
+        val lane = lane(session.id)
+        lane.queuedChanges += 1
         run {
-            changes.withLock {
-                queuedChanges -= 1
+            lane.changes.withLock {
+                lane.queuedChanges -= 1
                 val client = client(session.backend) ?: throw IOException("desktop unreachable")
                 val saved = try {
                     client.setSettings(session.id, session.directory, body)
                 } catch (err: Exception) {
                     attempt { client.settings(session.id, session.directory) }.getOrNull()?.let { found ->
-                        if (queuedChanges == 0) adoptSettings(session, found)
+                        if (lane.queuedChanges == 0) adoptSettings(session, found)
                     }
                     throw err
                 }
-                if (queuedChanges == 0) adoptSettings(session, saved)
+                if (lane.queuedChanges == 0) adoptSettings(session, saved)
                 if (body.containsKey("providerID")) refreshListSoon()
             }
         }
@@ -721,8 +756,6 @@ class CodeStore(private val store: Store) {
         try { block() } catch (err: kotlinx.coroutines.CancellationException) { throw err } catch (err: Exception) { store.report(humanize(err)) }
     }
 
-    private val outbox = Mutex()
-
     fun send(text: String) = run {
         val typed = text.trim()
         val files = attachments.value
@@ -777,9 +810,10 @@ class CodeStore(private val store: Store) {
         val sent = Pending(System.nanoTime(), session.id, body, System.currentTimeMillis(), seen, false)
         entriesFlow.value = kept
         pending.value = pending.value + sent
+        val lane = lane(session.id)
         try {
-            outbox.withLock {
-                changes.withLock { }
+            lane.outbox.withLock {
+                lane.changes.withLock { }
                 if (session.backend == "claude") {
                     val branch = client.rewind(session.id, session.directory, messageId, body)
                     pending.value = pending.value.map { if (it.id == sent.id) it.copy(sessionId = branch.session.id, seen = branch.kept.toSet()) else it }
@@ -803,6 +837,7 @@ class CodeStore(private val store: Store) {
     private fun replaced(oldId: String, session: CodeSession) {
         if (session.backend.isEmpty()) session.backend = "claude"
         pending.value = pending.value.map { if (it.sessionId == oldId) it.copy(sessionId = session.id) else it }
+        lanes.remove(oldId)?.let { lanes.putIfAbsent(session.id, it) }
         if (!hidden(session.directory)) sessionsFlow.value = ordered(listOf(session) + sessionsFlow.value.filter { it.id != oldId && it.id != session.id })
         if (currentFlow.value?.id != oldId) return
         drafts.rename(oldId, session.id)
@@ -822,9 +857,10 @@ class CodeStore(private val store: Store) {
     private suspend fun post(body: String) {
         val target = currentFlow.value
         val out = Outgoing(body, target, modelFlow.value, newIn.value ?: store.prefs.lastCodeDir ?: "/home/m", settingsFlow.value)
+        val lane = target?.let { lane(it.id) } ?: Lane()
         val early = target?.let { waiting(it, body) }
         try {
-            outbox.withLock { deliver(out, early) }
+            lane.outbox.withLock { deliver(out, early, lane) }
         } catch (err: Exception) {
             early?.let { sent -> pending.value = pending.value.filter { it.id != sent.id } }
             throw err
@@ -867,7 +903,7 @@ class CodeStore(private val store: Store) {
         fill(drafts.putBack(sent.sessionId, words, attached, box()))
     }
 
-    private suspend fun deliver(out: Outgoing, early: Pending?) {
+    private suspend fun deliver(out: Outgoing, early: Pending?, lane: Lane) {
         val body = out.body
         var session = out.target
         val chosen = out.chosen
@@ -876,6 +912,7 @@ class CodeStore(private val store: Store) {
         val sameBackend = chosen?.backend == backend
         if (session == null) {
             session = client.create(out.folder, chosen?.providerID?.takeIf { sameBackend }, chosen?.modelID?.takeIf { sameBackend }, out.settings.takeIf { backend == "claude" })
+            lanes[session.id] = lane
             if (currentFlow.value == null && drafts.shown == NEW_DRAFT) {
                 currentFlow.value = session
                 newIn.value = null
@@ -891,7 +928,7 @@ class CodeStore(private val store: Store) {
         val sent = early ?: waiting(session, body)
         val pinned = backend != "claude" && sameBackend
         try {
-            changes.withLock { }
+            lane.changes.withLock { }
             client.prompt(session.id, session.directory, body, chosen?.providerID?.takeIf { pinned }, chosen?.modelID?.takeIf { pinned })
         } catch (err: Exception) {
             pending.value = pending.value.filter { it.id != sent.id }
@@ -986,8 +1023,8 @@ class CodeStore(private val store: Store) {
         val client = currentClient() ?: return@run
         if (!replying.add(ask.id)) return@run
         try {
-            val landed = client.press(ask.sessionID, dir, ask.id, key, text)
-            val next = if (then != null && landed?.title == ask.title) client.press(ask.sessionID, dir, landed.id, then, null) else landed
+            val landed = pressed(client, ask, dir, key, text)
+            val next = if (then != null && landed?.title == ask.title) pressed(client, landed, dir, then, null) else landed
             if (currentFlow.value?.id == ask.sessionID) screensFlow.value = screensFlow.value.filter { it.sessionID != ask.sessionID } + listOfNotNull(next)
         } catch (err: IOException) {
             val fresh = runCatching { client.screens(dir) }.getOrDefault(emptyList()).filter { it.sessionID == ask.sessionID }
@@ -996,6 +1033,17 @@ class CodeStore(private val store: Store) {
         } finally {
             replying.remove(ask.id)
         }
+    }
+
+    // The dialog takes no other key while one is on its way, and the session
+    // takes no message while the dialog is open, so a key cannot take minutes.
+    private suspend fun pressed(client: CodeClient, ask: ScreenAsk, dir: String, key: String, text: String?): ScreenAsk? {
+        var landed: ScreenAsk? = null
+        kotlinx.coroutines.withTimeoutOrNull(PRESS_PATIENCE_MS) {
+            landed = client.press(ask.sessionID, dir, ask.id, key, text)
+            true
+        } ?: throw IOException("the desktop did not take that key; try again")
+        return landed
     }
 
     suspend fun watch(backend: String, dir: String?) {

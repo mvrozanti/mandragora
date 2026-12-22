@@ -39,6 +39,7 @@ import ac.mvr.phone.net.Ports
 import ac.mvr.phone.net.ThemeClient
 import ac.mvr.phone.net.Unreachable
 import ac.mvr.phone.net.VolumeState
+import ac.mvr.phone.net.json
 import ac.mvr.phone.play.Artwork
 import ac.mvr.phone.play.LocalLibrary
 import ac.mvr.phone.play.LocalTrack
@@ -64,6 +65,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.encodeToString
 import java.io.File
 
 interface PlayerHost {
@@ -99,15 +101,14 @@ private const val LYRICS_RETRIES = 6
 private const val LYRICS_RETRY_MS = 2_000L
 private const val LOCAL_FAILURE_LIMIT = 5
 
-class Store(private val app: Application) {
+class Store(private val app: Application, val desktopIp: String = BuildConfig.DESKTOP_IP) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val appContext: Application get() = app
     val library = LocalLibrary(app)
     val prefs = Prefs(app)
     val requestedScreen = MutableStateFlow<String?>(null)
-    val desktopIp: String = BuildConfig.DESKTOP_IP
 
-    val config = MutableStateFlow<BridgeConfig?>(null)
+    val config = MutableStateFlow(prefs.desktop?.let { runCatching { json.decodeFromString<BridgeConfig>(it) }.getOrNull() })
     private fun port(get: (Ports) -> Int, fallback: Int): Int = config.value?.ports?.let(get) ?: fallback
     fun desktopUrl(get: (Ports) -> Int, fallback: Int): String = "http://$desktopIp:${port(get, fallback)}"
     val bridgeUrl: String get() = desktopUrl({ it.bridge }, BuildConfig.BRIDGE_PORT)
@@ -415,10 +416,15 @@ class Store(private val app: Application) {
         recheck.tryEmit(Unit)
     }
 
+    fun learn(told: BridgeConfig) {
+        config.value = told
+        prefs.desktop = json.encodeToString(told.copy(time = 0.0))
+    }
+
     private suspend fun loopConfig() {
         var misses = 0
         while (scope.isActive) {
-            val ok = runCatching { config.value = bridge.config() }.isSuccess
+            val ok = runCatching { learn(bridge.config()) }.isSuccess
             reachable.value = ok
             vpnOff.value = !ok && !vpnActive()
             misses = if (ok) 0 else misses + 1

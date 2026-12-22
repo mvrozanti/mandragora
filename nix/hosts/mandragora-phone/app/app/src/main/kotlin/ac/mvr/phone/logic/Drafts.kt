@@ -66,5 +66,8 @@ class Drafts<F> {
         if (now <= 0) uploads.remove(into) else uploads[into] = now
     }
 
-    fun uploading(): Boolean = uploads.keys.any { resolve(it).let { key -> key == shown || key == SHARED_DRAFT } }
+    // Whether what is put [into] a draft lands in the box on screen.
+    fun shows(into: String): Boolean = resolve(into).let { it == shown || it == SHARED_DRAFT }
+
+    val uploading: Boolean get() = uploads.keys.any(::shows)
 }

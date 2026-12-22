@@ -2,11 +2,13 @@ import json
 import os
 import shutil
 import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
 
 import pytest
+from aiohttp.test_utils import TestClient, TestServer
 
 os.environ["CLAUDE_BRIDGE_LOCAL_MODELS"] = json.dumps([{"name": "cc-qwen3.6"}, {"name": "cc-gptoss"}])
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -1472,3 +1474,42 @@ def test_answering_no_ends_the_start_with_a_reason(monkeypatch, tmp_path):
         app.asyncio.run(bridge.bring_up("s1", "/home/m/Projects/golly", "claude", "opus"))
     assert [kind for kind, _ in events] == ["screen.asked", "screen.cleared"]
     assert bridge.screens == {} and bridge.starting == {}
+
+
+def test_a_session_that_never_takes_its_message_holds_back_no_other(monkeypatch):
+    # 2026-12-22: one thing that hung locked the phone out of every session.
+    typed: list[tuple[str, str]] = []
+    freed = threading.Event()
+
+    def type_into(pane, text):
+        if pane == "%1":
+            freed.wait(30)
+        typed.append((pane, text))
+
+    live = {"stuck": {"name": "stuck", "status": "idle", "pid": 1}, "fine": {"name": "fine", "status": "idle", "pid": 2}}
+    monkeypatch.setattr(app, "load_password", lambda: None)
+    monkeypatch.setattr(app, "type_into", type_into)
+    monkeypatch.setattr(app, "pane_of", lambda pid: f"%{pid}")
+    monkeypatch.setattr(app, "session_entries", lambda sid, directory, limit: [])
+    monkeypatch.setattr(app.Bridge, "live_sessions", lambda self: live)
+
+    async def scenario():
+        served = app.make_app()
+        served.on_startup.clear()
+        served.on_cleanup.clear()
+        async with TestClient(TestServer(served)) as phone:
+            say = lambda sid, text: phone.post(f"/session/{sid}/prompt_async", json={"parts": [{"type": "text", "text": text}]})
+            held = [app.asyncio.ensure_future(say("stuck", f"held {n}")) for n in range(8)]
+            try:
+                await app.asyncio.sleep(0.2)
+                async with app.asyncio.timeout(2):
+                    assert (await say("fine", "are you there")).status == 204
+                    assert (await phone.get("/session/stuck/message")).status == 200
+                    assert (await phone.get("/screen")).status == 200
+                assert typed == [("%2", "are you there")]
+                assert not any(task.done() for task in held)
+            finally:
+                freed.set()
+                await app.asyncio.gather(*held)
+
+    app.asyncio.run(scenario())
