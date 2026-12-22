@@ -209,7 +209,7 @@ hl.bind(mainMod .. " + 3", exec('smart-launch _zsh_ "kitty --class _zsh_ --title
 hl.bind(mainMod .. " + 4", exec('smart-launch _aerc_ "[workspace 5] kitty --class _aerc_ --title _aerc_ -o close_on_child_death=yes -e aerc"'))
 hl.bind(mainMod .. " + 5", exec("smart-launch org.telegram.desktop Telegram"))
 hl.bind(mainMod .. " + U", exec("smart-launch vesktop vesktop"))
-hl.bind(mainMod .. " + V", exec("smart-launch degenview degenview"))
+hl.bind(mainMod .. " + V", exec("smart-launch es.nico.degenview degenview"))
 hl.bind(mainMod .. " + Scroll_Lock", exec("shell-popup clipboard -- clipboard-menu"))
 hl.bind(mainMod .. " + SHIFT + F", exec('smart-launch whatsapp-web "whatsapp-web"'))
 hl.bind(mainMod .. " + O", exec("obsidian-launch"))
