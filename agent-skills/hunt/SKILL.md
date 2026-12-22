@@ -1,6 +1,6 @@
 ---
 name: hunt
-description: Use when the user types /hunt or asks for new cellular automaton rules, what the hunt found, to start, pause or schedule the rule hunt, or why a rule scored as it did. Reports the standing hunt behind hunt.mvr.ac, plays the newest unseen find in Golly, and explains it. Arguments - now [cores], pause, schedule, why RULE.
+description: Use when the user types /hunt or asks for new cellular automaton rules, what the hunt found, to start, pause or schedule the rule hunt, or why a rule scored as it did. Reports the standing hunt behind http://localhost:6694, plays the newest unseen find in Golly, and explains it. Arguments - now [cores], pause, schedule, why RULE.
 ---
 
 # /hunt — the standing hunt for cool cellular automaton rules
@@ -17,7 +17,7 @@ answering questions about the definition or changing anything.
    run `hunt open <id>` for the newest: typing /hunt is the user's yes to that one window. If it
    says a fullscreen window is up, leave it and say so.
 3. Reply in at most four lines: the rule, what to watch for (from the `NEW` line, in plain
-   words), how rare it is, and how many others are waiting at hunt.mvr.ac.
+   words), how rare it is, and how many others are waiting at http://localhost:6694.
 4. No `NEW` line: say nothing new turned up and how many rules have been tried. Open nothing,
    and never offer a runner-up: the user asked to see nothing unless it is great.
 5. If status says the definition is wrong, say that first. It means the user's gems do not
@@ -29,7 +29,7 @@ answering questions about the definition or changing anything.
 |---|---|
 | `/hunt now` or `/hunt now 16` | `hunt now [cores]` — runs until paused or put back on schedule |
 | `/hunt pause` | `hunt pause` — also holds back scheduled hours |
-| `/hunt schedule` | `hunt schedule` — back to the painted hours; edit them at hunt.mvr.ac |
+| `/hunt schedule` | `hunt schedule` — back to the painted hours; edit them at http://localhost:6694 |
 | `/hunt why <rule>` | `hunt why <rule>`, then say it in plain words; any B/S rule works |
 
 ## Rules
