@@ -13,6 +13,7 @@ import socket
 import ssl
 import stat
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.error
@@ -153,6 +154,11 @@ SHARE_ROUTES = {
     "POST": re.compile(r"^api/(?:drop|paste)$"),
     "DELETE": re.compile(r"^api/(?:(?:inbox|drop)/[0-9a-f]{32}|paste/[A-Za-z0-9_-]{6,16})$"),
 }
+OFFICE_PDF = os.environ.get("PHONE_BRIDGE_OFFICE_PDF", "office-pdf")
+OFFICE_MAX = 100 * 1024 * 1024
+OFFICE_TIMEOUT = 100
+OFFICE_SUFFIXES = {"doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "ppt", "pptx", "odp"}
+office_slot = threading.Semaphore(1)
 cover_lock = threading.Lock()
 cover_cache: dict[str, tuple[bytes, str] | None] = {}
 COVER_CACHE_SIZE = 8
@@ -1633,6 +1639,26 @@ def retag_song(body: dict) -> dict:
     return {"ok": True, "field": field, "value": value}
 
 
+def office_pdf(kind: str, data: bytes) -> bytes:
+    if kind not in OFFICE_SUFFIXES:
+        raise ValueError(f"cannot turn a .{kind} file into pages" if kind.isalnum() else "unknown document type")
+    if not data:
+        raise ValueError("empty document")
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with office_slot, tempfile.TemporaryDirectory(prefix="office-", dir=STATE_DIR) as folder:
+        source = Path(folder) / "in" / f"document.{kind}"
+        out = Path(folder) / "out"
+        source.parent.mkdir()
+        out.mkdir()
+        source.write_bytes(data)
+        subprocess.run([OFFICE_PDF, str(source), str(out)], capture_output=True, timeout=OFFICE_TIMEOUT, check=False)
+        made = out / "document.pdf"
+        # LibreOffice exits 0 even when it could not read the file, so the page file is the only proof.
+        if not made.is_file() or made.is_symlink():
+            raise OSError("LibreOffice on the desktop could not read this document")
+        return made.read_bytes()
+
+
 def transcribe_audio(data: bytes, content_type: str, task: str = "transcribe", language: str = "") -> dict:
     if not data:
         raise ValueError("empty audio")
@@ -2456,6 +2482,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in ("/api/phone/media/thumb", "/api/phone/media/file"):
             self.receive_media(url)
             return
+        if url.path == "/api/office/pdf":
+            self.send_office(url)
+            return
         try:
             if url.path.startswith("/api/watch/"):
                 self.proxy_watch("POST", url)
@@ -2544,6 +2573,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": str(err)}, 400)
         except (OSError, http.client.HTTPException) as err:
             self.send_json({"error": str(err)}, 503)
+
+    def send_office(self, url) -> None:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > OFFICE_MAX:
+                self.close_connection = True
+                raise ValueError(f"documents over {OFFICE_MAX >> 20} MB are not converted")
+            kind = (dict(urllib.parse.parse_qsl(url.query)).get("kind") or "").lower()
+            self.send_bytes(office_pdf(kind, self.rfile.read(length)), "application/pdf")
+        except ValueError as err:
+            self.send_json({"error": str(err)}, 400)
+        except (OSError, subprocess.SubprocessError) as err:
+            self.send_json({"error": "the document took too long to convert" if isinstance(err, subprocess.TimeoutExpired) else str(err)}, 503)
 
     def receive_media(self, url) -> None:
         query = dict(urllib.parse.parse_qsl(url.query))

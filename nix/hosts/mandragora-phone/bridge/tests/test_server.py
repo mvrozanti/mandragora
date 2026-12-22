@@ -1300,3 +1300,30 @@ def test_metrics_cgroup_legends_name_the_unit():
     assert server.render_legend("{{cgroup}}", {"cgroup": f"{root}/app-firefox-99999999.scope"}) == "firefox"
     assert server.render_legend("{{cgroup}}", {"cgroup": f"{root}/tmux-spawn-dead0000-none.scope"}) == "pane dead"
     assert server.render_legend("", {"cgroup": root}) == ""
+
+
+def fake_office(tmp_path, monkeypatch, script: str) -> None:
+    tool = tmp_path / "office-pdf"
+    tool.write_text("#!/bin/sh\n" + script)
+    tool.chmod(0o755)
+    monkeypatch.setattr(server, "OFFICE_PDF", str(tool))
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path / "state")
+
+
+def test_an_office_document_comes_back_as_pdf_and_leaves_nothing_behind(bridge, tmp_path, monkeypatch):
+    fake_office(tmp_path, monkeypatch, 'printf "%%PDF-" > "$2/document.pdf"; cat "$1" >> "$2/document.pdf"\n')
+    with urllib.request.urlopen(urllib.request.Request(bridge + "/api/office/pdf?kind=DOCX", data=b"words", method="POST"), timeout=10) as answer:
+        assert answer.headers["Content-Type"] == "application/pdf"
+        assert answer.read() == b"%PDF-words"
+    assert list((tmp_path / "state").iterdir()) == []
+
+
+def test_an_unreadable_or_foreign_document_is_refused(tmp_path, monkeypatch):
+    fake_office(tmp_path, monkeypatch, "exit 0\n")
+    with pytest.raises(OSError, match="could not read"):
+        server.office_pdf("docx", b"junk")
+    for kind in ("exe", "../x", ""):
+        with pytest.raises(ValueError):
+            server.office_pdf(kind, b"x")
+    with pytest.raises(ValueError, match="empty"):
+        server.office_pdf("docx", b"")

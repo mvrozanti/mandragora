@@ -123,13 +123,17 @@ private fun ReceivedRow(store: Store, item: ShareItem, now: Long, enabled: Boole
     val working by store.share.working.collectAsStateWithLifecycle()
     val saved by store.share.saved.collectAsStateWithLifecycle()
     val armed by store.share.armed.collectAsStateWithLifecycle()
+    val opening by store.viewer.opening.collectAsStateWithLifecycle()
     val key = ShareStore.receivedKey(item.id)
     val progress = working[item.id]
+    val fetched = opening[key]
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainerLow).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        ReceivedLine(item, now)
+        Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = fetched == null, onClickLabel = "open") { store.viewer.openReceived(item) }) {
+            ReceivedLine(item, now)
+        }
         if (item.message.isNotBlank()) {
             Text(item.message.trim(), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
@@ -137,10 +141,11 @@ private fun ReceivedRow(store: Store, item: ShareItem, now: Long, enabled: Boole
             val isSaved = item.id in saved
             val label = when {
                 progress != null -> "saving $progress%"
-                isSaved -> "open"
+                isSaved -> "saved"
                 else -> "save"
             }
-            ChatChip(label, scheme.surfaceContainerHigh, scheme.onSurface, enabled = (enabled || isSaved) && progress == null) { store.share.save(item) }
+            ChatChip(if (fetched == null) "open" else "opening $fetched%", scheme.primary, scheme.onPrimary, enabled = fetched == null) { store.viewer.openReceived(item) }
+            ChatChip(label, scheme.surfaceContainerHigh, scheme.onSurface, enabled = enabled && !isSaved && progress == null) { store.share.save(item) }
             DeleteChip(armed == key, key in working, "delete", enabled) { store.share.tapDelete(key) }
         }
     }

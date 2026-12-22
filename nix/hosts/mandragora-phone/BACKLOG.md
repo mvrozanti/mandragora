@@ -7,6 +7,9 @@ bottom are the ones that decide which.
 
 ## Shipped
 
+- Files open inside the app (2026-12-22): pictures, video, audio, PDF, text
+  and Office files, whether a session sent them, someone sent them through
+  share.mvr.ac or another app on the phone handed them over.
 - The clipboard card and screen (2026-12-06): the phone reads the desktop's
   clipboard (`GET /api/clipboard`) and sets it (`POST /api/clipboard`) through
   the bridge, which speaks Wayland's `wl-paste`/`wl-copy`; a settings switch

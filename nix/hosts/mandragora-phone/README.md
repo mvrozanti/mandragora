@@ -296,7 +296,7 @@ one line each, reasoning is folded):
 | press and hold a reply | a menu with copy, which copies the whole reply's text as markdown | code |
 | a reply's text | nothing; it is set in the phone's sans at 17 sp in the full-contrast text colour, as the Claude app sets a Remote Control session (on 2026-11-21 this replaced Source Serif 4 at 15.5 sp, which read small and dim beside it; tool lines and the calls summary went from mono to the same sans, and the composer became one pill with round buttons), and renders as markdown (headings, bold, italics, lists, quotes, links, inline code, code blocks that scroll sideways) with the colour markers and the salcc colouring kept; a table is a grid whose short columns never wrap, whose wordy columns wrap at a readable width, and which scrolls sideways as one with its first column pinned when it has three or more columns (chosen on 2026-11-17 from a deck of five) | code |
 | a tool line | expands its command or file and its output; again collapses | code |
-| a file the session sent (one card per file, name over folder, the caption above; never folded into "n calls") | fetches it afresh from `claude-bridge` and opens it: pictures, audio, video, PDFs and web pages in the phone's own app for that type; text (code, logs, JSON, anything that reads as UTF-8) in the app's own viewer, wrapped monospace, long press selects, ✕ or back closes, the first 2 MB only; anything else in Android's "open with". A ring turns on the card while it is fetched, and a file that is gone says so on the notice line | the type's app, the viewer, or code |
+| a file the session sent (one card per file, name over folder, the caption above; never folded into "n calls") | fetches it afresh from `claude-bridge` and opens it in the viewer (below). A ring turns on the card while it is fetched, and a file that is gone says so on the notice line | the viewer, over code |
 | "n calls · Bash ×4 · Edit ×2" (two or more calls in a row, across messages, with the thinking between them; text the model wrote breaks the run; only while "squash call chains" is on) | expands into the tool lines and thinking lines it stands for; again collapses. While the run is still going, the call in flight shows under it | code |
 | "thinking · n lines" | expands the model's reasoning; again collapses | code |
 | a permission card: once / always / reject | answers the agent's permission request; the card leaves when the server confirms | code |
@@ -418,7 +418,8 @@ notification; "my links" is every file and text made public, newest first):
 
 | Tap | Does | Lands |
 |---|---|---|
-| "save" on a received file | downloads it into the phone's Download folder (the chip counts the percent) and opens it; afterwards the chip reads "open" for the rest of the session | the file's app |
+| a received file's name, or "open" | fetches it into the app's cache (the chip counts the percent) and opens it in the viewer (below); a second tap within a day opens the copy already here | the viewer, over share |
+| "save" on a received file | downloads it into the phone's Download folder (the chip counts the percent); afterwards the chip reads "saved" for the rest of the session | share |
 | "delete" on a received file, first tap | arms it for 4 s; it reads "tap again" | share |
 | "delete", second tap | deletes the file from share.mvr.ac | share |
 | a link's name, or "copy link" | copies its public `share.mvr.ac/d/…` or `/p/…` address | share |
@@ -428,6 +429,26 @@ notification; "my links" is every file and text made public, newest first):
 | the box at the bottom, send | makes the text a public page and copies its address | share |
 | share anything from any app with "public link" in the share sheet | opens this screen and sends it: files become file links (shared text with them goes along as the drop's message), text alone becomes a text link; the addresses are copied; on a cold start it waits up to 15 s for the desktop | share |
 | the line at the top ("link copied · …", "saved to Download · …") | dismisses it | share |
+
+The viewer (`state/ViewerStore.kt`, `ui/Viewer*.kt`: one layer over whatever
+screen opened the file, mounted once in `MainActivity`; `store.viewer.openDesk(path)`
+opens any file on the desktop from new code). Pictures up to 4096 px a side,
+GIFs moving; video and audio with ExoPlayer, which pauses the phone's own
+music; PDFs drawn page by page; text as UTF-8, the first 2 MB; Word, Excel,
+PowerPoint and OpenDocument files as the pages LibreOffice on the desktop
+makes of them (`POST /api/office/pdf` on `phone-bridge`, at most 100 MB, in a
+sandbox with no network and no home), so those need the desktop. Web pages
+go to the browser, since they may carry scripts:
+
+| Tap | Does | Lands |
+|---|---|---|
+| "open with" → mandragora, or "open here" in the share sheet, from any app | opens the picture, video, audio, PDF, text or Office file it was given; nothing is sent anywhere, except an Office file to the desktop to become pages | the viewer |
+| two fingers on a picture or a PDF | zooms, up to six times | the viewer |
+| double tap on a picture | zooms in, or back out | the viewer |
+| the arrow at the top, or "open with another app" when the app cannot show the file | Android's list of apps for the type, without this one | the chosen app |
+| ✕, Android back | closes it, back to the screen below | that screen |
+| leaving the app | pauses a video; audio goes on | the phone |
+| volume keys while a file is open | the phone's own volume, not the desktop's | the viewer |
 
 The clipboard screen (the desktop's clipboard, read and set by hand; the
 mirror in settings makes it follow automatically):

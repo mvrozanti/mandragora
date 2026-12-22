@@ -43,8 +43,10 @@ import ac.mvr.phone.inbox.InboxService
 import ac.mvr.phone.logic.ShareRoute
 import ac.mvr.phone.logic.shareRoute
 import ac.mvr.phone.play.PlaybackService
+import ac.mvr.phone.state.OPEN_HERE
 import ac.mvr.phone.state.Store
 import ac.mvr.phone.ui.CodeScreen
+import ac.mvr.phone.ui.FileViewer
 import ac.mvr.phone.ui.FindScreen
 import ac.mvr.phone.ui.HomeScreen
 import ac.mvr.phone.ui.LocalChecking
@@ -103,6 +105,7 @@ class MainActivity : ComponentActivity() {
         when {
             intent == null -> Unit
             intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE -> receiveShared(intent, store)
+            intent.action == Intent.ACTION_VIEW -> viewShared(intent, store)
             else -> intent.getStringExtra("screen")?.let { screen ->
                 intent.removeExtra("screen")
                 store.requestedScreen.value = screen
@@ -141,7 +144,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    private fun desktopHoldsVolumeKeys(): Boolean = !store.now.value.phoneOwns && store.reachable.value
+    private fun desktopHoldsVolumeKeys(): Boolean = !store.now.value.phoneOwns && store.reachable.value && store.viewer.viewing.value == null
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val step = when (keyCode) {
@@ -191,6 +194,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        FileViewer(store)
     }
 }
 
@@ -220,7 +224,12 @@ private fun receiveShared(intent: Intent, store: Store) {
     val streams = sharedStreams(intent)
     val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
     val toLink = intent.component?.className == PUBLIC_LINK
+    val toView = intent.component?.className == OPEN_HERE
     intent.action = null
+    if (toView && streams.isNotEmpty()) {
+        store.viewer.openShared(streams.first(), type)
+        return
+    }
     when (shareRoute(type, streams.size, text, toLink)) {
         ShareRoute.VOICE -> {
             store.voice.transcribeShared(streams.first())
@@ -236,6 +245,13 @@ private fun receiveShared(intent: Intent, store: Store) {
         }
         ShareRoute.NONE -> Unit
     }
+}
+
+// Only content:// is taken: a file:// address could name one of the app's own files.
+private fun viewShared(intent: Intent, store: Store) {
+    val uri = intent.data
+    intent.action = null
+    if (uri?.scheme == "content") store.viewer.openShared(uri, intent.type)
 }
 
 private const val PUBLIC_LINK = "ac.mvr.phone.PublicLink"

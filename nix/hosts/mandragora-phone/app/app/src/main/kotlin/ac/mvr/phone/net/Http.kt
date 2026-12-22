@@ -86,17 +86,24 @@ object Http {
         }
     }
 
-    suspend fun download(url: String, out: OutputStream, onProgress: (Long, Long) -> Unit, headers: Map<String, String> = emptyMap()) = withContext(Dispatchers.IO) {
+    suspend fun download(
+        url: String,
+        out: OutputStream,
+        onProgress: (Long, Long) -> Unit,
+        headers: Map<String, String> = emptyMap(),
+        body: RequestBody? = null,
+    ) = withContext(Dispatchers.IO) {
         val builder = Request.Builder().url(url)
+        if (body != null) builder.post(body)
         headers.forEach { (k, v) -> builder.header(k, v) }
         val request = builder.build()
         try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("${response.code} ${request.url.encodedPath}")
-                val body = response.body ?: throw IOException("empty body")
-                val total = body.contentLength()
+            (if (body != null) sending else client).newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("${response.code} ${request.url.encodedPath}: ${response.body?.string().orEmpty().take(160)}")
+                val answer = response.body ?: throw IOException("empty body")
+                val total = answer.contentLength()
                 var done = 0L
-                body.byteStream().use { input ->
+                answer.byteStream().use { input ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         val n = input.read(buffer)

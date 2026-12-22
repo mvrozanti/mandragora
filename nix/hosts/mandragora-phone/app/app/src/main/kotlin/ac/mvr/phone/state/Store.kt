@@ -131,6 +131,7 @@ class Store(private val app: Application) {
     val inbox = InboxStore(this)
     val voice = VoiceStore(this)
     val watch = WatchStore(this)
+    val viewer = ViewerStore(this)
     val share = ShareStore(this)
     val ask = AskStore(this)
     val plugin = PluginStore(this)

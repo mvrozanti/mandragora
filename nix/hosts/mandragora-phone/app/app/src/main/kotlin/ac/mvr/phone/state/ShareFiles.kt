@@ -33,6 +33,12 @@ class ShareFiles(private val context: Context) {
         return Picked(name, type, spool.length(), { spool.inputStream() }, spool)
     }
 
+    // A file another app handed over: its shown name and the type it was given.
+    fun named(uri: Uri): Pair<String, String> {
+        val type = context.contentResolver.getType(uri) ?: "application/octet-stream"
+        return describe(uri, type).first to type
+    }
+
     private fun describe(uri: Uri, type: String): Pair<String, Long?> {
         val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         val row = runCatching {
@@ -68,11 +74,6 @@ class ShareFiles(private val context: Context) {
     fun shareText(text: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         runCatching { context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
-
-    fun view(uri: Uri, mime: String): Boolean {
-        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        return runCatching { context.startActivity(view) }.isSuccess
     }
 
     suspend fun intoDownloads(name: String, mime: String, write: suspend (OutputStream) -> Unit): Uri {

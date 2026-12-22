@@ -23,7 +23,7 @@ import java.io.IOException
 data class Sending(val name: String, val done: Long, val total: Long, val left: Int)
 
 class ShareStore(private val store: Store) {
-    private val client = ShareClient { store.bridgeUrl + "/api/share" }
+    val client = ShareClient { store.bridgeUrl + "/api/share" }
     val files = ShareFiles(store.appContext)
 
     private val receivedFlow = MutableStateFlow<List<ShareItem>?>(null)
@@ -117,12 +117,7 @@ class ShareStore(private val store: Store) {
     }
 
     fun save(item: ShareItem): Job = store.act {
-        val known = savedFlow.value[item.id]
-        if (known != null) {
-            if (!files.view(known, item.mime)) said.value = "in Download · nothing on the phone opens it"
-            return@act
-        }
-        if (item.id in workingFlow.value) return@act
+        if (item.id in savedFlow.value || item.id in workingFlow.value) return@act
         workingFlow.value = workingFlow.value + (item.id to 0)
         try {
             val uri = withContext(Dispatchers.IO) {
@@ -132,7 +127,6 @@ class ShareStore(private val store: Store) {
             }
             savedFlow.value = savedFlow.value + (item.id to uri)
             said.value = "saved to Download · ${item.shown}"
-            files.view(uri, item.mime)
         } finally {
             workingFlow.value = workingFlow.value - item.id
         }

@@ -24,6 +24,7 @@ import ac.mvr.phone.logic.Grace
 import ac.mvr.phone.logic.NEW_DRAFT
 import ac.mvr.phone.logic.Pending
 import ac.mvr.phone.logic.before
+import ac.mvr.phone.logic.fileName
 import ac.mvr.phone.logic.SHARED_DRAFT
 import ac.mvr.phone.logic.mergedStatus
 import ac.mvr.phone.logic.privateFolder
@@ -269,7 +270,7 @@ class CodeStore(private val store: Store) {
         attachInto(SHARED_DRAFT, uris)
     }
 
-    private suspend fun claudeClient(): CodeClient {
+    suspend fun claudeClient(): CodeClient {
         client("claude")?.let { return it }
         kotlinx.coroutines.withTimeoutOrNull(15_000) { store.config.first { config -> config?.code?.backends?.any { it.id == "claude" } == true } }
         return client("claude") ?: throw IOException("desktop unreachable")
@@ -424,33 +425,10 @@ class CodeStore(private val store: Store) {
         return client(backend)
     }
 
-    private val openingFlow = MutableStateFlow<Set<String>>(emptySet())
-    val opening: StateFlow<Set<String>> = openingFlow
-
-    private val viewedFlow = MutableStateFlow<Viewed?>(null)
-    val viewed: StateFlow<Viewed?> = viewedFlow
-
-    fun closeViewed() {
-        viewedFlow.value = null
-    }
-
-    private val opened by lazy { OpenedFiles(store.appContext) }
-
     // Fetched fresh on every tap, since the session may have rewritten the file since.
-    fun openFile(path: String) = run {
+    fun openFile(path: String): Job = store.viewer.open(path, fileName(path)) { out, _ ->
         val client = currentClient() ?: throw IOException("desktop unreachable")
-        if (path in openingFlow.value) return@run
-        openingFlow.value += path
-        try {
-            val io = kotlinx.coroutines.Dispatchers.IO
-            val target = kotlinx.coroutines.withContext(io) { opened.slot(path) }
-            opened.fill(target) { client.fetch(path, directory, it) }
-            val mime = opened.mimeOf(target)
-            val text = if (ac.mvr.phone.logic.mayBeText(mime)) kotlinx.coroutines.withContext(io) { opened.text(target) } else null
-            if (text != null) viewedFlow.value = text else opened.view(target, mime)
-        } finally {
-            openingFlow.value -= path
-        }
+        client.fetch(path, directory, out)
     }
 
     private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {

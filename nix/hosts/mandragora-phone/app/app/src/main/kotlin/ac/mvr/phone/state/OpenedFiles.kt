@@ -1,30 +1,37 @@
 package ac.mvr.phone.state
 
 import ac.mvr.phone.logic.TEXT_VIEW_BYTES
-import ac.mvr.phone.logic.fileName
+import ac.mvr.phone.logic.fileEnding
+import ac.mvr.phone.logic.safeName
 import ac.mvr.phone.logic.textOf
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 
+// The manifest name under which other apps hand files over.
+const val OPEN_HERE = "ac.mvr.phone.OpenHere"
+
 class Viewed(val name: String, val text: String, val cut: Boolean)
 
-// Files a session sent, fetched into the cache and handed to the app that opens
-// their type. Kept a day at most: they are fetched afresh on every tap anyway.
+// Files on their way to the viewer, kept in the cache a day at most.
 class OpenedFiles(private val context: Context) {
     private val root = File(context.cacheDir, "opened")
 
-    fun slot(path: String): File {
+    fun slot(key: String, name: String): File {
         root.mkdirs()
         val stale = System.currentTimeMillis() - DAY_MS
         root.listFiles()?.filter { it.lastModified() < stale }?.forEach { it.deleteRecursively() }
-        val dir = File(root, Integer.toHexString(path.hashCode())).apply { mkdirs() }
-        return File(dir, fileName(path))
+        val dir = File(root, Integer.toHexString(key.hashCode())).apply { mkdirs() }
+        return File(dir, safeName(name))
     }
 
     suspend fun fill(target: File, fetch: suspend (OutputStream) -> Unit) {
@@ -43,7 +50,12 @@ class OpenedFiles(private val context: Context) {
         }
     }
 
-    fun mimeOf(file: File): String? = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+    suspend fun copy(uri: Uri, name: String, out: OutputStream) = withContext(Dispatchers.IO) {
+        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("could not read $name")
+        input.use { it.copyTo(out) }
+    }
+
+    fun mimeOf(name: String): String? = MimeTypeMap.getSingleton().getMimeTypeFromExtension(fileEnding(name))
 
     fun text(file: File): Viewed? {
         val head = file.inputStream().use { input ->
@@ -59,16 +71,16 @@ class OpenedFiles(private val context: Context) {
         return textOf(head)?.let { Viewed(file.name, it, head.size > TEXT_VIEW_BYTES) }
     }
 
-    // The app for the file's type; with none, Android's "open with" for any type.
-    fun view(file: File, mime: String?) {
-        val uri = FileProvider.getUriForFile(context, context.packageName + ".opened", file)
-        fun start(type: String) = runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }.isSuccess
-        val opened = (mime != null && start(mime)) || start("*/*")
-        if (!opened) throw IOException("no app on the phone opens ${file.name}")
+    // The phone's app for the type or, when `choose` or none is set, Android's list without this app in it.
+    fun view(at: Uri, name: String, mime: String?, choose: Boolean = false) {
+        val uri = if (at.scheme == "file") FileProvider.getUriForFile(context, context.packageName + ".opened", File(at.path.orEmpty())) else at
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val list = Intent.createChooser(view, null)
+            .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, OPEN_HERE)))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun start(intent: Intent) = runCatching { context.startActivity(intent) }.isSuccess
+        val opened = (!choose && mime != null && start(view)) || start(list)
+        if (!opened) throw IOException("no app on the phone opens $name")
     }
 
     private companion object {

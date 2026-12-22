@@ -18,6 +18,19 @@ let
     runtimeEnv.PHONE_FORWARD_FILE = forwardFile;
     text = builtins.readFile ../../../.local/bin/phone-forward.sh;
   };
+  officePdf = pkgs.writeShellApplication {
+    name = "office-pdf";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.systemd
+    ];
+    runtimeEnv = {
+      OFFICE_PDF_BWRAP = "${pkgs.bubblewrap}/bin/bwrap";
+      OFFICE_PDF_SOFFICE = "${pkgs.libreoffice}/bin/soffice";
+      OFFICE_PDF_PATH = "${pkgs.bash}/bin:${pkgs.coreutils}/bin";
+    };
+    text = builtins.readFile ../../../.local/bin/office-pdf.sh;
+  };
   phoneMedia = pkgs.writeShellApplication {
     name = "phone-media";
     runtimeInputs = [
@@ -85,6 +98,7 @@ in
       environment = {
         PHONE_BRIDGE_HOST = "0.0.0.0";
         PHONE_BRIDGE_PORT = "6688";
+        PHONE_BRIDGE_OFFICE_PDF = "${officePdf}/bin/office-pdf";
         PHONE_BRIDGE_MUSIC_DIR = "/home/m/Music";
         PHONE_BRIDGE_STATE = stateDir;
         PHONE_BRIDGE_FORWARD_FILE = forwardFile;
