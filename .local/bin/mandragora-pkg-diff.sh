@@ -112,7 +112,7 @@ mympd|mpd|ncmpcpp|mpc|cava|
 ttyd|grafana|local-ai-mcp-server|nb-vault-sync|
 seafile.*|seaf-onboard|sqlcipher|
 steam|steam-run|retroarch.*|prismlauncher|openjdk|minecraft|idea-oss|
-zapzap|droidcam|scrcpy|tradingview|impala|
+zapzap|droidcam|scrcpy|degenview|impala|
 strays|setbg|shfthue|pop|sit|smart-launch|safe-claude|spawn-claude-tmux|
 mandragora-(audit|switch|diff|diff-last|winvm|commit-push)|
 crush-wrapped|gemini-cli|gh-dash|

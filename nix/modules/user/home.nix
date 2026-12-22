@@ -305,7 +305,7 @@ in
     obsidian
     zapzap
     gnome-chess
-    tradingview
+    degenview
     electrum
     sparrow
     openrgb

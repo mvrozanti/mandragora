@@ -66,6 +66,7 @@
           ./waybar/hyprland-lua-dispatch.patch
         ];
       });
+      degenview = prev.callPackage ./degenview/default.nix { };
       du-exporter = prev.callPackage ./du-exporter/default.nix { };
       mutt-oauth2 = prev.callPackage ./mutt-oauth2/default.nix { };
       mail-menu = final.callPackage ./mail-menu/default.nix { };
