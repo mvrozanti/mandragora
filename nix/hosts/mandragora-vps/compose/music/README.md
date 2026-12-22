@@ -30,10 +30,13 @@ to keep songs offline. Map previews are 64 kb/s Opus.
 
 - **The page** goes out with `mandragora-switch`, like any enrolled stack.
 - **The library data** names every song, so it never enters this public repo.
-  `~/Music/.emotion/map.sh` listens to new songs and rebuilds the map, the
-  previews, the whole-song audio and the beat shapes; then
-  `./publish.sh songs` sends them, and `./publish.sh analyses [slug…]` sends
-  the essay bundles.
+  It publishes itself: the desktop user service `music-site-sync` runs whenever
+  mpd rewrites its database, and every 30 minutes besides. It compares the
+  live lists with mpd's and sends the difference, so the site always holds what
+  mpd has. A new song is in the player within a minute; it joins the map once
+  the graphics card is free, because the map needs it. To force a run:
+  `systemctl --user start music-site-sync`. The essay bundles are still sent by
+  hand with `./publish.sh analyses [slug…]`.
 
 Songs listed in `~/Music/.emotion/blacklist.txt` (one filename per line) are
 left out of the player, the map and the previews.

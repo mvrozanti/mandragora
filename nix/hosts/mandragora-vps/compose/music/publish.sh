@@ -10,7 +10,7 @@ send() { rsync -a --partial --info=stats1 "$@" | grep -E 'files transferred|Tota
 
 songs() {
   [ -s "$SITE/data/map.json" ] && [ -s "$SITE/data/songs.json" ] \
-    || { echo "nothing built at $SITE: run ~/Music/.emotion/map.sh" >&2; exit 1; }
+    || { echo "nothing built at $SITE: run systemctl --user start music-site-sync" >&2; exit 1; }
   # Audio before lists: a list that names a file the server lacks is a song that plays nothing.
   for folder in clips songs shapes; do send --exclude='*.part' "$SITE/$folder/" "$REMOTE:$REMOTE_DIR/$folder/"; done
   send "$SITE/data/" "$REMOTE:$REMOTE_DIR/data/"

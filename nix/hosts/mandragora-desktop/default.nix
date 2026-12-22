@@ -87,6 +87,7 @@ in
     ../../modules/services/mympd.nix
     ../../modules/services/mpd-vis.nix
     ../../modules/services/music-index-backup.nix
+    ../../modules/services/music-site-sync.nix
     ../../modules/services/chess-engine.nix
     ../../modules/services/ticker.nix
     ../../modules/services/weather.nix
