@@ -43,6 +43,17 @@ fun replySubject(subject: String): String {
     return "Re: $stripped"
 }
 
+/** Reply-all: the reply target plus every other recipient, the sender's own address dropped, each kept once. */
+fun replyAllRecipients(message: MailMessageDetail): String {
+    val mine = message.self.trim().lowercase()
+    return listOf(message.replyTo, message.to, message.cc)
+        .flatMap { it.split(',') }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.lowercase().contains(mine.ifEmpty { "\u0000" }) }
+        .distinct()
+        .joinToString(", ")
+}
+
 /** The message being answered, below room for the answer, each line behind "> ". */
 fun quoteText(message: MailMessageDetail, zone: ZoneId): String {
     val quoted = message.text.trimEnd().lineSequence().joinToString("\n") { "> $it" }

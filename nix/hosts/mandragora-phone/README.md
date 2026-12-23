@@ -135,6 +135,7 @@ back collapses it):
 | power card: the armed button, second tap | reboots or powers off the desktop; the subtitle, otherwise its uptime, reads "rebooting" or "powering off" until it answers again with a fresh uptime. Both buttons are off while a switch runs ("a switch is running") or the desktop is unreachable, and nothing on the phone powers it back on | home |
 | bluetooth card: the toggle | turns the desktop's bluetooth off or on in one tap (no arming — the toggle is reversible); the subtitle reads "on", "off", "unavailable" (no adapter) or "desktop unreachable" | home |
 | inbox card: subtitle or a line | opens the inbox screen; the subtitle is "n still open", "n new", "listening" or "not listening", and the lines are what is still open first, then the newest | inbox |
+| mail card: subtitle or a line | opens the mail screen; the subtitle is "n unread", the folder, or "not syncing", and the lines are the newest two messages | mail |
 | voice card: subtitle | opens the voice screen | voice |
 | ask card: subtitle or the last reply | opens the ask screen; the subtitle is the model, or what it is doing | ask |
 | plugin card: subtitle or the last line | opens the plugin's conversation; the name and subtitle come from the plugin's manifest | code |
@@ -374,26 +375,31 @@ stays the only mail client and the phone holds no credentials, so there is no
 fresh mail when the desktop or the tailnet is down). It opens on the list: the
 unread block first ("N unread"), then the rest under one heading per day,
 newest first. A row is the sender, the subject and the date (the date never
-truncates), the unread dot, and a folder tag only when the folder is not INBOX.
-One folder at a time — the inbox unless you pick another in "mail shows" — and
-Junk never shows. Mail is rendered as plain text — the HTML part's scripts and
-remote loads never run on the phone:
+truncates) and the unread dot. One folder at a time — the inbox unless you pick
+another — and Junk shows too. Mail is rendered as plain text — the HTML part's
+scripts and remote loads never run on the phone:
 
 | Tap | Does | Lands |
 |---|---|---|
+| the hamburger (left of the title) | opens the folders drawer; picking one shows that folder | mail |
 | a message row | opens that message | mail message |
+| a message row, swiped to the left | a red strip with "trash" follows the finger; past two fifths it fills and reads "let go to trash", and letting go there (or a fast flick past a third) moves the message to Deleted after five seconds, the row turning into a draining "moving to Deleted" with an "undo" chip | mail |
 | "compose" (bottom bar) | a blank message | mail compose |
 | "‹ mail" title, Android back | collapses to home | home |
 
-The message view is the sender, the recipient, the subject, the date and
-folder, then the body, with "reply" at the bottom. The composer is one screen
-for both: reply pre-fills to the sender, the subject "Re: " once, and the old
-text quoted one "> " line at a time; compose starts blank. To, subject and body
-scroll together and "send" sits in the bottom bar:
+The message view shows the subject, the sender, the recipients and the cc in
+full — the whole addresses, never just the names — then the date and the body.
+"reply", "reply all" and "move" sit at the bottom. The composer is one screen
+for both: reply pre-fills to the sender, reply-all to every other recipient, the
+subject "Re: " once, and the old text quoted one "> " line at a time; compose
+starts blank. To, subject and body scroll together and "send" sits in the bottom
+bar:
 
 | Tap | Does | Lands |
 |---|---|---|
 | "reply" | the composer pre-filled for this message | mail compose |
+| "reply all" | the composer pre-filled to the sender and every other recipient | mail compose |
+| "move" | the folders list; picking one moves the message there | mail |
 | "send" | sends it through the bridge as the Hotmail account; "sending…" while it goes, then "sent" on the notice line and back to the list or the message | mail |
 | "‹ mail" title, Android back (message) | back to the list | mail |
 | "‹ mail" title, Android back (composer) | drops the half-written composer, back to the list or the message | mail |

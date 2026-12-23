@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 const val MAIL_INBOX = "INBOX"
+const val MAIL_TRASH = "Deleted"
 
 @Serializable
 data class MailFolder(val name: String = "", val unread: Int = 0)
@@ -34,6 +35,8 @@ data class MailMessageDetail(
     val from: String = "",
     @SerialName("reply_to") val replyTo: String = "",
     val to: String = "",
+    val cc: String = "",
+    val self: String = "",
     val subject: String = "",
     val date: Double = 0.0,
     val text: String = "",

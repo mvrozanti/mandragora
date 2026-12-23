@@ -9,7 +9,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 val CARDS = listOf(
-    "music", "inbox", "money", "hub", "code", "ask", "launch", "voice", "plugin",
+    "music", "inbox", "mail", "money", "hub", "code", "ask", "launch", "voice", "plugin",
     "watch", "share", "files", "clipboard", "panic", "gpu", "metrics", "power", "bluetooth",
 )
 

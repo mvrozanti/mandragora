@@ -2,6 +2,7 @@ package ac.mvr.phone.state
 
 import ac.mvr.phone.inbox.Alerts
 import ac.mvr.phone.logic.freshMail
+import ac.mvr.phone.net.MAIL_TRASH
 import ac.mvr.phone.net.MailMessageDetail
 import ac.mvr.phone.net.MailState
 import ac.mvr.phone.net.Unreachable
@@ -9,11 +10,15 @@ import ac.mvr.phone.net.json
 import ac.mvr.phone.net.parseMail
 import ac.mvr.phone.widget.MailWidget
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import java.io.IOException
+
+// A swipe arms the move; it runs five seconds later unless undone, like closing a session.
+private const val TRASH_GRACE_MS = 5_000L
 
 class MailStore(private val store: Store) {
     private val stateFlow = MutableStateFlow(store.prefs.lastMail?.let { runCatching { parseMail(it) }.getOrNull() })
@@ -34,12 +39,15 @@ class MailStore(private val store: Store) {
     /** The message a tap on the widget asked for, taken once by the screen. */
     val pendingOpen = MutableStateFlow<String?>(null)
 
+    /** A message a swipe armed for the trash: its id and when the move fires, nothing once run or undone. */
+    val trashing = MutableStateFlow<Pair<String, Long>?>(null)
+
     private var syncing = false
 
     /** Reads what the desktop already holds; a failure leaves the last answer standing. */
     suspend fun load(): Boolean {
-        val text = attempt { store.bridge.mail(store.prefs.mailFolder.value) }.getOrNull()
-        val next = text?.let { attempt { parseMail(it) }.getOrNull() }
+        val text = attemptMail { store.bridge.mail(store.prefs.mailFolder.value) }.getOrNull()
+        val next = text?.let { attemptMail { parseMail(it) }.getOrNull() }
         if (next != null) {
             stateFlow.value = next
             store.prefs.lastMail = text
@@ -59,12 +67,12 @@ class MailStore(private val store: Store) {
         MailWidget.update(store.appContext, "checking hotmail…")
         try {
             val before = stateFlow.value?.syncedAt
-            val started = attempt { store.bridge.mailRefresh() }.getOrNull()?.started == true
+            val started = attemptMail { store.bridge.mailRefresh() }.getOrNull()?.started == true
             if (started) {
                 var landed = false
                 repeat(12) {
                     if (!landed) {
-                        kotlinx.coroutines.delay(5_000)
+                        delay(5_000)
                         val at = if (load()) stateFlow.value?.syncedAt else null
                         if (at != null && (before == null || at > before)) landed = true
                     }
@@ -95,7 +103,9 @@ class MailStore(private val store: Store) {
         detailFlow.value = null
         openErrorFlow.value = null
         store.scope.launch {
-            attempt { store.bridge.mailMessage(id) }.onSuccess { detailFlow.value = it }.onFailure { openErrorFlow.value = why(it) }
+            attemptMail { store.bridge.mailMessage(id) }
+                .onSuccess { detailFlow.value = it }
+                .onFailure { openErrorFlow.value = mailWhy(store, it) }
         }
     }
 
@@ -104,23 +114,41 @@ class MailStore(private val store: Store) {
         sendingFlow.value = true
         sendErrorFlow.value = null
         store.scope.launch {
-            val result = attempt { store.bridge.mailSend(to, subject, text, answers) }
+            val result = attemptMail { store.bridge.mailSend(to, subject, text, answers) }
             sendingFlow.value = false
-            result.onSuccess { onSent() }.onFailure { sendErrorFlow.value = why(it) }
+            result.onSuccess { onSent() }.onFailure { sendErrorFlow.value = mailWhy(store, it) }
         }
     }
 
-    fun forgetSendError() { sendErrorFlow.value = null }
+    fun trash(id: String) {
+        val until = System.currentTimeMillis() + TRASH_GRACE_MS
+        trashing.value = id to until
+        store.scope.launch {
+            delay(TRASH_GRACE_MS + 120)
+            if (trashing.value?.first == id) {
+                trashing.value = null
+                move(id, MAIL_TRASH)
+            }
+        }
+    }
 
-    private fun why(err: Throwable): String = if (err is Unreachable) "desktop unreachable" else store.code.humanize(err).message ?: "the desktop did not answer"
+    fun undoTrash() { trashing.value = null }
 
-    private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
-        Result.success(block())
-    } catch (err: CancellationException) {
-        throw err
-    } catch (err: IOException) {
-        Result.failure(err)
-    } catch (err: IllegalArgumentException) {
-        Result.failure(err)
+    fun move(id: String, to: String) = store.scope.launch {
+        attemptMail { store.bridge.mailMove(id, store.prefs.mailFolder.value, to) }
+        load()
     }
 }
+
+private suspend fun <T> attemptMail(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (err: CancellationException) {
+    throw err
+} catch (err: IOException) {
+    Result.failure(err)
+} catch (err: IllegalArgumentException) {
+    Result.failure(err)
+}
+
+private fun mailWhy(store: Store, err: Throwable): String =
+    if (err is Unreachable) "desktop unreachable" else store.code.humanize(err).message ?: "the desktop did not answer"

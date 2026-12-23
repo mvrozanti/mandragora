@@ -38,6 +38,17 @@ class MailTest {
     }
 
     @Test
+    fun replyAllJoinsTheThreadAndDropsTheSender() {
+        val message = MailMessageDetail(
+            replyTo = "list@example.org",
+            to = "Me <mvrozanti@hotmail.com>, Ana <ana@example.org>",
+            cc = "Carol <carol@example.org>",
+            self = "mvrozanti@hotmail.com",
+        )
+        assertEquals("list@example.org, Ana <ana@example.org>, Carol <carol@example.org>", replyAllRecipients(message))
+    }
+
+    @Test
     fun prefixesReOnce() {
         listOf("hello", "Re: hello", "re: hello", "  hello  ").forEach { assertEquals("Re: hello", replySubject(it)) }
     }

@@ -121,7 +121,7 @@ PHONE_MEDIA_JOBS = ("thumbs", "pull", "remove")
 PHONE_MEDIA_PEERS = os.environ.get("PHONE_BRIDGE_MEDIA_PEERS")
 PHONE_MEDIA_PHONE_PATHS = ("/api/phone/media/index", "/api/phone/media/jobs", "/api/phone/media/thumb", "/api/phone/media/file", "/api/phone/media/report")
 PHONE_AUDIT_FILE = STATE_DIR / "phone-audit.json"
-PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward", "/api/media/retag": "only the phone edits song tags", "/api/mail/send": "only the phone sends mail as the operator", "/api/mail/refresh": "only the phone asks for new mail"}
+PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward", "/api/media/retag": "only the phone edits song tags", "/api/mail/send": "only the phone sends mail as the operator", "/api/mail/refresh": "only the phone asks for new mail", "/api/mail/move": "only the phone moves mail"}
 # an extended public key reveals every address the wallet ever used, so only the phone may read them, not every node on the tailnet
 PHONE_ONLY_GETS = {"/api/money/keys": "only the phone reads the wallet keys", "/api/mail": "only the phone reads the operator's mail", "/api/mail/message": "only the phone reads the operator's mail"}
 NOTIFY_SEND = os.environ.get("PHONE_BRIDGE_NOTIFY_SEND", "notify-send")
@@ -1149,7 +1149,9 @@ def mail_message(mid: str) -> dict | None:
     return {
         **mail_row(found[0]),
         "to": (headers.get("To") or "").strip(),
+        "cc": (headers.get("Cc") or "").strip(),
         "reply_to": (headers.get("Reply-To") or headers.get("From") or "").strip(),
+        "self": MAIL_ACCOUNT,
         "text": mail_text(found[0].get("body"))[:MAIL_TEXT_MAX],
     }
 
@@ -1182,6 +1184,37 @@ def mail_send(body: dict) -> dict:
     if proc.returncode != 0:
         raise OSError(f"the desktop could not send: {proc.stderr.decode(errors='replace').strip()[-200:]}")
     return {"sent": True}
+
+
+def mail_move(body: dict) -> dict:
+    """Moves the message's copy in one folder to another; mail sent to oneself keeps its other copy."""
+    mid = str(body.get("id") or "").strip()
+    src = str(body.get("from") or "").strip()
+    dst = str(body.get("to") or "").strip()
+    if not mid or not src or not dst:
+        raise ValueError("a move needs the message, its folder and the target")
+    if src == dst:
+        return {"moved": False}
+    if dst not in mail_folder_names():
+        raise ValueError(f"no such folder: {dst}")
+    moved = 0
+    for message in _notmuch_messages('id:"{}"'.format(mid.replace('"', '""'))):
+        for filename in message.get("filename") or []:
+            if mail_folder(filename) != src:
+                continue
+            source = Path(filename)
+            sub = source.parent.name if source.parent.name in ("cur", "new") else "cur"
+            target_dir = MAIL_DIR / dst / sub
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target = target_dir / source.name
+            if target.exists():
+                source.unlink(missing_ok=True)
+            else:
+                source.rename(target)
+            moved += 1
+    if moved:
+        _notmuch("new", "--quiet")
+    return {"moved": moved > 0}
 
 
 def fetch_json(url: str, timeout: int = 5):
@@ -2767,6 +2800,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(mail_send(body))
             elif url.path == "/api/mail/refresh":
                 self.send_json(mail_refresh())
+            elif url.path == "/api/mail/move":
+                self.send_json(mail_move(body))
             elif url.path == "/api/kill":
                 self.send_json(kill_unit(body))
             elif url.path == "/api/gpu/free":

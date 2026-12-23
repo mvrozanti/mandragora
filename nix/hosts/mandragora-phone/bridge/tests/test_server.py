@@ -1404,6 +1404,32 @@ def test_mail_folders_are_shown_one_at_a_time_and_never_added_up(mailbox):
     assert inbox["folders"] == [{"name": "INBOX", "unread": 1}, {"name": "Junk", "unread": 1}, {"name": "Sent", "unread": 0}, {"name": "Work | Acme", "unread": 2}]
 
 
+def test_mail_move_moves_this_folders_copy_and_keeps_the_other(mailbox):
+    (mailbox.root / "Deleted" / "cur").mkdir(parents=True, exist_ok=True)
+    mid = mailbox.add("Sent", "INBOX", subject="note to self")
+    mailbox.index()
+    assert server.mail_move({"id": mid, "from": "INBOX", "to": "Deleted"}) == {"moved": True}
+    assert mailbox.listed("INBOX") == []
+    assert mailbox.listed("Deleted") == ["note to self"]
+    assert mailbox.listed("Sent") == ["note to self"]
+
+
+def test_mail_move_refuses_an_unknown_folder_and_noop(mailbox):
+    mid = mailbox.add("INBOX", subject="keep")
+    mailbox.index()
+    with pytest.raises(ValueError, match="no such folder"):
+        server.mail_move({"id": mid, "from": "INBOX", "to": "Nope"})
+    assert server.mail_move({"id": mid, "from": "INBOX", "to": "INBOX"}) == {"moved": False}
+    assert mailbox.listed("INBOX") == ["keep"]
+
+
+def test_mail_message_reads_the_cc_for_reply_all(mailbox):
+    mid = mailbox.add("INBOX", subject="group", extra="Cc: Carol <carol@example.org>, Dan <dan@example.org>\n")
+    mailbox.index()
+    message = server.mail_message(mid)
+    assert message is not None and message["cc"] == "Carol <carol@example.org>, Dan <dan@example.org>"
+
+
 def test_mail_replies_are_listed_though_notmuch_nests_them(mailbox):
     first = mailbox.add("INBOX", subject="question", hours_ago=2)
     mailbox.add("INBOX", subject="Re: question", hours_ago=1, extra=f"In-Reply-To: <{first}>\nReferences: <{first}>\n")
@@ -1518,6 +1544,7 @@ def test_only_the_phone_reads_sends_and_fetches_mail(bridge, mailbox, monkeypatc
     assert fetch(f"{bridge}/api/mail/message?id={mid}")[0] == 403
     assert post_json(f"{bridge}/api/mail/send", {"to": "a@b.c", "text": "x"}) == (403, {"error": "only the phone sends mail as the operator"})
     assert post_json(f"{bridge}/api/mail/refresh", {}) == (403, {"error": "only the phone asks for new mail"})
+    assert post_json(f"{bridge}/api/mail/move", {"id": "x", "from": "INBOX", "to": "Deleted"}) == (403, {"error": "only the phone moves mail"})
     monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "127.0.0.1")
     status, body = fetch(f"{bridge}/api/mail")
     assert (status, [row["subject"] for row in body["messages"]]) == (200, ["hi"])

@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 private val CARD_NAMES = mapOf(
     "music" to "music",
     "inbox" to "inbox",
+    "mail" to "mail",
     "money" to "money",
     "hub" to "hub",
     "code" to "code",

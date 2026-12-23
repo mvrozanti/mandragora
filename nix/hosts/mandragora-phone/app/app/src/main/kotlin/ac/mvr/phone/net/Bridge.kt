@@ -293,6 +293,14 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
     suspend fun mailMessage(id: String): MailMessageDetail =
         parseMailMessage(Http.get("${baseUrl()}/api/mail/message?id=" + java.net.URLEncoder.encode(id, "UTF-8")))
 
+    suspend fun mailMove(id: String, from: String, to: String) {
+        Http.post("${baseUrl()}/api/mail/move", buildJsonObject {
+            put("id", id)
+            put("from", from)
+            put("to", to)
+        })
+    }
+
     // Patient, because giving up on a send that is still going invites sending it twice.
     suspend fun mailSend(to: String, subject: String, text: String, answers: String?) {
         Http.post("${baseUrl()}/api/mail/send", buildJsonObject {
