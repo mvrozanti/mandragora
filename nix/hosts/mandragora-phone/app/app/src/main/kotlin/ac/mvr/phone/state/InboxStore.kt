@@ -75,7 +75,7 @@ class InboxStore(private val store: Store) {
     private fun absorb(view: InboxView, replace: Boolean) {
         published = view.app
         forwardFlow.value = view.forward
-        if (mailSignal != null && view.mail != mailSignal) store.mail.onSignal()
+        if (view.mail != mailSignal) store.mail.onSignal()
         mailSignal = view.mail
         if (newBuild(view.app, BuildConfig.VERSION_CODE.toLong(), checked)) {
             checked = view.app

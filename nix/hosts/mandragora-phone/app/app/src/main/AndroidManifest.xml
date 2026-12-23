@@ -362,7 +362,7 @@
         <receiver
             android:name=".widget.MailWidgetProvider"
             android:exported="false"
-            android:label="@string/mail_widget_description">
+            android:label="@string/mail_widget_title">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

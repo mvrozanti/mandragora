@@ -218,6 +218,7 @@
               pkgs.ruff
               pkgs.basedpyright
               pkgs.detekt
+              pkgs.notmuch
             ];
             ANDROID_HOME = sdkRoot;
             ANDROID_SDK_ROOT = sdkRoot;

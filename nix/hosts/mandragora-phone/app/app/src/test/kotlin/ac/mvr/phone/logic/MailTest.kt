@@ -1,78 +1,80 @@
 package ac.mvr.phone.logic
 
-import ac.mvr.phone.net.MailFolder
 import ac.mvr.phone.net.MailMessage
+import ac.mvr.phone.net.MailMessageDetail
 import ac.mvr.phone.net.MailState
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.time.ZoneOffset
 
 class MailTest {
-    private val selected = setOf("INBOX", "Sent")
+    private val base = 1_797_800_000.0
     private val day = 86_400.0
+    private val utc = ZoneOffset.UTC
+    private val today: LocalDate = mailDay(base, utc)
 
-    private fun state(
-        folders: List<MailFolder> = listOf(MailFolder("INBOX", 2), MailFolder("Sent", 1)),
-        messages: List<MailMessage> = emptyList(),
-    ) = MailState(folders = folders, messages = messages)
+    private fun mail(id: String, daysAgo: Double = 0.0, unread: Boolean = false) = MailMessage(id = id, date = base - daysAgo * day, unread = unread)
+
+    private fun ids(messages: List<MailMessage>) = messages.map { it.id }
 
     @Test
-    fun countsUnreadAcrossSelectedOrAllFolders() {
-        assertEquals(3, state().countUnread(selected))
-        assertEquals(2, state().countUnread(setOf("INBOX")))
-        assertEquals(0, state().countUnread(setOf("Gone")))
-        assertEquals(3, state().countUnread(emptySet()))
+    fun aSenderIsANameWhenItHasOne() {
+        assertEquals("Ana Souza", senderName("Ana Souza <ana@example.org>"))
+        assertEquals("Souza, Ana", senderName("\"Souza, Ana\" <ana@example.org>"))
+        assertEquals("ana@example.org", senderName("<ana@example.org>"))
+        assertEquals("ana@example.org", senderName("ana@example.org"))
+        assertEquals("(no sender)", senderName(" "))
     }
 
     @Test
-    fun keepsOnlyTheSelectedFoldersThatExist() {
-        assertEquals(listOf("INBOX", "Sent"), state().selectedFolders(selected).map { it.name })
-        assertEquals(listOf("INBOX", "Sent"), state().selectedFolders(emptySet()).map { it.name })
-    }
-
-    @Test
-    fun hidesMessagesOutsideTheSelectedFolders() {
-        val messages = listOf(
-            MailMessage(id = "a", folder = "INBOX"),
-            MailMessage(id = "b", folder = "Sent"),
-        )
-        assertEquals(listOf("a", "b"), state(messages = messages).visibleMessages(selected).map { it.id })
-        assertEquals(listOf("a", "b"), state(messages = messages).visibleMessages(emptySet()).map { it.id })
+    fun onlyUnreadMailNewerThanTheLastLookIsNews() {
+        val before = MailState(messages = listOf(mail("a", 2.0, unread = true), mail("b", 1.0)))
+        val after = MailState(messages = listOf(mail("new", unread = true), mail("read elsewhere"), mail("moved in", 3.0, unread = true)) + before.messages)
+        assertEquals(listOf("new"), ids(freshMail(before, after)))
+        assertEquals(listOf("new"), ids(freshMail(MailState(), MailState(messages = listOf(mail("new", unread = true))))))
+        assertEquals(emptyList<String>(), ids(freshMail(null, after)))
+        assertEquals(emptyList<String>(), ids(freshMail(before, after.copy(folder = "Junk"))))
     }
 
     @Test
     fun prefixesReOnce() {
-        assertEquals("Re: hello", replySubject("hello"))
-        assertEquals("Re: hello", replySubject("Re: hello"))
-        assertEquals("Re: hello", replySubject("re: hello"))
-        assertEquals("Re: hello", replySubject("  hello  "))
+        listOf("hello", "Re: hello", "re: hello", "  hello  ").forEach { assertEquals("Re: hello", replySubject(it)) }
     }
 
     @Test
-    fun quotesEachLineAndNamesTheSender() {
-        val quoted = quoteText("Ana <ana@x.com>", "line one\nline two")
-        assertTrue(quoted.startsWith("On this message, Ana <ana@x.com> wrote:"))
-        assertTrue(quoted.contains("> line one"))
-        assertTrue(quoted.contains("> line two"))
-    }
-
-    @Test
-    fun quotesEvenWhenTheSenderIsBlank() {
-        assertTrue(quoteText(" ", "body").startsWith("On this message, the sender wrote:"))
+    fun aQuoteLeavesRoomForTheAnswerAndSaysWhoAndWhen() {
+        val message = MailMessageDetail(from = "Ana <ana@example.org>", date = 1_797_800_000.0, text = "one\ntwo\n")
+        val at = "${today.dayOfMonth} Dec 2026"
+        assertEquals("\n\nOn $at, ${mailWhen(base, today, utc)}, Ana wrote:\n> one\n> two", quoteText(message, utc))
     }
 
     @Test
     fun putsUnreadFirstThenTheRestByNewestDay() {
-        val base = 1_797_800_000.0
-        val messages = listOf(
-            MailMessage(id = "old-read", folder = "INBOX", date = base - 3 * day, unread = false),
-            MailMessage(id = "new-unread", folder = "INBOX", date = base, unread = true),
-            MailMessage(id = "new-read", folder = "Sent", date = base - day, unread = false),
-        )
-        val rows = mailRows(messages, ZoneOffset.UTC)
-        assertEquals(listOf("new-unread"), rows.unread.map { it.id })
-        assertEquals(listOf("new-read", "old-read"), rows.days.flatMap { it.second }.map { it.id })
+        val rows = mailRows(listOf(mail("old", 3.0), mail("unread", 5.0, unread = true), mail("new", 1.0)), utc)
+        assertEquals(listOf("unread"), ids(rows.unread))
+        assertEquals(listOf("new", "old"), ids(rows.days.flatMap { it.second }))
         assertEquals(2, rows.days.size)
+    }
+
+    @Test
+    fun timesShortenWithAge() {
+        assertEquals(5, mailWhen(base, today, utc).length)
+        assertEquals(3, mailWhen(base - 2 * day, today, utc).length)
+        assertEquals("${today.minusDays(9).dayOfMonth} Dec", mailWhen(base - 9 * day, today, utc))
+    }
+
+    @Test
+    fun theLastSyncIsAClockTimeSoItStaysTrueOnAWidget() {
+        assertEquals("synced ${mailWhen(base, today, utc)}", mailSynced(base, today, utc))
+        assertEquals("synced ${today.minusDays(1).dayOfMonth} Dec ${mailWhen(base, today, utc)}", mailSynced(base - day, today, utc))
+        assertEquals("not synced since the desktop started", mailSynced(null, today, utc))
+    }
+
+    @Test
+    fun aWidgetShowsAsManyRowsAsFitAndALowOneGivesUpItsFooter() {
+        val fits = listOf(0, 60, 110, 160, 200, 230, 320, 900).map(::mailWidgetFit)
+        assertEquals(listOf(3, 1, 1, 2, 3, 3, 5, 8), fits.map { it.rows })
+        assertEquals(listOf(true, false, false, false, false, true, true, true), fits.map { it.footer })
     }
 }

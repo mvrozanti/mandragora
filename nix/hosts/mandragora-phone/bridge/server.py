@@ -20,7 +20,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from email.utils import formatdate, make_msgid
+from email.message import EmailMessage
+from email.utils import formatdate, getaddresses, make_msgid
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -75,15 +76,19 @@ MONEY_MENU = os.environ.get("PHONE_BRIDGE_MONEY_MENU", "money-menu")
 MONEY_KEY_FIELDS = ("label", "kind", "value")
 MAIL_ACCOUNT = os.environ.get("PHONE_BRIDGE_MAIL_ACCOUNT", "mvrozanti@hotmail.com")
 MAIL_DIR = Path(os.environ.get("PHONE_BRIDGE_MAIL_DIR", f"~/.local/share/mail/{MAIL_ACCOUNT}")).expanduser()
-MAIL_MENU = os.environ.get("PHONE_BRIDGE_MAIL_MENU", "mail-menu")
 NOTMUCH = os.environ.get("PHONE_BRIDGE_NOTMUCH", "notmuch")
 MSMTP = os.environ.get("PHONE_BRIDGE_MSMTP", "msmtp")
 MAIL_STATE_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "mail-menu"
-MAIL_CACHE_TTL = 30
+MAIL_SYNC_UNIT = "mbsync-hotmail.service"
+MAIL_REFRESH_GAP = 10
+MAIL_REFRESH_TIMEOUT = 120
+MAIL_SIGNAL_TTL = 5
 MAIL_LIST_LIMIT = 50
-MAIL_JUNK = "Junk"
+MAIL_TEXT_MAX = 20000
+MAIL_INBOX = "INBOX"
+MAIL_ADDRESS = re.compile(r"^[^\s@<>-][^\s@<>]*@[^\s@<>]+$")
 mail_lock = threading.Lock()
-mail_cache: dict = {"at": 0.0, "signal": "", "folders": None}
+mail_seen: dict = {"at": 0.0, "revision": ""}
 STATUS_PROBES_URL = os.environ.get("PHONE_BRIDGE_STATUS_PROBES", "https://status.mvr.ac/api/status-probes")
 STATUS_VPS_URL = os.environ.get("PHONE_BRIDGE_STATUS_VPS", "https://status.mvr.ac/api/vps")
 GPU_STATUS_URL = os.environ.get("PHONE_BRIDGE_GPU_STATUS", "http://127.0.0.1:6684/api/gpu")
@@ -116,7 +121,7 @@ PHONE_MEDIA_JOBS = ("thumbs", "pull", "remove")
 PHONE_MEDIA_PEERS = os.environ.get("PHONE_BRIDGE_MEDIA_PEERS")
 PHONE_MEDIA_PHONE_PATHS = ("/api/phone/media/index", "/api/phone/media/jobs", "/api/phone/media/thumb", "/api/phone/media/file", "/api/phone/media/report")
 PHONE_AUDIT_FILE = STATE_DIR / "phone-audit.json"
-PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward", "/api/media/retag": "only the phone edits song tags", "/api/mail/send": "only the phone sends mail as the operator"}
+PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward", "/api/media/retag": "only the phone edits song tags", "/api/mail/send": "only the phone sends mail as the operator", "/api/mail/refresh": "only the phone asks for new mail"}
 # an extended public key reveals every address the wallet ever used, so only the phone may read them, not every node on the tailnet
 PHONE_ONLY_GETS = {"/api/money/keys": "only the phone reads the wallet keys", "/api/mail": "only the phone reads the operator's mail", "/api/mail/message": "only the phone reads the operator's mail"}
 NOTIFY_SEND = os.environ.get("PHONE_BRIDGE_NOTIFY_SEND", "notify-send")
@@ -964,102 +969,80 @@ def start_money_refresh() -> dict:
     return {"started": True}
 
 
-def _notmuch(*args: str) -> str | None:
+def _notmuch(*args: str, timeout: int = 15) -> str | None:
     try:
-        done = subprocess.run([NOTMUCH, *args], capture_output=True, text=True, timeout=15)
+        done = subprocess.run([NOTMUCH, *args], capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout if done.returncode == 0 else None
 
 
-def _notmuch_count(query: str | None = None) -> int | None:
-    args = [NOTMUCH, "count"]
-    if query:
-        args.append(query)
-    try:
-        done = subprocess.run(args, capture_output=True, text=True, timeout=15)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if done.returncode != 0:
-        return None
-    try:
-        return int(done.stdout.strip())
-    except ValueError:
-        return None
-
-
-def mail_folder(filename: str) -> str:
-    try:
-        rel = Path(filename).resolve().relative_to(MAIL_DIR.resolve())
-    except (OSError, ValueError):
-        return ""
-    return rel.parts[0] if len(rel.parts) >= 2 else ""
-
-
-def mail_folders() -> list[dict]:
-    names: list[str] = []
-    try:
-        names = sorted(d.name for d in MAIL_DIR.iterdir() if d.is_dir() and not d.name.startswith("."))
-    except OSError:
-        names = []
-    counts: dict[str, int] = {}
-    raw = _notmuch("search", "--format=json", "--output=files", "tag:unread")
-    if raw:
-        try:
-            for filename in json.loads(raw):
-                counts[mail_folder(filename)] = counts.get(mail_folder(filename), 0) + 1
-        except ValueError:
-            pass
-    return [{"name": name, "unread": counts.get(name, 0)} for name in names if name != MAIL_JUNK]
-
-
-def _parse_messages(raw: str | None) -> list[dict] | None:
-    if not raw:
-        return None
-    try:
-        data = json.loads(raw)
-    except ValueError:
-        return None
+def _notmuch_messages(*args: str) -> list[dict]:
+    """The messages in a `notmuch show` answer, however deep its thread and reply lists nest them."""
     found: list[dict] = []
 
     def collect(node) -> None:
         if isinstance(node, list):
             for item in node:
                 collect(item)
-        elif isinstance(node, dict):
-            if "headers" in node and "id" in node:
-                found.append(node)
-                return
-            for value in node.values():
-                collect(value)
+        elif isinstance(node, dict) and "id" in node and "headers" in node:
+            found.append(node)
 
-    collect(data)
-    out: list[dict] = []
-    for message in found:
-        headers = message.get("headers") or {}
-        files = message.get("filename") or message.get("filenames") or []
-        filename = files[0] if isinstance(files, list) and files else (files if isinstance(files, str) else "")
-        out.append({
-            "id": str(message.get("id") or ""),
-            "folder": mail_folder(filename),
-            "from": (headers.get("From") or "").strip(),
-            "subject": " ".join(str(headers.get("Subject") or "").split()) or "(no subject)",
-            "date": int(message.get("timestamp") or 0),
-            "unread": "unread" in (message.get("tags") or []),
-        })
-    return out
+    try:
+        collect(json.loads(_notmuch("show", "--format=json", "--entire-thread=false", *args) or "[]"))
+    except ValueError:
+        return []
+    return found
 
 
-def mail_messages() -> list[dict] | None:
-    # Unread first (the widget lists mail, so unread must be in the list even when
-    # it is not among the newest messages overall), then recent read to fill out.
-    unread = _parse_messages(_notmuch("show", "--format=json", "--entire-thread=false", "--body=false", "--limit", str(MAIL_LIST_LIMIT), "tag:unread")) or []
-    recent = _parse_messages(_notmuch("show", "--format=json", "--entire-thread=false", "--body=false", "--limit", str(MAIL_LIST_LIMIT), "*")) or []
-    if not unread and not recent:
-        return None
-    seen = {message["id"] for message in unread}
-    merged = unread + [message for message in recent if message["id"] not in seen]
-    return [message for message in merged if message["folder"] != MAIL_JUNK][:MAIL_LIST_LIMIT]
+def mail_folder(filename: str) -> str:
+    try:
+        rel = Path(filename).relative_to(MAIL_DIR)
+    except ValueError:
+        return ""
+    return rel.parts[0] if len(rel.parts) >= 2 else ""
+
+
+def mail_folder_names() -> list[str]:
+    try:
+        return sorted(d.name for d in MAIL_DIR.iterdir() if d.is_dir() and not d.name.startswith("."))
+    except OSError:
+        return []
+
+
+def mail_folders() -> list[dict]:
+    counts: dict[str, int] = {}
+    try:
+        files = json.loads(_notmuch("search", "--format=json", "--output=files", "tag:unread") or "[]")
+    except ValueError:
+        files = []
+    for filename in files:
+        name = mail_folder(filename)
+        counts[name] = counts.get(name, 0) + 1
+    return [{"name": name, "unread": counts.get(name, 0)} for name in mail_folder_names()]
+
+
+def mail_row(message: dict) -> dict:
+    headers = message.get("headers") or {}
+    return {
+        "id": str(message.get("id") or ""),
+        "from": (headers.get("From") or "").strip(),
+        "subject": " ".join(str(headers.get("Subject") or "").split()) or "(no subject)",
+        "date": int(message.get("timestamp") or 0),
+        "unread": "unread" in (message.get("tags") or []),
+    }
+
+
+def mail_messages(folder: str) -> list[dict]:
+    """The newest messages in one folder, read or not."""
+    # Asked of notmuch rather than read off a file name: mail sent to oneself is one message with a file in Sent and one in INBOX.
+    where = 'folder:"{}"'.format(f"{MAIL_DIR.name}/{folder}".replace('"', '""'))
+    rows = [mail_row(message) for message in _notmuch_messages("--body=false", "--limit", str(MAIL_LIST_LIMIT), where)]
+    return sorted(rows, key=lambda row: row["date"], reverse=True)[:MAIL_LIST_LIMIT]
+
+
+def mail_needs_auth() -> bool:
+    return (MAIL_STATE_DIR / "needs-auth").is_file()
 
 
 def mail_synced_at() -> float | None:
@@ -1069,36 +1052,42 @@ def mail_synced_at() -> float | None:
         return None
 
 
-def mail_payload() -> dict:
-    with mail_lock:
-        now = time.monotonic()
-        if now - mail_cache["at"] < MAIL_CACHE_TTL and mail_cache["payload"] is not None:
-            return mail_cache["payload"]
-        total = _notmuch_count() or 0
-        unread = _notmuch_count("tag:unread") or 0
-        folders = mail_folders()
-        messages = mail_messages()
-        payload = {
-            "folders": folders,
-            "unread": sum(folder["unread"] for folder in folders),
-            "messages": messages or [],
-            "needs_auth": (MAIL_STATE_DIR / "needs-auth").is_file(),
-            "synced_at": mail_synced_at(),
-        }
-        mail_cache.update(at=now, total=total, unread=unread, payload=payload)
-        return payload
+def mail_state(asked: str | None = None) -> dict:
+    """One folder, never several added together: folders are separate boxes and are looked at one at a time."""
+    folders = mail_folders()
+    unread = {folder["name"]: folder["unread"] for folder in folders}
+    shown = asked if asked and asked in unread else MAIL_INBOX
+    return {
+        "folder": shown,
+        "folders": folders,
+        "unread": unread.get(shown, 0),
+        "messages": mail_messages(shown),
+        "needs_auth": mail_needs_auth(),
+        "synced_at": mail_synced_at(),
+    }
 
 
 def mail_signal() -> str:
-    mail_payload()
-    return f"{mail_cache['total']}:{mail_cache['unread']}"
+    """Moves whenever any message arrives, leaves, changes folder or is read, and when the sign-in lapses or returns."""
+    with mail_lock:
+        now = time.monotonic()
+        if not mail_seen["revision"] or now - mail_seen["at"] >= MAIL_SIGNAL_TTL:
+            # A failed or slow read keeps the last number: the inbox long poll waits on this answer.
+            counted = (_notmuch("count", "--lastmod", "*", timeout=3) or "").split()
+            mail_seen.update(at=now, revision=counted[-1] if counted else mail_seen["revision"])
+        return f"{mail_seen['revision']}:{int(mail_needs_auth())}"
 
 
-def mail_state() -> dict:
-    return mail_payload()
+def mail_refresh() -> dict:
+    """Starts the fetch from Hotmail and answers at once; the inbox long poll sees it land and re-asks."""
+    done = subprocess.run([SYSTEMCTL, "--user", "start", "--no-block", MAIL_SYNC_UNIT], capture_output=True, timeout=10)
+    return {"started": done.returncode == 0, "needs_auth": mail_needs_auth()}
 
 
 class _TextExtractor(HTMLParser):
+    BLOCKS = ("p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "blockquote")
+    HIDDEN = ("script", "style", "title")
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
@@ -1106,117 +1095,92 @@ class _TextExtractor(HTMLParser):
 
     def handle_starttag(self, tag, attrs) -> None:
         _ = attrs
-        if tag in ("script", "style"):
+        if tag in self.HIDDEN:
             self.skip += 1
-        elif tag in ("p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "blockquote"):
+        elif tag in self.BLOCKS:
             self.parts.append("\n")
 
     def handle_endtag(self, tag) -> None:
-        if tag in ("script", "style"):
+        if tag in self.HIDDEN:
             self.skip = max(0, self.skip - 1)
-        elif tag in ("p", "div", "tr", "li"):
+        elif tag in self.BLOCKS:
             self.parts.append("\n")
 
     def handle_data(self, data) -> None:
         if self.skip == 0:
-            self.parts.append(data)
+            # In HTML a line break in the source is only a space.
+            self.parts.append(re.sub(r"\s+", " ", data))
 
 
 def html_to_text(html: str) -> str:
     parser = _TextExtractor()
-    try:
-        parser.feed(html)
-    except Exception:
-        pass
-    return "\n".join(line.strip() for line in "".join(parser.parts).splitlines() if line.strip())
+    parser.feed(html)
+    parser.close()
+    # Newsletters pad their preview line with invisible characters.
+    text = re.sub(r"[\u00ad\u034f\u200b-\u200f\u2007\u2060\ufeff]", "", "".join(parser.parts))
+    return "\n".join(line.strip() for line in text.splitlines() if line.strip())
 
 
-def _mail_text(node) -> str:
+def _mail_texts(node, kind: str) -> list[str]:
     if isinstance(node, list):
-        node = {"content-type": "multipart/mixed", "content": node}
+        return [text for part in node for text in _mail_texts(part, kind)]
     if not isinstance(node, dict):
-        return ""
-    ctype = str(node.get("content-type") or "").lower()
-    if ctype.startswith("text/plain"):
-        return str(node.get("content") or "")
+        return []
     content = node.get("content")
     if isinstance(content, list):
-        plain: list[str] = []
-        html: list[str] = []
-        nested = ""
-        for child in content:
-            if not isinstance(child, dict):
-                continue
-            child_type = str(child.get("content-type") or "").lower()
-            if child_type.startswith("text/plain"):
-                plain.append(str(child.get("content") or ""))
-            elif child_type.startswith("text/html"):
-                html.append(str(child.get("content") or ""))
-            elif not nested:
-                nested = _mail_text(child)
-        if plain:
-            return "\n\n".join(plain)
-        if html:
-            return "\n\n".join(html_to_text(part) for part in html)
-        return nested
-    if ctype.startswith("text/html"):
-        return html_to_text(str(node.get("content") or ""))
-    return ""
+        return _mail_texts(content, kind)
+    if "body" in node:
+        return _mail_texts(node["body"], kind)
+    if str(node.get("content-type") or "").lower() == kind and node.get("content-disposition") != "attachment":
+        return [str(content or "")]
+    return []
+
+
+def mail_text(body) -> str:
+    plain = "\n\n".join(text.strip() for text in _mail_texts(body, "text/plain") if text.strip())
+    return plain or "\n\n".join(html_to_text(text) for text in _mail_texts(body, "text/html"))
 
 
 def mail_message(mid: str) -> dict | None:
-    raw = _notmuch("show", "--format=json", "--entire-thread=false", f"id:{mid}")
-    if not raw:
+    found = _notmuch_messages("--include-html", 'id:"{}"'.format(mid.replace('"', '""')))
+    if not found:
         return None
-    try:
-        data = json.loads(raw)
-    except ValueError:
-        return None
-    if isinstance(data, dict):
-        data = [data]
-    for thread in data:
-        for message in thread if isinstance(thread, list) else [thread]:
-            if not isinstance(message, dict) or str(message.get("id") or "") != mid:
-                continue
-            headers = message.get("headers") or {}
-            files = message.get("filename") or message.get("filenames") or []
-            filename = files[0] if isinstance(files, list) and files else (files if isinstance(files, str) else "")
-            return {
-                "id": mid,
-                "folder": mail_folder(filename),
-                "from": (headers.get("From") or "").strip(),
-                "to": (headers.get("To") or "").strip(),
-                "subject": " ".join(str(headers.get("Subject") or "").split()) or "(no subject)",
-                "date": int(message.get("timestamp") or 0),
-                "text": _mail_text(message.get("body") or {})[:20000],
-            }
-    return None
+    headers = found[0].get("headers") or {}
+    return {
+        **mail_row(found[0]),
+        "to": (headers.get("To") or "").strip(),
+        "reply_to": (headers.get("Reply-To") or headers.get("From") or "").strip(),
+        "text": mail_text(found[0].get("body"))[:MAIL_TEXT_MAX],
+    }
 
 
 def mail_send(body: dict) -> dict:
     to = str(body.get("to") or "").strip()
     subject = str(body.get("subject") or "").strip()[:300]
     text = str(body.get("text") or "").strip()
+    answers = str(body.get("answers") or "").strip()
     if not to or not text:
         raise ValueError("a send needs a to and a text")
-    if "\n" in to or "\r" in to or "\n" in subject or "\r" in subject:
+    if any(mark in line for mark in "\r\n" for line in (to, subject, answers)):
         raise ValueError("the address and subject are one line")
-    if len(text) > 20000:
+    if len(text) > MAIL_TEXT_MAX * 2:
         raise ValueError("the message is too long")
-    message = (
-        f"From: {MAIL_ACCOUNT}\n"
-        f"To: {to}\n"
-        f"Subject: {subject}\n"
-        f"Date: {formatdate(localtime=True)}\n"
-        f"Message-ID: {make_msgid()}\n"
-        "MIME-Version: 1.0\n"
-        "Content-Type: text/plain; charset=utf-8\n"
-        "Content-Transfer-Encoding: 8bit\n"
-        f"\n{text}\n"
-    )
-    proc = subprocess.run([MSMTP, "-a", MAIL_ACCOUNT, "--", to], input=message, capture_output=True, text=True, timeout=60)
+    # msmtp takes bare addresses; the name in "Ana <ana@x.com>" belongs to the header only.
+    addresses = [address for _, address in getaddresses([to])]
+    if not addresses or not all(MAIL_ADDRESS.match(address) for address in addresses):
+        raise ValueError(f"not an e-mail address: {to}")
+    message = EmailMessage()
+    message["From"] = MAIL_ACCOUNT
+    message["To"] = to
+    message["Subject"] = subject
+    message["Date"] = formatdate(localtime=True)
+    message["Message-ID"] = make_msgid(domain=MAIL_ACCOUNT.partition("@")[2])
+    if answers:
+        message["In-Reply-To"] = message["References"] = f"<{answers}>"
+    message.set_content(text + "\n")
+    proc = subprocess.run([MSMTP, "-a", MAIL_ACCOUNT, "--", *addresses], input=message.as_bytes(), capture_output=True, timeout=60)
     if proc.returncode != 0:
-        raise OSError(f"the desktop could not send: {proc.stderr.strip()[-200:]}")
+        raise OSError(f"the desktop could not send: {proc.stderr.decode(errors='replace').strip()[-200:]}")
     return {"sent": True}
 
 
@@ -2641,7 +2605,7 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/money/keys":
                 self.send_json(*money_keys())
             elif url.path == "/api/mail":
-                self.send_json(mail_state())
+                self.send_json(mail_state(query.get("folder")))
             elif url.path == "/api/mail/message":
                 mid = query.get("id") or ""
                 found = mail_message(mid) if mid else None
@@ -2801,6 +2765,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(start_money_refresh())
             elif url.path == "/api/mail/send":
                 self.send_json(mail_send(body))
+            elif url.path == "/api/mail/refresh":
+                self.send_json(mail_refresh())
             elif url.path == "/api/kill":
                 self.send_json(kill_unit(body))
             elif url.path == "/api/gpu/free":

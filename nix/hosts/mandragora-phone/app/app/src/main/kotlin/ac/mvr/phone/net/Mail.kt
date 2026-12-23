@@ -4,13 +4,14 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+const val MAIL_INBOX = "INBOX"
+
 @Serializable
 data class MailFolder(val name: String = "", val unread: Int = 0)
 
 @Serializable
 data class MailMessage(
     val id: String = "",
-    val folder: String = "",
     val from: String = "",
     val subject: String = "",
     val date: Double = 0.0,
@@ -19,28 +20,27 @@ data class MailMessage(
 
 @Serializable
 data class MailState(
+    val folder: String = MAIL_INBOX,
     val folders: List<MailFolder> = emptyList(),
     val unread: Int = 0,
     val messages: List<MailMessage> = emptyList(),
     @SerialName("needs_auth") val needsAuth: Boolean = false,
     @SerialName("synced_at") val syncedAt: Double? = null,
-    val error: String? = null,
 )
 
 @Serializable
 data class MailMessageDetail(
     val id: String = "",
-    val folder: String = "",
     val from: String = "",
+    @SerialName("reply_to") val replyTo: String = "",
     val to: String = "",
     val subject: String = "",
     val date: Double = 0.0,
     val text: String = "",
-    val error: String? = null,
 )
 
 @Serializable
-data class MailSendResult(val sent: Boolean = false, val error: String? = null)
+data class MailRefresh(val started: Boolean = false, @SerialName("needs_auth") val needsAuth: Boolean = false)
 
 private val mailJson = Json(from = json) { coerceInputValues = true }
 

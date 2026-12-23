@@ -285,17 +285,23 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
         })
     }
 
-    suspend fun mail(): String = Http.get("${baseUrl()}/api/mail")
+    suspend fun mail(folder: String): String = Http.get("${baseUrl()}/api/mail?folder=" + java.net.URLEncoder.encode(folder, "UTF-8"))
+
+    /** Has the desktop fetch from Hotmail and waits for it, about half a minute. */
+    suspend fun mailRefresh(): MailRefresh = json.decodeFromString(Http.post("${baseUrl()}/api/mail/refresh", buildJsonObject { }, long = true))
 
     suspend fun mailMessage(id: String): MailMessageDetail =
         parseMailMessage(Http.get("${baseUrl()}/api/mail/message?id=" + java.net.URLEncoder.encode(id, "UTF-8")))
 
-    suspend fun mailSend(to: String, subject: String, text: String): MailSendResult =
-        json.decodeFromString(Http.post("${baseUrl()}/api/mail/send", buildJsonObject {
+    // Patient, because giving up on a send that is still going invites sending it twice.
+    suspend fun mailSend(to: String, subject: String, text: String, answers: String?) {
+        Http.post("${baseUrl()}/api/mail/send", buildJsonObject {
             put("to", to)
             put("subject", subject)
             put("text", text)
-        }))
+            answers?.let { put("answers", it) }
+        }, long = true)
+    }
 }
 
 @Serializable

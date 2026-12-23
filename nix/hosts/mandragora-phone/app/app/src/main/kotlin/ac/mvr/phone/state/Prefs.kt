@@ -2,6 +2,7 @@ package ac.mvr.phone.state
 
 import android.content.Context
 import android.content.SharedPreferences
+import ac.mvr.phone.net.MAIL_INBOX
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
@@ -59,26 +60,21 @@ class Prefs(context: Context) {
         sp.edit().putBoolean("filesNewest", value).apply()
     }
 
-    private val mailFoldersFlow = MutableStateFlow(readMailFolders())
-    val mailFolders: StateFlow<Set<String>> = mailFoldersFlow
+    private val mailFolderFlow = MutableStateFlow(sp.getString("mailFolder", null) ?: MAIL_INBOX)
+    val mailFolder: StateFlow<String> = mailFolderFlow
 
     private val mailNotifyFlow = MutableStateFlow(sp.getBoolean("mailNotify", true))
     val mailNotify: StateFlow<Boolean> = mailNotifyFlow
 
-    fun setMailFolders(value: Set<String>) {
-        val next = value.filter { it.isNotBlank() }.toSet()
-        mailFoldersFlow.value = next
-        sp.edit().putString("mailFolders", next.joinToString(",")).apply()
+    fun setMailFolder(value: String) {
+        mailFolderFlow.value = value
+        sp.edit().putString("mailFolder", value).apply()
     }
 
     fun setMailNotify(value: Boolean) {
         mailNotifyFlow.value = value
         sp.edit().putBoolean("mailNotify", value).apply()
     }
-
-    // Nothing picked means every folder except Junk; the bridge already leaves Junk out.
-    private fun readMailFolders(): Set<String> =
-        sp.getString("mailFolders", null)?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
 
     private val voiceTaskFlow = MutableStateFlow(sp.getString("voiceTask", "transcribe") ?: "transcribe")
     val voiceTask: StateFlow<String> = voiceTaskFlow
@@ -222,8 +218,8 @@ class Prefs(context: Context) {
         set(value) = putIfChanged("lastMoney", value)
 
     var lastMail: String?
-        get() = sp.getString("lastMail", null)
-        set(value) = putIfChanged("lastMail", value)
+        get() = sp.getString("mailAnswer", null)
+        set(value) = putIfChanged("mailAnswer", value)
 
     var lastMailPalette: String?
         get() = sp.getString("lastMailPalette", null)

@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">mandragora</string>
-    <string name="mail_widget_description">Unread mail on the desktop, through mandragora</string>
+    <string name="mail_widget_description">The Hotmail inbox, through mandragora</string>
     <string name="mail_widget_title">Mail</string>
-    <string name="mail_widget_refresh">↻</string>
+    <string name="mail_widget_refresh">check for new mail</string>
+    <string name="mail_widget_unread">unread</string>
+    <string name="mail_widget_waiting">waiting for the desktop</string>
 </resources>

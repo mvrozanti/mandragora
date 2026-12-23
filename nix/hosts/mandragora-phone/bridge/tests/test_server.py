@@ -1,5 +1,8 @@
+import email
+import email.policy
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -1329,142 +1332,197 @@ def test_an_unreadable_or_foreign_document_is_refused(tmp_path, monkeypatch):
         server.office_pdf("docx", b"")
 
 
+class Mailbox:
+    """A throwaway maildir read by the real notmuch, so its answers have the shape the desktop's have."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.count = 0
+        for box in ("INBOX", "Junk", "Sent", "Work | Acme"):
+            for sub in ("cur", "new", "tmp"):
+                (root / box / sub).mkdir(parents=True)
+
+    def add(self, *boxes: str, subject: str = "hello", sender: str = "Ana Souza <ana@example.org>", hours_ago: float = 0, read: bool = True, body: str = "plain body", kind: str = "text/plain", extra: str = "") -> str:
+        self.count += 1
+        mid = f"m{self.count}@example.org"
+        date = server.formatdate(1_700_000_000 - hours_ago * 3600)
+        text = f"From: {sender}\nTo: me@example.org\nSubject: {subject}\nDate: {date}\nMessage-ID: <{mid}>\n{extra}MIME-Version: 1.0\nContent-Type: {kind}; charset=utf-8\n\n{body}\n"
+        for box in boxes:
+            (self.root / box / "cur" / f"{self.count}.host:2,{'S' if read else ''}").write_text(text)
+        return mid
+
+    def index(self) -> None:
+        subprocess.run([server.NOTMUCH, "new", "--quiet"], check=True, capture_output=True)
+        server.mail_seen.update(at=0.0, revision="")
+
+    def listed(self, folder: str | None = None) -> list[str]:
+        return [row["subject"] for row in server.mail_state(folder)["messages"]]
+
+
 @pytest.fixture
-def maildir(tmp_path, monkeypatch):
-    root = tmp_path / "mail" / "mvrozanti@hotmail.com"
-    for box in ("INBOX", "Junk", "Sent"):
-        (root / box / "cur").mkdir(parents=True)
+def mailbox(tmp_path, monkeypatch) -> Mailbox:
+    root = tmp_path / "mail" / "me@example.org"
+    config = tmp_path / "notmuch-config"
+    config.write_text(f"[database]\npath={tmp_path / 'mail'}\n[user]\nname=me\nprimary_email=me@example.org\n[new]\ntags=unread;inbox;\n[maildir]\nsynchronize_flags=true\n")
+    monkeypatch.setenv("NOTMUCH_CONFIG", str(config))
+    monkeypatch.delenv("NOTMUCH_PROFILE", raising=False)
     state = tmp_path / "mail-menu"
     state.mkdir()
+    monkeypatch.setattr(server, "MAIL_ACCOUNT", "me@example.org")
     monkeypatch.setattr(server, "MAIL_DIR", root)
     monkeypatch.setattr(server, "MAIL_STATE_DIR", state)
-    server.mail_cache.update(at=0.0, total=0, unread=0, payload=None)
-    return root
+    monkeypatch.setattr(server, "mail_seen", {"at": 0.0, "revision": ""})
+    return Mailbox(root)
 
 
-def _mail_file(root, box, name):
-    return str(root / box / "cur" / name)
+def test_read_mail_in_the_inbox_shows_whatever_waits_unread_elsewhere(mailbox):
+    mailbox.add("INBOX", subject="older", hours_ago=30)
+    mailbox.add("INBOX", subject="newer", hours_ago=20)
+    for number in range(60):
+        mailbox.add("Work | Acme", subject=f"work {number}", read=False)
+    mailbox.index()
+    assert mailbox.listed() == ["newer", "older"]
 
 
-def test_mail_folders_groups_unread_and_skips_junk(maildir, monkeypatch):
-    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([
-        _mail_file(maildir, "INBOX", "1"),
-        _mail_file(maildir, "INBOX", "2"),
-        _mail_file(maildir, "Junk", "3"),
-        _mail_file(maildir, "Sent", "4"),
-    ]))
-    folders = server.mail_folders()
-    assert folders == [{"name": "INBOX", "unread": 2}, {"name": "Sent", "unread": 1}]
+def test_mail_sent_to_oneself_is_in_the_inbox_and_in_sent(mailbox):
+    mailbox.add("Sent", "INBOX", subject="note to self")
+    mailbox.index()
+    assert mailbox.listed() == ["note to self"]
+    assert mailbox.listed("Sent") == ["note to self"]
 
 
-def test_mail_messages_puts_unread_first_and_skips_junk(maildir, monkeypatch):
-    # notmuch show nests a thread's messages one level deeper than the naive reading.
-    unread = json.dumps([[[{"id": "m1", "timestamp": 1700000000, "tags": ["unread", "inbox"],
-        "filename": [_mail_file(maildir, "Sent", "1")], "headers": {"From": "Ana <ana@x.com>", "Subject": "  Hello \n there "}}]]])
-    recent = json.dumps([[[
-        {"id": "m2", "timestamp": 1700000100, "tags": ["inbox"],
-         "filename": [_mail_file(maildir, "INBOX", "2")], "headers": {"From": "Bob", "Subject": "Read"}},
-        {"id": "m3", "timestamp": 1700000200, "tags": [],
-         "filename": [_mail_file(maildir, "Junk", "3")], "headers": {"From": "Spam", "Subject": ""}},
-    ]]])
-    monkeypatch.setattr(server, "_notmuch", lambda *args: unread if "tag:unread" in args else recent)
-    messages = server.mail_messages()
-    assert messages is not None
-    assert [m["id"] for m in messages] == ["m1", "m2"]
-    assert messages[0]["unread"] is True and messages[0]["folder"] == "Sent"
-    assert messages[0]["from"] == "Ana <ana@x.com>" and messages[0]["subject"] == "Hello there"
-    assert messages[1]["unread"] is False and messages[1]["folder"] == "INBOX"
+def test_mail_folders_are_shown_one_at_a_time_and_never_added_up(mailbox):
+    mailbox.add("INBOX", subject="mine", read=False)
+    mailbox.add("Work | Acme", subject="work", read=False)
+    mailbox.add("Work | Acme", subject="more work", hours_ago=1, read=False)
+    mailbox.add("Junk", subject="spam", read=False)
+    mailbox.index()
+    assert [mailbox.listed(name) for name in ("INBOX", "Work | Acme", "Junk", "Sent")] == [["mine"], ["work", "more work"], ["spam"], []]
+    assert mailbox.listed("Gone") == ["mine"]
+    inbox, work = server.mail_state(), server.mail_state("Work | Acme")
+    assert (inbox["folder"], inbox["unread"], work["folder"], work["unread"]) == ("INBOX", 1, "Work | Acme", 2)
+    assert inbox["folders"] == [{"name": "INBOX", "unread": 1}, {"name": "Junk", "unread": 1}, {"name": "Sent", "unread": 0}, {"name": "Work | Acme", "unread": 2}]
 
 
-def test_mail_payload_assembles_state(maildir, monkeypatch):
-    monkeypatch.setattr(server, "_notmuch_count", lambda query=None: 5 if query == "tag:unread" else 9)
-    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([
-        _mail_file(maildir, "INBOX", "1"),
-    ]) if args[0] == "search" else json.dumps([[]]))
+def test_mail_replies_are_listed_though_notmuch_nests_them(mailbox):
+    first = mailbox.add("INBOX", subject="question", hours_ago=2)
+    mailbox.add("INBOX", subject="Re: question", hours_ago=1, extra=f"In-Reply-To: <{first}>\nReferences: <{first}>\n")
+    mailbox.index()
+    assert mailbox.listed() == ["Re: question", "question"]
+
+
+def test_mail_state_says_when_the_sign_in_lapsed(mailbox):
+    mailbox.index()
+    before = server.mail_signal()
     (server.MAIL_STATE_DIR / "needs-auth").write_text("")
-    payload = server.mail_payload()
-    assert payload["needs_auth"] is True
-    assert payload["unread"] == 1
-    assert payload["synced_at"] is None
-    assert server.mail_signal() == "9:5"
+    state = server.mail_state()
+    assert (state["needs_auth"], state["synced_at"], state["messages"]) == (True, None, [])
+    assert server.mail_signal() != before
 
 
-def test_mail_signal_tracks_reads_and_new_mail(maildir, monkeypatch):
-    counts = {"total": 9, "unread": 5}
-    monkeypatch.setattr(server, "_notmuch_count", lambda query=None: counts["unread"] if query else counts["total"])
-    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([]) if args[0] == "search" else json.dumps([[]]))
-    assert server.mail_signal() == "9:5"
-    counts["unread"] = 6
-    server.mail_cache.update(at=0.0, total=0, unread=0, payload=None)
-    assert server.mail_signal() == "9:6"
+def test_mail_signal_moves_when_mail_only_changes_folder(mailbox, monkeypatch):
+    monkeypatch.setattr(server, "MAIL_SIGNAL_TTL", 0)
+    mailbox.add("INBOX")
+    mailbox.index()
+    before = server.mail_signal()
+    assert server.mail_signal() == before
+    (mailbox.root / "INBOX" / "cur" / "1.host:2,S").rename(mailbox.root / "Sent" / "cur" / "1.host:2,S")
+    subprocess.run([server.NOTMUCH, "new", "--quiet"], check=True, capture_output=True)
+    moved = server.mail_signal()
+    assert moved != before
+    monkeypatch.setattr(server, "NOTMUCH", "/nonexistent/notmuch")
+    assert server.mail_signal() == moved
 
 
-def test_mail_message_prefers_plain_text(maildir, monkeypatch):
-    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([[
-        {"id": "m1", "timestamp": 1700000000, "tags": ["unread"],
-         "filename": [_mail_file(maildir, "INBOX", "1")],
-         "headers": {"From": "Ana", "To": "me", "Subject": "Hi", "Date": "x"},
-         "body": [
-             {"content-type": "text/plain", "content": "plain body"},
-             {"content-type": "text/html", "content": "<script>bad()</script><p>Hi</p>"},
-         ]},
-    ]]))
-    message = server.mail_message("m1")
+def test_mail_message_opens_plain_text(mailbox):
+    mid = mailbox.add("INBOX", subject="hi", body="first line\nsecond line", extra="Reply-To: list@example.org\n")
+    mailbox.index()
+    message = server.mail_message(mid)
     assert message is not None
-    assert message["text"] == "plain body"
-    assert message["from"] == "Ana" and message["folder"] == "INBOX"
+    assert message["text"] == "first line\nsecond line"
+    assert (message["from"], message["to"], message["reply_to"]) == ("Ana Souza <ana@example.org>", "me@example.org", "list@example.org")
+    assert server.mail_message("nobody@example.org") is None
 
 
-def test_mail_message_strips_html_when_no_plain_part(maildir, monkeypatch):
-    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([[
-        {"id": "m1", "timestamp": 1700000000, "tags": [],
-         "filename": [_mail_file(maildir, "INBOX", "1")],
-         "headers": {"From": "Ana", "To": "me", "Subject": "Hi", "Date": "x"},
-         "body": [{"content-type": "text/html", "content": "<html><script>bad()</script><p>Hello</p><img src=\"http://evil/x\"></html>"}],
-        },
-    ]]))
-    message = server.mail_message("m1")
+def test_mail_message_reads_html_only_mail_without_scripts_or_remote_loads(mailbox):
+    mid = mailbox.add("INBOX", kind="text/html", body="<html><style>p{}</style><script>bad()</script><p>Hello\nthere</p><img src=\"http://evil.example/x\"><p>bye</p></html>")
+    mailbox.index()
+    message = server.mail_message(mid)
     assert message is not None
-    assert "bad()" not in message["text"]
-    assert "http://evil" not in message["text"]
-    assert "Hello" in message["text"]
+    assert message["text"] == "Hello there\nbye"
 
 
-def test_html_to_text_drops_scripts_and_remote_loads():
-    text = server.html_to_text("<p>Hello</p><script>evil()</script><img src='http://x/y.png'> <a href='http://x'>link</a>")
-    assert "Hello" in text and "link" in text
-    assert "evil" not in text and "http" not in text
+def test_mail_text_prefers_plain_parts_and_leaves_attachments_out():
+    body = [{"content-type": "multipart/mixed", "content": [
+        {"content-type": "multipart/alternative", "content": [
+            {"content-type": "text/plain", "content": "the words"},
+            {"content-type": "text/html", "content": "<b>the words</b>"},
+        ]},
+        {"content-type": "text/plain", "content-disposition": "attachment", "content": "a log file"},
+    ]}]
+    assert server.mail_text(body) == "the words"
+    blank = [{"content-type": "multipart/alternative", "content": [{"content-type": "text/plain", "content": " \n"}, {"content-type": "text/html", "content": "<p>only here</p>"}]}]
+    assert server.mail_text(blank) == "only here"
 
 
-def test_mail_send_runs_msmtp(maildir, tmp_path, monkeypatch):
-    args_file = tmp_path / "msmtp.args"
-    msg_file = tmp_path / "msmtp.msg"
+@pytest.fixture
+def msmtp(tmp_path, monkeypatch) -> Path:
     script = tmp_path / "msmtp"
-    script.write_text(f'#!/bin/sh\necho "$@" > {args_file}\ncat > {msg_file}\n')
+    script.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {tmp_path}/args\ncat > {tmp_path}/message\n')
     script.chmod(0o755)
     monkeypatch.setattr(server, "MSMTP", str(script))
-    result = server.mail_send({"to": "ana@x.com", "subject": "Re: hi", "text": "body\nline"})
-    assert result == {"sent": True}
-    args = args_file.read_text()
-    assert "mvrozanti@hotmail.com" in args and "ana@x.com" in args
-    assert msg_file.read_text().startswith("From: mvrozanti@hotmail.com")
+    monkeypatch.setattr(server, "MAIL_ACCOUNT", "me@example.org")
+    return tmp_path
 
 
-def test_mail_send_rejects_injection(maildir):
+def test_mail_send_hands_msmtp_bare_addresses_and_a_proper_message(msmtp):
+    assert server.mail_send({"to": "João Lima <joao@example.org>", "subject": "Re: Alteração", "text": "olá\n> antes", "answers": "m1@example.org"}) == {"sent": True}
+    assert (msmtp / "args").read_text().split("\n")[:4] == ["-a", "me@example.org", "--", "joao@example.org"]
+    raw = (msmtp / "message").read_bytes()
+    assert raw.partition(b"\n\n")[0].isascii()
+    message = email.message_from_bytes(raw, policy=email.policy.default)
+    assert (message["to"], message["subject"], message["in-reply-to"]) == ("João Lima <joao@example.org>", "Re: Alteração", "<m1@example.org>")
+    assert message.get_content() == "olá\n> antes\n"
+
+
+@pytest.mark.parametrize("body", [
+    {"to": "ana@example.org\nBcc: other@example.org", "text": "x"},
+    {"to": "ana@example.org", "subject": "a\nBcc: other@example.org", "text": "x"},
+    {"to": "ana@example.org", "answers": "a\r\nBcc: other@example.org", "text": "x"},
+    {"to": "-Cfile@example.org", "text": "x"},
+    {"to": "ana", "text": "x"},
+    {"to": "ana@example.org", "text": " "},
+])
+def test_mail_send_refuses_what_is_not_one_plain_message(msmtp, body):
     with pytest.raises(ValueError):
-        server.mail_send({"to": "ana@x.com\nBcc: evil@x.com", "subject": "x", "text": "body"})
+        server.mail_send(body)
+    assert not (msmtp / "args").exists()
 
 
-def test_only_the_phone_reads_and_sends_mail(bridge, maildir, monkeypatch):
-    monkeypatch.setattr(server, "_notmuch_count", lambda query=None: 0)
-    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([]) if args[0] == "search" else json.dumps([[]]))
+def test_mail_refresh_starts_the_fetch_and_answers_at_once(mailbox, tmp_path, monkeypatch):
+    calls = tmp_path / "calls"
+    script = tmp_path / "systemctl"
+    script.write_text(f'#!/bin/sh\necho "$@" >> {calls}\nexit 0\n')
+    script.chmod(0o755)
+    monkeypatch.setattr(server, "SYSTEMCTL", str(script))
+    assert server.mail_refresh() == {"started": True, "needs_auth": False}
+    assert calls.read_text().splitlines() == ["--user start --no-block mbsync-hotmail.service"]
+
+
+def test_only_the_phone_reads_sends_and_fetches_mail(bridge, mailbox, monkeypatch):
+    mid = mailbox.add("INBOX", subject="hi")
+    mailbox.add("Sent", subject="gone out")
+    mailbox.index()
     monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "100.64.0.9")
-    status, body = fetch(f"{bridge}/api/mail")
-    assert (status, body["error"]) == (403, "only the phone reads the operator's mail")
-    status, body = fetch(f"{bridge}/api/mail/message?id=m1")
-    assert status == 403
-    status, body = post_json(f"{bridge}/api/mail/send", {"to": "a@b.c", "text": "x"})
-    assert (status, body["error"]) == (403, "only the phone sends mail as the operator")
+    assert fetch(f"{bridge}/api/mail") == (403, {"error": "only the phone reads the operator's mail"})
+    assert fetch(f"{bridge}/api/mail/message?id={mid}")[0] == 403
+    assert post_json(f"{bridge}/api/mail/send", {"to": "a@b.c", "text": "x"}) == (403, {"error": "only the phone sends mail as the operator"})
+    assert post_json(f"{bridge}/api/mail/refresh", {}) == (403, {"error": "only the phone asks for new mail"})
     monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "127.0.0.1")
     status, body = fetch(f"{bridge}/api/mail")
-    assert status == 200 and body["unread"] == 0 and body["needs_auth"] is False
+    assert (status, [row["subject"] for row in body["messages"]]) == (200, ["hi"])
+    status, body = fetch(f"{bridge}/api/mail?folder=Sent")
+    assert (status, [row["subject"] for row in body["messages"]]) == (200, ["gone out"])
+    status, body = fetch(f"{bridge}/api/mail/message?id={urllib.parse.quote(mid)}")
+    assert (status, body["text"]) == (200, "plain body")
+    assert fetch(f"{bridge}/api/mail/message?id=none")[0] == 404

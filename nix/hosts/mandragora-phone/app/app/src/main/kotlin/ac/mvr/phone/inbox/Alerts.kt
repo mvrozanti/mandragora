@@ -15,8 +15,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import ac.mvr.phone.MainActivity
 import ac.mvr.phone.R
+import ac.mvr.phone.logic.senderName
 import ac.mvr.phone.logic.watchEvent
 import ac.mvr.phone.net.InboxItem
+import ac.mvr.phone.net.MailMessage
 
 object Alerts {
     const val LISTENER_ID = 7001
@@ -93,14 +95,14 @@ object Alerts {
         runCatching { NotificationManagerCompat.from(context).notify(TAG, request, builder.build()) }
     }
 
-    fun postMail(context: Context, count: Int, from: String, subject: String) {
+    fun postMail(context: Context, fresh: List<MailMessage>) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
-        val title = if (count == 1) "1 new email" else "$count new emails"
-        val text = if (from.isNotBlank()) "$from: $subject" else subject
+        val title = if (fresh.size == 1) "1 new email" else "${fresh.size} new emails"
+        val text = fresh.maxBy { it.date }.let { "${senderName(it.from)}: ${it.subject}" }
         val builder = NotificationCompat.Builder(context, CHANNEL_MAIL)
             .setSmallIcon(R.drawable.ic_launcher_mono)
             .setContentTitle(title)
