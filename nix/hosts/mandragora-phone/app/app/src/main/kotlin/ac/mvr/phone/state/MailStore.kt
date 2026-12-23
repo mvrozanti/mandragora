@@ -17,9 +17,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import java.io.IOException
 
-// A swipe arms the move; it runs five seconds later unless undone, like closing a session.
-private const val TRASH_GRACE_MS = 5_000L
-
 class MailStore(private val store: Store) {
     private val stateFlow = MutableStateFlow(store.prefs.lastMail?.let { runCatching { parseMail(it) }.getOrNull() })
     val state: StateFlow<MailState?> = stateFlow
@@ -38,9 +35,6 @@ class MailStore(private val store: Store) {
 
     /** The message a tap on the widget asked for, taken once by the screen. */
     val pendingOpen = MutableStateFlow<String?>(null)
-
-    /** A message a swipe armed for the trash: its id and when the move fires, nothing once run or undone. */
-    val trashing = MutableStateFlow<Pair<String, Long>?>(null)
 
     private var syncing = false
 
@@ -120,19 +114,7 @@ class MailStore(private val store: Store) {
         }
     }
 
-    fun trash(id: String) {
-        val until = System.currentTimeMillis() + TRASH_GRACE_MS
-        trashing.value = id to until
-        store.scope.launch {
-            delay(TRASH_GRACE_MS + 120)
-            if (trashing.value?.first == id) {
-                trashing.value = null
-                move(id, MAIL_TRASH)
-            }
-        }
-    }
-
-    fun undoTrash() { trashing.value = null }
+    fun trash(id: String) = move(id, MAIL_TRASH)
 
     fun move(id: String, to: String) = store.scope.launch {
         attemptMail { store.bridge.mailMove(id, store.prefs.mailFolder.value, to) }
