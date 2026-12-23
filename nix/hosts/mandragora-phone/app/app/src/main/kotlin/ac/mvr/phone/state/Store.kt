@@ -135,6 +135,7 @@ class Store(private val app: Application, val desktopIp: String = BuildConfig.DE
     val photos = PhoneMediaStore(app, PhoneMediaApi { "http://$desktopIp:${port({ it.bridge }, BuildConfig.BRIDGE_PORT)}" })
     val music = MusicMirrorStore(app, bridge) { photos.refreshAllowed() }
     val inbox = InboxStore(this)
+    val mail = MailStore(this)
     val voice = VoiceStore(this)
     val watch = WatchStore(this)
     val viewer = ViewerStore(this)
@@ -316,6 +317,7 @@ class Store(private val app: Application, val desktopIp: String = BuildConfig.DE
         scope.launch { foreground.collectLatest { fg -> if (fg) code.watchList() } }
         scope.launch { loopMedia() }
         scope.launch { inbox.listen() }
+        scope.launch { loopWhileForeground(60_000) { mail.refresh() } }
         scope.launch { loopWhileForeground(30_000) { voice.refresh() } }
         scope.launch { loopWhileForeground(30_000) { watch.refresh() } }
         scope.launch { loopWhileForeground(60_000) { share.refresh() } }

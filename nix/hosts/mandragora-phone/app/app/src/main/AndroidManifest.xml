@@ -358,5 +358,17 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/opened" />
         </provider>
+
+        <receiver
+            android:name=".widget.MailWidgetProvider"
+            android:exported="false"
+            android:label="@string/mail_widget_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mail_widget_info" />
+        </receiver>
     </application>
 </manifest>

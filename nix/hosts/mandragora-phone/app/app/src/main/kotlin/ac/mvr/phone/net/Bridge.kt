@@ -267,8 +267,9 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
         Http.post("${baseUrl()}/api/phone/audit", json.encodeToJsonElement(AuditReport(versionCode, checks)))
     }
 
-    suspend fun inbox(after: Long, waitSeconds: Int, app: Long? = null, forward: Boolean? = null): InboxView {
-        val seen = (app?.let { "&app=$it" } ?: "") + (forward?.let { "&forward=" + if (it) 1 else 0 } ?: "")
+    suspend fun inbox(after: Long, waitSeconds: Int, app: Long? = null, forward: Boolean? = null, mail: String? = null): InboxView {
+        val seen = (app?.let { "&app=$it" } ?: "") + (forward?.let { "&forward=" + if (it) 1 else 0 } ?: "") +
+            (mail?.let { "&mail=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
         return json.decodeFromString(Http.get("${baseUrl()}/api/inbox?after=$after&wait=$waitSeconds$seen", long = true))
     }
 
@@ -283,6 +284,18 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
             upTo?.let { put("upTo", it) }
         })
     }
+
+    suspend fun mail(): String = Http.get("${baseUrl()}/api/mail")
+
+    suspend fun mailMessage(id: String): MailMessageDetail =
+        parseMailMessage(Http.get("${baseUrl()}/api/mail/message?id=" + java.net.URLEncoder.encode(id, "UTF-8")))
+
+    suspend fun mailSend(to: String, subject: String, text: String): MailSendResult =
+        json.decodeFromString(Http.post("${baseUrl()}/api/mail/send", buildJsonObject {
+            put("to", to)
+            put("subject", subject)
+            put("text", text)
+        }))
 }
 
 @Serializable
@@ -301,7 +314,7 @@ data class InboxItem(
 }
 
 @Serializable
-data class InboxView(val items: List<InboxItem> = emptyList(), val last: Long = 0, val read: Long = 0, val app: Long = 0, val forward: Boolean? = null)
+data class InboxView(val items: List<InboxItem> = emptyList(), val last: Long = 0, val read: Long = 0, val app: Long = 0, val forward: Boolean? = null, val mail: String = "")
 
 @Serializable
 data class Forward(val on: Boolean = true)

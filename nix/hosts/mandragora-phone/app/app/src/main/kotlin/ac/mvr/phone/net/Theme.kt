@@ -1,8 +1,10 @@
 package ac.mvr.phone.net
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+@Serializable
 data class Palette(
     val surface: String = "#131313",
     val surfaceContainerLow: String = "#1b1b1b",
@@ -46,3 +48,5 @@ class ThemeClient(private val baseUrl: () -> String) {
         )
     }
 }
+
+fun parsePalette(text: String): Palette = runCatching { json.decodeFromString<Palette>(text) }.getOrDefault(Palette())

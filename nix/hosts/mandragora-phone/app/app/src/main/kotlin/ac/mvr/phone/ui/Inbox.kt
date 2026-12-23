@@ -66,7 +66,7 @@ private fun minuteClock(): State<Double> = produceState(System.currentTimeMillis
 }
 
 @Composable
-private fun ActionChip(text: String, tone: Color, onTone: Color, onTap: () -> Unit) {
+internal fun ActionChip(text: String, tone: Color, onTone: Color, onTap: () -> Unit) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))

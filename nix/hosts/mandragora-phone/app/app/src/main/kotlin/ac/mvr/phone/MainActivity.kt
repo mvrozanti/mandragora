@@ -58,6 +58,7 @@ import ac.mvr.phone.ui.AskScreen
 import ac.mvr.phone.ui.ClipboardScreen
 import ac.mvr.phone.ui.LaunchScreen
 import ac.mvr.phone.ui.InboxScreen
+import ac.mvr.phone.ui.MailScreen
 import ac.mvr.phone.ui.PluginScreen
 import ac.mvr.phone.ui.WatchScreen
 import ac.mvr.phone.ui.ShareScreen
@@ -109,6 +110,7 @@ class MainActivity : ComponentActivity() {
             intent.action == Intent.ACTION_VIEW -> viewShared(intent, store)
             else -> intent.getStringExtra("screen")?.let { screen ->
                 intent.removeExtra("screen")
+                store.mail.pendingOpen.value = intent.getStringExtra("mailId")?.also { intent.removeExtra("mailId") }
                 store.requestedScreen.value = screen
             }
         }
@@ -211,6 +213,7 @@ private fun routes(store: Store, go: (String) -> Unit): Map<String, @Composable 
     "sessions" to { SessionsScreen(store, onOpenSession = { go("code") }) { go("home") } },
     "code" to { CodeScreen(store) { go("home") } },
     "inbox" to { InboxScreen(store, onCollapse = { go("home") }, onOpen = go) },
+    "mail" to { MailScreen(store) { go("home") } },
     "voice" to { VoiceScreen(store) { go("home") } },
     "watch" to { WatchScreen(store) { go("home") } },
     "share" to { ShareScreen(store) { go("home") } },

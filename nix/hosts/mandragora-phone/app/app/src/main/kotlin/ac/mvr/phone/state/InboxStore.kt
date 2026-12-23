@@ -39,13 +39,20 @@ class InboxStore(private val store: Store) {
     private var last = 0L
     private var published: Long? = null
     private var checked = 0L
+    private var mailSignal: String? = null
 
     suspend fun listen() {
         var backoff = MIN_BACKOFF
         var synced = false
         while (currentCoroutineContext().isActive) {
             val view = runCatching {
-                store.bridge.inbox(if (synced) last else 0L, if (synced) WAIT_SECONDS else 0, published.takeIf { synced }, forwardFlow.value.takeIf { synced })
+                store.bridge.inbox(
+                    if (synced) last else 0L,
+                    if (synced) WAIT_SECONDS else 0,
+                    published.takeIf { synced },
+                    forwardFlow.value.takeIf { synced },
+                    mailSignal.takeIf { synced },
+                )
             }.getOrNull()
             when {
                 view == null -> {
@@ -68,6 +75,8 @@ class InboxStore(private val store: Store) {
     private fun absorb(view: InboxView, replace: Boolean) {
         published = view.app
         forwardFlow.value = view.forward
+        if (mailSignal != null && view.mail != mailSignal) store.mail.onSignal()
+        mailSignal = view.mail
         if (newBuild(view.app, BuildConfig.VERSION_CODE.toLong(), checked)) {
             checked = view.app
             store.scope.launch { runCatching { store.update.refresh() } }

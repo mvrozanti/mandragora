@@ -59,6 +59,26 @@ class Prefs(context: Context) {
         sp.edit().putBoolean("filesNewest", value).apply()
     }
 
+    private val mailFoldersFlow = MutableStateFlow(readMailFolders())
+    val mailFolders: StateFlow<Set<String>> = mailFoldersFlow
+
+    private val mailNotifyFlow = MutableStateFlow(sp.getBoolean("mailNotify", true))
+    val mailNotify: StateFlow<Boolean> = mailNotifyFlow
+
+    fun setMailFolders(value: Set<String>) {
+        val next = value.filter { it.isNotBlank() }.toSet().takeIf { it.isNotEmpty() } ?: setOf("INBOX")
+        mailFoldersFlow.value = next
+        sp.edit().putString("mailFolders", next.joinToString(",")).apply()
+    }
+
+    fun setMailNotify(value: Boolean) {
+        mailNotifyFlow.value = value
+        sp.edit().putBoolean("mailNotify", value).apply()
+    }
+
+    private fun readMailFolders(): Set<String> =
+        sp.getString("mailFolders", null)?.split(',')?.filter { it.isNotBlank() }?.toSet()?.takeIf { it.isNotEmpty() } ?: setOf("INBOX")
+
     private val voiceTaskFlow = MutableStateFlow(sp.getString("voiceTask", "transcribe") ?: "transcribe")
     val voiceTask: StateFlow<String> = voiceTaskFlow
 
@@ -199,6 +219,14 @@ class Prefs(context: Context) {
     var lastMoney: String?
         get() = sp.getString("lastMoney", null)
         set(value) = putIfChanged("lastMoney", value)
+
+    var lastMail: String?
+        get() = sp.getString("lastMail", null)
+        set(value) = putIfChanged("lastMail", value)
+
+    var lastMailPalette: String?
+        get() = sp.getString("lastMailPalette", null)
+        set(value) = putIfChanged("lastMailPalette", value)
 
     var lastHub: String?
         get() = sp.getString("lastHub", null)

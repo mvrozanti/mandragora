@@ -136,6 +136,7 @@ fun SettingsScreen(store: Store, onCollapse: () -> Unit) {
                     Switch(checked = forward == true, enabled = forward != null, onCheckedChange = { store.inbox.setForward(it) })
                 }
             }
+            MailSection(store)
             Column(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerLow).padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),

@@ -20,10 +20,13 @@ import ac.mvr.phone.net.InboxItem
 
 object Alerts {
     const val LISTENER_ID = 7001
+    const val MAIL_ID = 7002
     private const val TAG = "inbox"
+    private const val TAG_MAIL = "mail"
     private const val CHANNEL_ALERT = "alerts"
     private const val CHANNEL_INFO = "messages"
     private const val CHANNEL_LISTENER = "listener"
+    private const val CHANNEL_MAIL = "mail"
     const val ACTION_ACCEPT = "ac.mvr.phone.inbox.ACCEPT"
     const val EXTRA_EVENT = "event"
     const val EXTRA_ITEM = "item"
@@ -38,6 +41,7 @@ object Alerts {
                     description = "keeps the alert listener alive"
                     setShowBadge(false)
                 },
+                NotificationChannel(CHANNEL_MAIL, "mail", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "new mail on the desktop" },
             ),
         )
     }
@@ -87,6 +91,24 @@ object Alerts {
             builder.addAction(0, "open link", view)
         }
         runCatching { NotificationManagerCompat.from(context).notify(TAG, request, builder.build()) }
+    }
+
+    fun postMail(context: Context, count: Int, from: String, subject: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val title = if (count == 1) "1 new email" else "$count new emails"
+        val text = if (from.isNotBlank()) "$from: $subject" else subject
+        val builder = NotificationCompat.Builder(context, CHANNEL_MAIL)
+            .setSmallIcon(R.drawable.ic_launcher_mono)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_EMAIL)
+            .setContentIntent(screen(context, "mail", MAIL_ID))
+        runCatching { NotificationManagerCompat.from(context).notify(TAG_MAIL, MAIL_ID, builder.build()) }
     }
 
     fun cancel(context: Context, id: Long) {

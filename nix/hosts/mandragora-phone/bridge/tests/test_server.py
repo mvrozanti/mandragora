@@ -1327,3 +1327,140 @@ def test_an_unreadable_or_foreign_document_is_refused(tmp_path, monkeypatch):
             server.office_pdf(kind, b"x")
     with pytest.raises(ValueError, match="empty"):
         server.office_pdf("docx", b"")
+
+
+@pytest.fixture
+def maildir(tmp_path, monkeypatch):
+    root = tmp_path / "mail" / "mvrozanti@hotmail.com"
+    for box in ("INBOX", "Junk", "Sent"):
+        (root / box / "cur").mkdir(parents=True)
+    state = tmp_path / "mail-menu"
+    state.mkdir()
+    monkeypatch.setattr(server, "MAIL_DIR", root)
+    monkeypatch.setattr(server, "MAIL_STATE_DIR", state)
+    server.mail_cache.update(at=0.0, total=0, unread=0, payload=None)
+    return root
+
+
+def _mail_file(root, box, name):
+    return str(root / box / "cur" / name)
+
+
+def test_mail_folders_groups_unread_and_skips_junk(maildir, monkeypatch):
+    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([
+        _mail_file(maildir, "INBOX", "1"),
+        _mail_file(maildir, "INBOX", "2"),
+        _mail_file(maildir, "Junk", "3"),
+        _mail_file(maildir, "Sent", "4"),
+    ]))
+    folders = server.mail_folders()
+    assert folders == [{"name": "INBOX", "unread": 2}, {"name": "Sent", "unread": 1}]
+
+
+def test_mail_messages_parses_show_json(maildir, monkeypatch):
+    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([[
+        {"id": "m1", "timestamp": 1700000000, "tags": ["unread", "inbox"],
+         "filename": [_mail_file(maildir, "INBOX", "1")], "headers": {"From": "Ana <ana@x.com>", "Subject": "  Hello \n there "}},
+        {"id": "m2", "timestamp": 1700000100, "tags": ["inbox"],
+         "filename": [_mail_file(maildir, "Junk", "2")], "headers": {"From": "Spam", "Subject": ""}},
+    ]]))
+    messages = server.mail_messages()
+    assert messages is not None
+    assert [m["id"] for m in messages] == ["m1", "m2"]
+    assert messages[0]["folder"] == "INBOX" and messages[0]["unread"] is True
+    assert messages[0]["from"] == "Ana <ana@x.com>" and messages[0]["subject"] == "Hello there"
+    assert messages[1]["unread"] is False and messages[1]["subject"] == "(no subject)"
+
+
+def test_mail_payload_assembles_state(maildir, monkeypatch):
+    monkeypatch.setattr(server, "_notmuch_count", lambda query=None: 5 if query == "tag:unread" else 9)
+    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([
+        _mail_file(maildir, "INBOX", "1"),
+    ]) if args[0] == "search" else json.dumps([[]]))
+    (server.MAIL_STATE_DIR / "needs-auth").write_text("")
+    payload = server.mail_payload()
+    assert payload["needs_auth"] is True
+    assert payload["unread"] == 1
+    assert payload["synced_at"] is None
+    assert server.mail_signal() == "9:5"
+
+
+def test_mail_signal_tracks_reads_and_new_mail(maildir, monkeypatch):
+    counts = {"total": 9, "unread": 5}
+    monkeypatch.setattr(server, "_notmuch_count", lambda query=None: counts["unread"] if query else counts["total"])
+    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([]) if args[0] == "search" else json.dumps([[]]))
+    assert server.mail_signal() == "9:5"
+    counts["unread"] = 6
+    server.mail_cache.update(at=0.0, total=0, unread=0, payload=None)
+    assert server.mail_signal() == "9:6"
+
+
+def test_mail_message_prefers_plain_text(maildir, monkeypatch):
+    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([[
+        {"id": "m1", "timestamp": 1700000000, "tags": ["unread"],
+         "filename": [_mail_file(maildir, "INBOX", "1")],
+         "headers": {"From": "Ana", "To": "me", "Subject": "Hi", "Date": "x"},
+         "body": [
+             {"content-type": "text/plain", "content": "plain body"},
+             {"content-type": "text/html", "content": "<script>bad()</script><p>Hi</p>"},
+         ]},
+    ]]))
+    message = server.mail_message("m1")
+    assert message is not None
+    assert message["text"] == "plain body"
+    assert message["from"] == "Ana" and message["folder"] == "INBOX"
+
+
+def test_mail_message_strips_html_when_no_plain_part(maildir, monkeypatch):
+    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([[
+        {"id": "m1", "timestamp": 1700000000, "tags": [],
+         "filename": [_mail_file(maildir, "INBOX", "1")],
+         "headers": {"From": "Ana", "To": "me", "Subject": "Hi", "Date": "x"},
+         "body": [{"content-type": "text/html", "content": "<html><script>bad()</script><p>Hello</p><img src=\"http://evil/x\"></html>"}],
+        },
+    ]]))
+    message = server.mail_message("m1")
+    assert message is not None
+    assert "bad()" not in message["text"]
+    assert "http://evil" not in message["text"]
+    assert "Hello" in message["text"]
+
+
+def test_html_to_text_drops_scripts_and_remote_loads():
+    text = server.html_to_text("<p>Hello</p><script>evil()</script><img src='http://x/y.png'> <a href='http://x'>link</a>")
+    assert "Hello" in text and "link" in text
+    assert "evil" not in text and "http" not in text
+
+
+def test_mail_send_runs_msmtp(maildir, tmp_path, monkeypatch):
+    args_file = tmp_path / "msmtp.args"
+    msg_file = tmp_path / "msmtp.msg"
+    script = tmp_path / "msmtp"
+    script.write_text(f'#!/bin/sh\necho "$@" > {args_file}\ncat > {msg_file}\n')
+    script.chmod(0o755)
+    monkeypatch.setattr(server, "MSMTP", str(script))
+    result = server.mail_send({"to": "ana@x.com", "subject": "Re: hi", "text": "body\nline"})
+    assert result == {"sent": True}
+    args = args_file.read_text()
+    assert "mvrozanti@hotmail.com" in args and "ana@x.com" in args
+    assert msg_file.read_text().startswith("From: mvrozanti@hotmail.com")
+
+
+def test_mail_send_rejects_injection(maildir):
+    with pytest.raises(ValueError):
+        server.mail_send({"to": "ana@x.com\nBcc: evil@x.com", "subject": "x", "text": "body"})
+
+
+def test_only_the_phone_reads_and_sends_mail(bridge, maildir, monkeypatch):
+    monkeypatch.setattr(server, "_notmuch_count", lambda query=None: 0)
+    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([]) if args[0] == "search" else json.dumps([[]]))
+    monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "100.64.0.9")
+    status, body = fetch(f"{bridge}/api/mail")
+    assert (status, body["error"]) == (403, "only the phone reads the operator's mail")
+    status, body = fetch(f"{bridge}/api/mail/message?id=m1")
+    assert status == 403
+    status, body = post_json(f"{bridge}/api/mail/send", {"to": "a@b.c", "text": "x"})
+    assert (status, body["error"]) == (403, "only the phone sends mail as the operator")
+    monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "127.0.0.1")
+    status, body = fetch(f"{bridge}/api/mail")
+    assert status == 200 and body["unread"] == 0 and body["needs_auth"] is False
