@@ -28,9 +28,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -166,7 +168,15 @@ private fun MailList(store: Store, reachable: Boolean, onCollapse: () -> Unit, o
                 items(list, key = { it.id }) { m -> MailRow(m, mailWhen(m.date, day, zone), false, trashing, store, onOpen) }
             }
         }
-        BottomAction("compose", enabled = reachable, onCompose)
+        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.End) {
+            FloatingActionButton(
+                onClick = { if (reachable) onCompose() },
+                containerColor = if (reachable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = if (reachable) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline,
+            ) {
+                Icon(Icons.Filled.Edit, "compose")
+            }
+        }
     }
 }
 

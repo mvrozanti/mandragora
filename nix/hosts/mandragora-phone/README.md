@@ -381,10 +381,10 @@ scripts and remote loads never run on the phone:
 
 | Tap | Does | Lands |
 |---|---|---|
-| the hamburger (left of the title) | opens the folders drawer; picking one shows that folder | mail |
+| the hamburger (left of the title) | opens the folders drawer; folders are nested on the dot and expand or collapse, and picking one shows that folder | mail |
 | a message row | opens that message | mail message |
 | a message row, swiped to the left | a red strip with "trash" follows the finger; past two fifths it fills and reads "let go to trash", and letting go there (or a fast flick past a third) moves the message to Deleted after five seconds, the row turning into a draining "moving to Deleted" with an "undo" chip | mail |
-| "compose" (bottom bar) | a blank message | mail compose |
+| the pencil (bottom right) | a blank message | mail compose |
 | "‹ mail" title, Android back | collapses to home | home |
 
 The message view shows the subject, the sender, the recipients and the cc in

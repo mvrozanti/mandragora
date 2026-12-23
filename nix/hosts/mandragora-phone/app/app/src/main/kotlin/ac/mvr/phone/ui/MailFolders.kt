@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import ac.mvr.phone.logic.MailFolderNode
+import ac.mvr.phone.logic.mailFolderTree
 import ac.mvr.phone.logic.senderName
 import ac.mvr.phone.net.MAIL_INBOX
 import ac.mvr.phone.state.Store
@@ -49,28 +53,49 @@ internal fun MailCard(store: Store, onOpen: (String) -> Unit) {
     }
 }
 
-/** The list of folders, for the drawer that switches folders and the sheet that picks a move target. */
+/** The list of folders, nested on the dot: for the drawer that switches folders and the sheet that picks a move target. */
 @Composable
 internal fun FolderList(store: Store, heading: String, onPick: (String) -> Unit) {
     val state by store.mail.state.collectAsStateWithLifecycle()
     val shown by store.prefs.mailFolder.collectAsStateWithLifecycle()
+    val nodes = remember(state) { mailFolderTree(state?.folders.orEmpty()) }
+    var expanded by remember { mutableStateOf(setOf<String>()) }
     Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 10.dp)) {
         if (heading.isNotEmpty()) Label(heading, Modifier.padding(start = 18.dp, bottom = 6.dp))
-        val folders = state?.folders.orEmpty().sortedBy { it.name != MAIL_INBOX }
-        if (folders.isEmpty()) Label("waiting for the desktop", Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
-        folders.forEach { folder ->
-            Row(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onPick(folder.name) }.padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        if (nodes.isEmpty()) Label("waiting for the desktop", Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+        nodes.forEach { node -> FolderNode(node, 0, shown, expanded, { expanded = if (it in expanded) expanded - it else expanded + it }, onPick) }
+    }
+}
+
+@Composable
+private fun FolderNode(node: MailFolderNode, depth: Int, shown: String, expanded: Set<String>, onToggle: (String) -> Unit, onPick: (String) -> Unit) {
+    val hasChildren = node.children.isNotEmpty()
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                if (node.isFolder) onPick(node.folder) else if (hasChildren) onToggle(node.folder)
+            }.padding(start = (18 + depth * 16).dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (hasChildren) {
                 Text(
-                    folder.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (folder.name == shown) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
+                    if (node.folder in expanded) "▾" else "▸",
+                    color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.clickable { onToggle(node.folder) }.padding(end = 8.dp),
                 )
-                if (folder.unread > 0) Label("${folder.unread}")
+            } else {
+                Spacer(Modifier.padding(start = 20.dp))
             }
+            Text(
+                node.name,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (node.folder == shown) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (node.unread > 0) Label("${node.unread}")
+        }
+        if (hasChildren && node.folder in expanded) {
+            node.children.forEach { child -> FolderNode(child, depth + 1, shown, expanded, onToggle, onPick) }
         }
     }
 }

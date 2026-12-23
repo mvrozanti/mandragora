@@ -1,5 +1,6 @@
 package ac.mvr.phone.logic
 
+import ac.mvr.phone.net.MailFolder
 import ac.mvr.phone.net.MailMessage
 import ac.mvr.phone.net.MailMessageDetail
 import ac.mvr.phone.net.MailState
@@ -58,6 +59,25 @@ fun replyAllRecipients(message: MailMessageDetail): String {
 fun quoteText(message: MailMessageDetail, zone: ZoneId): String {
     val quoted = message.text.trimEnd().lineSequence().joinToString("\n") { "> $it" }
     return "\n\nOn ${at(message.date, zone).say("d MMM yyyy, HH:mm")}, ${senderName(message.from)} wrote:\n$quoted"
+}
+
+/** One folder in the sidebar: its own unread plus its children's, and whether it is a real box or just a branch. */
+data class MailFolderNode(val name: String, val folder: String, val unread: Int, val isFolder: Boolean, val children: List<MailFolderNode>)
+
+/** The flat "A.B.C" folder names as a tree; a parent's unread is its own plus its children's. */
+fun mailFolderTree(folders: List<MailFolder>): List<MailFolderNode> {
+    class Branch { val children = linkedMapOf<String, Branch>() }
+    val root = Branch()
+    val own = folders.associate { it.name to it.unread }
+    for (folder in folders) {
+        var branch = root
+        for (part in folder.name.split('.')) branch = branch.children.getOrPut(part) { Branch() }
+    }
+    fun build(name: String, full: String, branch: Branch): MailFolderNode {
+        val children = branch.children.map { (child, next) -> build(child, "$full.$child", next) }.sortedBy { it.name.lowercase() }
+        return MailFolderNode(name, full, (own[full] ?: 0) + children.sumOf { it.unread }, full in own, children)
+    }
+    return root.children.map { (name, branch) -> build(name, name, branch) }.sortedBy { it.name.lowercase() }
 }
 
 /** The list, unread first, then the rest under one day each, newest day first. */

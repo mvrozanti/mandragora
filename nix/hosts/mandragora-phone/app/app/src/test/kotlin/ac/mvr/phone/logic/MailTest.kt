@@ -1,5 +1,6 @@
 package ac.mvr.phone.logic
 
+import ac.mvr.phone.net.MailFolder
 import ac.mvr.phone.net.MailMessage
 import ac.mvr.phone.net.MailMessageDetail
 import ac.mvr.phone.net.MailState
@@ -46,6 +47,25 @@ class MailTest {
             self = "mvrozanti@hotmail.com",
         )
         assertEquals("list@example.org, Ana <ana@example.org>, Carol <carol@example.org>", replyAllRecipients(message))
+    }
+
+    @Test
+    fun folderTreeNestsOnTheDotAndAddsUpUnread() {
+        val tree = mailFolderTree(listOf(
+            MailFolder("INBOX", 1),
+            MailFolder("Archive", 2),
+            MailFolder("Archive.3AM", 3),
+            MailFolder("Archive.Itaú", 4),
+            MailFolder("Investimentos.binance", 5),
+        ))
+        assertEquals(listOf("Archive", "INBOX", "Investimentos"), tree.map { it.name })
+        val archive = tree.first { it.name == "Archive" }
+        assertEquals(9, archive.unread)
+        assertEquals(true, archive.isFolder)
+        assertEquals(listOf("3AM", "Itaú"), archive.children.map { it.name })
+        val inv = tree.first { it.name == "Investimentos" }
+        assertEquals(false, inv.isFolder)
+        assertEquals(5, inv.children.first().unread)
     }
 
     @Test
