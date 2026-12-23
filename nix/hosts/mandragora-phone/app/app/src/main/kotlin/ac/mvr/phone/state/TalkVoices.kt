@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 // A preview is what loads the voice after a while, so it waits for that.
 private const val PREVIEW_PATIENCE_MS = 60_000L
 
-// Voice mode's voice, as the model sheet offers it: the phone's own engine or
+// Voice mode's voice, as the voice picker offers it: the phone's own engine or
 // one of the voices the desktop speaks in.
 class TalkVoices(private val store: Store, private val stt: SttClient, private val desk: DeskSpeaker, private val talking: () -> Boolean) {
     private val pickedFlow = MutableStateFlow(store.prefs.talkDesk)

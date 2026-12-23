@@ -38,7 +38,7 @@ private val DESK_LANGS = setOf("pt", "en")
 // before listening again; talking over the voice, or a tap, stops it at once.
 // A dialog the session opens on the way is read out and answered by voice.
 // It runs only while the app is in front. The reply is read by the phone's
-// own engine, or by a desktop voice picked in the model sheet; when the
+// own engine, or by a desktop voice picked in the voice picker; when the
 // desktop cannot speak, the phone's voice reads the rest.
 class TalkStore(private val store: Store) {
     private val code get() = store.code
