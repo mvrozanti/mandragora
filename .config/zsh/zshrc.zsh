@@ -128,6 +128,73 @@ bindkey '^[^l'      _forward-kill-word-punct
 bindkey '^[^k' up-history
 bindkey '^[^j' down-history
 
+# Ctrl+T: fzf's stock widget always lists every path and pastes the pick
+# after whatever is already typed. Override it to instead filter the list to
+# the path under the cursor and replace that word, so `vim src/ma<C-t>`
+# completes src/main.c (keeps relative/~/absolute notation the way it was typed).
+fzf-file-widget() {
+  setopt localoptions pipefail no_aliases 2>/dev/null
+  local word=${${(z)LBUFFER}[-1]}
+  local root query showabs=0 completing=0
+  local -a fzfargs=()
+  if [[ -n "$word" ]]; then
+    completing=1
+    [[ "$word" == /* || "$word" == ~* ]] && showabs=1
+    local expanded=${word/#\~/$HOME}
+    [[ "$expanded" == /* ]] || expanded="$PWD/$expanded"
+    local d=$expanded
+    while [[ ! -d "$d" ]]; do d=${d:h}; done
+    root=$d
+    query=${expanded:${#d}}
+    query=${query#/}
+    fzfargs+=(--walker-root "$root")
+    [[ -n "$query" ]] && fzfargs+=(--query "$query")
+  else
+    fzfargs+=(-m)
+  fi
+
+  local -a sel
+  sel=("${(@f)$(
+    FZF_DEFAULT_COMMAND=${FZF_CTRL_T_COMMAND:-} \
+    FZF_DEFAULT_OPTS=$(__fzf_defaults "--reverse --walker=file,dir,follow,hidden --scheme=path" "${FZF_CTRL_T_OPTS-}") \
+    FZF_DEFAULT_OPTS_FILE='' $(__fzfcmd) $fzfargs </dev/tty
+  )}")
+  local ret=$?
+
+  if (( completing )) && [[ -n "${sel[1]}" ]]; then
+    LBUFFER=${LBUFFER:0:${#LBUFFER}-${#word}}
+    local item shown
+    local -a out=()
+    for item in $sel; do
+      [[ -z "$item" ]] && continue
+      shown=$item
+      if (( showabs )); then
+        [[ $item == "$HOME/"* ]] && shown="~/${item#"$HOME/"}"
+      else
+        [[ $item == "$PWD/"* ]] && shown="${item#"$PWD/"}"
+      fi
+      if [[ $shown == "~"* ]]; then
+        out+=("~${(q)${shown#\~}}")
+      else
+        out+=("${(q)shown}")
+      fi
+    done
+    LBUFFER+="${(j: :)out}"
+  elif [[ -n "${sel[1]}" ]]; then
+    local item
+    for item in $sel; do
+      LBUFFER+="${(q)item} "
+    done
+    LBUFFER=${LBUFFER% }
+  fi
+  zle reset-prompt
+  return $ret
+}
+zle -N fzf-file-widget
+bindkey -M emacs '^T' fzf-file-widget
+bindkey -M vicmd '^T' fzf-file-widget
+bindkey -M viins '^T' fzf-file-widget
+
 run_nnn()     { echo; BUFFER="nnn -P p"; zle accept-line }
 run_ncmpcpp() { echo; BUFFER="ncmpcpp"; zle accept-line }
 zle -N run_nnn
