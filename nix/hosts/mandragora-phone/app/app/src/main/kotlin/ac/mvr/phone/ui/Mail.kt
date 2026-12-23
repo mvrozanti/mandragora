@@ -271,8 +271,8 @@ private fun MailMessageView(store: Store, id: String?, reachable: Boolean, onBac
             } else {
                 Text(message.subject, style = MaterialTheme.typography.titleLarge)
                 Text(message.from, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Label("to ${message.to.ifBlank { "—" }}")
-                if (message.cc.isNotBlank()) Label("cc ${message.cc}")
+                Text("to ${message.to.ifBlank { "—" }}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                if (message.cc.isNotBlank()) Text("cc ${message.cc}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 Label(dayLabel(mailDay(message.date, zone), LocalDate.now(zone)))
                 SelectionContainer(modifier = Modifier.padding(top = 10.dp)) {
                     Text(message.text.ifBlank { "this message has no text" }, style = MaterialTheme.typography.bodyLarge)
