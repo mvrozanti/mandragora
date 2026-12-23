@@ -151,23 +151,6 @@ fun FindScreen(store: Store, onCollapse: () -> Unit) {
             }
         } else {
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 12.dp)) {
-                if (artistsShown.isNotEmpty()) {
-                    item { SectionHead("artists", if (artists.size > artistsShown.size) "${artists.size} in all" else if (allArtists && artists.size > 4) "fewer" else null) { allArtists = !allArtists } }
-                    items(artistsShown, key = { "a:" + it.name }) { facet ->
-                        FacetRow(highlight(facet.name, term, scheme.primary), "${facet.count} song${if (facet.count == 1) "" else "s"}") {
-                            drillArtist = facet.name; drillAlbum = null; query = ""; allArtists = false; allAlbums = false
-                        }
-                    }
-                }
-                if (albumsShown.isNotEmpty()) {
-                    item { SectionHead("albums", if (albums.size > albumsShown.size) "${albums.size} in all" else if (allAlbums && albums.size > 4) "fewer" else null) { allAlbums = !allAlbums } }
-                    items(albumsShown, key = { "b:" + it.within + "\n" + it.name }) { facet ->
-                        FacetRow(
-                            highlight(facet.name, term, scheme.primary),
-                            listOfNotNull(facet.sample.artist, "${facet.count} song${if (facet.count == 1) "" else "s"}", Finder.year(facet.sample).takeIf { it.isNotEmpty() }).joinToString(" · "),
-                        ) { drillArtist = facet.within; drillAlbum = facet.name; allAlbums = false }
-                    }
-                }
                 item {
                     SectionHead("songs · ${drilled.size}" + if (fresh) "" else " · last known", null) {}
                     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -186,6 +169,23 @@ fun FindScreen(store: Store, onCollapse: () -> Unit) {
                     val song = match.song
                     val dim = now.phoneOwns && !reachable && song.file.substringAfterLast('/') !in names
                     SongRow(song, match, term, dim, scheme.primary) { store.playSong(song); onCollapse() }
+                }
+                if (artistsShown.isNotEmpty()) {
+                    item { SectionHead("artists", if (artists.size > artistsShown.size) "${artists.size} in all" else if (allArtists && artists.size > 4) "fewer" else null) { allArtists = !allArtists } }
+                    items(artistsShown, key = { "a:" + it.name }) { facet ->
+                        FacetRow(highlight(facet.name, term, scheme.primary), "${facet.count} song${if (facet.count == 1) "" else "s"}") {
+                            drillArtist = facet.name; drillAlbum = null; query = ""; allArtists = false; allAlbums = false
+                        }
+                    }
+                }
+                if (albumsShown.isNotEmpty()) {
+                    item { SectionHead("albums", if (albums.size > albumsShown.size) "${albums.size} in all" else if (allAlbums && albums.size > 4) "fewer" else null) { allAlbums = !allAlbums } }
+                    items(albumsShown, key = { "b:" + it.within + "\n" + it.name }) { facet ->
+                        FacetRow(
+                            highlight(facet.name, term, scheme.primary),
+                            listOfNotNull(facet.sample.artist, "${facet.count} song${if (facet.count == 1) "" else "s"}", Finder.year(facet.sample).takeIf { it.isNotEmpty() }).joinToString(" · "),
+                        ) { drillArtist = facet.within; drillAlbum = facet.name; allAlbums = false }
+                    }
                 }
             }
         }
