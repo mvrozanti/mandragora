@@ -38,6 +38,21 @@
       "logging": false
     },
     {
+      "name": "ca",
+      "kind": "authelia-simple",
+      "host": "ca",
+      "comment": [
+        "Reverse-proxy-only stack. ca.mvr.ac is gated behind authelia and",
+        "forwarded over tailscale to the CA playground on mandragora-desktop",
+        "({desktop}:6694). It starts and stops a CPU search there, so the",
+        "authelia gate is mandatory."
+      ],
+      "upstream_var": "CA_UPSTREAM",
+      "upstream_host": "desktop",
+      "upstream_port": 6694,
+      "logging": false
+    },
+    {
       "name": "kl",
       "kind": "authelia-simple",
       "host": "kl",
