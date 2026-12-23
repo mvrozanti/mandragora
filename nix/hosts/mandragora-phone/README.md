@@ -383,7 +383,7 @@ scripts and remote loads never run on the phone:
 |---|---|---|
 | the hamburger (left of the title) | opens the folders drawer; folders are nested on the dot and expand or collapse, and picking one shows that folder | mail |
 | a message row | opens that message | mail message |
-| a message row, swiped to the left | a red strip with "trash" follows the finger; past two fifths it fills and reads "let go to trash", and letting go there (or a fast flick past a third) moves the message to Deleted at once — several can be swiped in a row, and the widget follows immediately | mail |
+| a message row, swiped to the left | a red strip with "trash" follows the finger; past two fifths it fills and reads "let go to trash", and letting go there (or a fast flick past a third) moves the message to Deleted after five seconds, the row turning into a draining "moving to Deleted" with an "undo" chip; several can be swiped in a row, each on its own countdown, and the widget follows as each lands | mail |
 | the pencil (bottom right) | a blank message | mail compose |
 | "‹ mail" title, Android back | collapses to home | home |
 

@@ -143,6 +143,7 @@ private fun MailHeader(title: String, reachable: Boolean, onMenu: () -> Unit, on
 @Composable
 private fun MailList(store: Store, reachable: Boolean, onCollapse: () -> Unit, onOpenDrawer: () -> Unit, onOpen: (MailMessage) -> Unit, onCompose: () -> Unit) {
     val state by store.mail.state.collectAsStateWithLifecycle()
+    val trashing by store.mail.trashing.collectAsStateWithLifecycle()
     val zone = remember { ZoneId.systemDefault() }
     val today = LocalDate.now(zone)
     val rows = remember(state) { mailRows(state?.messages.orEmpty(), zone) }
@@ -160,11 +161,11 @@ private fun MailList(store: Store, reachable: Boolean, onCollapse: () -> Unit, o
             if (state?.messages.isNullOrEmpty()) item(key = "empty") { Section(if (state == null) "waiting for the desktop" else "nothing in this folder") }
             if (rows.unread.isNotEmpty()) {
                 item(key = "unread") { Section("${rows.unread.size} unread") }
-                items(rows.unread, key = { it.id }) { m -> MailRow(m, mailWhen(m.date, today, zone), true, store, onOpen) }
+                items(rows.unread, key = { it.id }) { m -> MailRow(m, mailWhen(m.date, today, zone), true, trashing, store, onOpen) }
             }
             rows.days.forEach { (day, list) ->
                 item(key = "day-$day") { Section(dayLabel(day, today)) }
-                items(list, key = { it.id }) { m -> MailRow(m, mailWhen(m.date, day, zone), false, store, onOpen) }
+                items(list, key = { it.id }) { m -> MailRow(m, mailWhen(m.date, day, zone), false, trashing, store, onOpen) }
             }
         }
         Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.End) {
@@ -180,7 +181,12 @@ private fun MailList(store: Store, reachable: Boolean, onCollapse: () -> Unit, o
 }
 
 @Composable
-private fun MailRow(message: MailMessage, time: String, loud: Boolean, store: Store, onOpen: (MailMessage) -> Unit) {
+private fun MailRow(message: MailMessage, time: String, loud: Boolean, trashing: Map<String, Long>, store: Store, onOpen: (MailMessage) -> Unit) {
+    val until = trashing[message.id]
+    if (until != null) {
+        GraceRow(senderName(message.from), "moving to Deleted", null, until) { store.mail.undoTrash(message.id) }
+        return
+    }
     SwipeToTrash(onTrash = { store.mail.trash(message.id) }) { MailLine(message, time, loud) { onOpen(message) } }
 }
 
