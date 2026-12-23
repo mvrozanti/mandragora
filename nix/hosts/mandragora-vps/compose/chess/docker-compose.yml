@@ -1,7 +1,7 @@
 services:
 
   chess:
-    image: ${CHESS_IMAGE:-nginx:1.27-alpine}
+    image: ${CHESS_IMAGE:-nginx:stable-alpine}
     container_name: chess
     restart: unless-stopped
     volumes:

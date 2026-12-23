@@ -18,12 +18,8 @@ The SPA is the Chess Lens repo's to ship: its `scripts/deploy-frontend.sh` build
 syncs it into `/home/opc/chess/static/` and fails unless the served `index.html` carries
 the hash it just built.
 
-This stack's own files (compose and nginx config):
-
-```sh
-rsync -a docker-compose.yml nginx.conf .env opc@mandragora-vps:/home/opc/chess/
-ssh opc@mandragora-vps 'cd /home/opc/chess && docker compose up -d'
-```
+This stack's own files (compose and nginx config): `deploy-stacks.sh chess`.
+`static` is gitignored here so that deploy's `--delete` never removes the SPA.
 
 The backend, its user units and its secrets belong to the Chess Lens repo
 (`deploy/desktop/`). This stack only routes to it; mandragora's part is this directory,
