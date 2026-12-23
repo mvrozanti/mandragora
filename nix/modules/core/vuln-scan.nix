@@ -42,7 +42,6 @@ let
       pkgs.openssh
       pkgs.coreutils
       pkgs.gnused
-      pkgs.inetutils
     ];
     text = builtins.readFile ../../../.local/bin/vuln-publish.sh;
   };

@@ -1,15 +1,11 @@
 { inputs, ... }:
 {
   nixpkgs.overlays = [
-    (
-      _: prev:
-      let
-        frozen = import inputs.nixpkgs-frozen { inherit (prev.stdenv.hostPlatform) system; };
-      in
-      {
-        inherit (frozen) waybar;
-      }
-    )
+    # Only the waybar 0.15 recipe comes from the frozen set. Taking its built
+    # package dragged an October openssl, glibc and gtk stack into the closure.
+    (_: prev: {
+      waybar = prev.callPackage "${inputs.nixpkgs-frozen}/pkgs/by-name/wa/waybar/package.nix" { };
+    })
     (final: prev: {
       autoclaude = prev.callPackage ./autoclaude/default.nix { };
       axon = prev.callPackage ./axon/default.nix { };

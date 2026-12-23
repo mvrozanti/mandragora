@@ -8,7 +8,6 @@ let
     pkgs.procps
     pkgs.util-linux
     pkgs.systemd
-    pkgs.inetutils
   ];
   tripwireScript = pkgs.writeShellScript "oom-tripwire" (
     builtins.readFile ../../../.local/bin/oom-tripwire.sh

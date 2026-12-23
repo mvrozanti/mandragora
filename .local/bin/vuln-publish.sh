@@ -3,7 +3,7 @@ set -euo pipefail
 
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/cve-scan"
 LATEST="${STATE_DIR}/latest.json"
-HOST="$(hostname)"
+HOST="$(uname -n)"
 REMOTE="${VULN_REMOTE:-opc@100.84.78.83}"
 REMOTE_DIR="${VULN_REMOTE_DIR:-/home/opc/vuln/static}"
 SCAN_ERROR="${VULN_SCAN_ERROR:-}"
