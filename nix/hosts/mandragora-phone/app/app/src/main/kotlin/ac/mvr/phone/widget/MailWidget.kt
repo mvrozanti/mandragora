@@ -19,9 +19,11 @@ import ac.mvr.phone.net.Palette
 import ac.mvr.phone.net.parseMail
 import ac.mvr.phone.net.parsePalette
 import ac.mvr.phone.state.Prefs
+import ac.mvr.phone.store
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 class MailWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -31,9 +33,25 @@ class MailWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
         MailWidget.update(context)
     }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action != MailWidget.ACTION_REFRESH) return
+        val store = context.store
+        val pending = goAsync()
+        store.scope.launch {
+            try {
+                store.mail.adopt(runCatching { store.bridge.mail() }.getOrNull())
+            } finally {
+                pending.finish()
+            }
+        }
+    }
 }
 
 object MailWidget {
+    const val ACTION_REFRESH = "ac.mvr.phone.widget.MailWidget.REFRESH"
+
     fun update(context: Context, state: MailState? = null, palette: Palette? = null) {
         val prefs = Prefs(context)
         val current = state ?: prefs.lastMail?.let { runCatching { parseMail(it) }.getOrNull() }
@@ -50,6 +68,14 @@ object MailWidget {
         if (mailId != null) intent.putExtra("mailId", mailId)
         return PendingIntent.getActivity(context, (mailId ?: "mail").hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
+
+    private fun refreshIntent(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            3,
+            Intent(context, MailWidgetProvider::class.java).setAction(ACTION_REFRESH),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
 
     private fun color(hex: String, fallback: Int): Int = runCatching { Color.parseColor(hex) }.getOrDefault(fallback)
 
@@ -100,6 +126,8 @@ object MailWidget {
         views.setOnClickPendingIntent(R.id.mail_title, open(context, null))
         views.setOnClickPendingIntent(R.id.mail_count, open(context, null))
         views.setOnClickPendingIntent(R.id.mail_footer, open(context, null))
+        views.setTextColor(R.id.mail_refresh, outline)
+        views.setOnClickPendingIntent(R.id.mail_refresh, refreshIntent(context))
         return views
     }
 

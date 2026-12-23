@@ -3,4 +3,5 @@
     <string name="app_name">mandragora</string>
     <string name="mail_widget_description">Unread mail on the desktop, through mandragora</string>
     <string name="mail_widget_title">Mail</string>
+    <string name="mail_widget_refresh">↻</string>
 </resources>

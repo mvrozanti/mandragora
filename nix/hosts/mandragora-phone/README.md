@@ -401,8 +401,9 @@ scroll together and "send" sits in the bottom bar:
 
 The mail widget (a real Android home-screen widget, `RemoteViews`, no new
 dependency): the header counts the unread in the picked folders and opens the
-mail screen; under it the newest three messages, each opening that message; the
-footer opens the mail screen and reads the sync age. It refreshes by push over
+mail screen, with a ↻ at the right that fetches fresh mail now; under it the
+newest three messages, each opening that message; the footer opens the mail
+screen and reads the sync age. It refreshes by push over
 the inbox long poll — the bridge names a `mail` change number the way `app` and
 `forward` work — and keeps the last answer so it still draws after a reboot or
 off the tailnet; with "listen in the background" off nothing pushes and
