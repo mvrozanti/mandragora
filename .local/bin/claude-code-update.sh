@@ -115,6 +115,14 @@ if [ "$built" != "$latest" ]; then
   exit 1
 fi
 
+echo "checking that the phone can open and switch sessions on $latest..."
+CHECKLOG="$RUNBASE/claude-code-update-check.log"
+if ! claude-bridge-check --cli "$out/bin/claude" --src "$WT/.local/share/claude-bridge" > "$CHECKLOG" 2>&1; then
+  tail -40 "$CHECKLOG" >&2
+  notify "claude-code $latest: the phone cannot open or switch sessions on it, so the pin stays at $current until claude-bridge learns what changed. Details: $CHECKLOG"
+  exit 1
+fi
+
 cd "$WT" || exit 1
 SWITCHLOG="$RUNBASE/claude-code-update-switch.log"
 mandragora-switch --no-wait --vault="none (routine pin bump of claude-code to the npm release; the version is the whole change)" "chore(claude-code): bump to $latest" > "$SWITCHLOG" 2>&1

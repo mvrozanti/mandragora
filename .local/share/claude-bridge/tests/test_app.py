@@ -628,6 +628,30 @@ def test_an_unnumbered_menu_is_answered_by_moving_the_cursor():
     assert app.screen_keys(below, "1", None) == [("key", "Up"), ("key", "Enter")]
 
 
+# 2026-12-23: the answer above the dialog ended in a numbered list, and the phone offered that list as the choices.
+SHIPPED = """● Found and fixed the real bug. Two things shipped:
+
+  1. Parser fix (live): the parser now walks the structure.
+  2. Default folders (live): every folder except Junk.
+
+  On the phone: install the update.
+
+"""
+
+
+def test_a_numbered_list_in_the_conversation_is_not_the_menu():
+    parsed = parsed_screen(SHIPPED + ACCOUNT)
+    assert [o["label"] for o in parsed["options"]] == ["Exit Claude Code", "Copy to API key (ANTHROPIC_AUTH_TOKEN) and continue"]
+    assert "Parser fix" not in parsed["body"]
+    assert app.parse_screen(SHIPPED) is None
+
+
+def test_a_notice_drawn_over_a_dialogs_edge_does_not_let_the_conversation_in():
+    edge = next(line for line in ACCOUNT.splitlines() if line.startswith("▔"))
+    parsed = parsed_screen(SHIPPED + ACCOUNT.replace(edge, "▔▔▔▔▔▔▔▔▔ ⚠ claude.ai connectors are disabled · Unset it to load them ▔"))
+    assert parsed["body"].startswith("This session belongs to another account")
+
+
 def test_a_prompt_is_not_mistaken_for_an_unnumbered_menu():
     echoed = "❯ the session is stuck on a dialog\n  without options, fix it\n\n● Looking at it.\n"
     assert app.parse_screen(echoed) is None
@@ -1474,6 +1498,65 @@ def test_answering_no_ends_the_start_with_a_reason(monkeypatch, tmp_path):
         app.asyncio.run(bridge.bring_up("s1", "/home/m/Projects/golly", "claude", "opus"))
     assert [kind for kind, _ in events] == ["screen.asked", "screen.cleared"]
     assert bridge.screens == {} and bridge.starting == {}
+
+
+SURE = "\n".join([
+    "▔" * 80,
+    "  Copy this session to someone@example.com?",
+    "",
+    "  Continuing this conversation in a new account shares its history, including the files that Claude read, with that account.",
+    "",
+    "    Continue",
+    "  ❯ Go Back",
+    "",
+    "  enter to confirm · esc to cancel",
+    "",
+])
+
+
+def carried_bridge(monkeypatch, tmp_path, screens, live):
+    pressed = []
+    bridge, events = starting_bridge(monkeypatch, tmp_path, screens, live, [True])
+    monkeypatch.setattr(app, "press_into", lambda pane, steps: pressed.append([value for _, value in steps]))
+    monkeypatch.setattr(app, "get_session_info", lambda sid, directory: None)
+    bridge.choose("old", provider="claude", model="opus", mode="plan", effort="high")
+    events.clear()
+    return bridge, events, pressed
+
+
+def test_switching_accounts_answers_both_questions_and_the_phone_follows_the_copy(monkeypatch, tmp_path):
+    asking = {"old": {"status": "waiting", "pid": 7}}
+    copied = {"new": {"status": "idle", "pid": 7}}
+    bridge, events, pressed = carried_bridge(monkeypatch, tmp_path, [SHIPPED + ACCOUNT, SURE], [{}, asking, asking, copied])
+    assert app.asyncio.run(bridge.bring_up("old", "/home/m", "claude", "opus")) == "%9"
+    assert pressed == [["Down", "Enter"], ["Up", "Enter"]]
+    assert [kind for kind, _ in events] == ["session.settings", "session.replaced"]
+    said = events[1][1]
+    assert said["sessionID"] == "old" and said["info"]["id"] == "new" and said["info"]["modelID"] == "opus"
+    assert bridge.choice("new") == {"mode": "plan", "effort": "high", "provider": "claude", "model": "opus"}
+    assert bridge.rewound["old"]["by"] == "new"
+    assert bridge.carrying == set() and bridge.starting == {}
+
+
+def test_a_question_the_switch_cannot_answer_goes_to_the_phone(monkeypatch, tmp_path):
+    asking = {"old": {"status": "waiting", "pid": 7}}
+    bridge, events, _ = carried_bridge(monkeypatch, tmp_path, [ACCOUNT], [asking])
+    monkeypatch.setattr(app, "pane_of", lambda pid: "%9")
+    monkeypatch.setattr(app, "pending_tools", lambda sid: [])
+    bridge.carrying.add("old")
+    assert app.asyncio.run(bridge.sync_screen("old", asking["old"])) is None
+    bridge.carrying.discard("old")
+    card = app.asyncio.run(bridge.sync_screen("old", asking["old"]))
+    assert card is not None and card["options"][1]["label"].startswith("Copy to")
+    assert [kind for kind, _ in events] == ["screen.asked"]
+
+
+def test_only_the_same_window_counts_as_the_copy():
+    lives = {"other": {"pid": 3, "tmux": "2:@4.%5"}, "new": {"pid": 7, "tmux": "2:@9.%9"}}
+    assert app.moved_to("%9", 7, lives, {"old"}) == "new"
+    assert app.moved_to("%9", None, lives, {"old"}) == "new"
+    assert app.moved_to("%9", 7, lives, {"old", "new"}) is None
+    assert app.moved_to("%1", 8, lives, {"old"}) is None
 
 
 def test_a_session_that_never_takes_its_message_holds_back_no_other(monkeypatch):

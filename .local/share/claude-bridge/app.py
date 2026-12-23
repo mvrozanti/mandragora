@@ -99,7 +99,8 @@ SCREEN_OPTION = re.compile(r"^(\s*)(?:❯\s*)?(\d)\.\s+(.*?)\s*$")
 SCREEN_RULE = re.compile(r"^\s*[─━]{12,}(?: [^─━\s][^─━]* [─━]+)?\s*$")
 SCREEN_SGR = re.compile(r"\x1b\[([0-9;]*)m")
 SCREEN_LINK = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
-SCREEN_DASH = re.compile(r"^\s*[╌┄▔]{12,}\s*$")
+# Claude Code can draw a notice over a dialog's top edge, so a few ▔ at the start and one at the end still make one.
+SCREEN_DASH = re.compile(r"^\s*(?:[╌┄▔]{12,}|▔{4,}.*▔)\s*$")
 SCREEN_FOOTER = re.compile(r"Esc to cancel|Enter to select|to navigate|ctrl\+g to edit|Tab to amend")
 SCREEN_TEXT = re.compile(r"type something|tell claude", re.I)
 SCREEN_TABS = re.compile(r"^\s*←.*→\s*$")
@@ -119,6 +120,11 @@ SCREEN_PICKED = re.compile(r"\s+✔$")
 SCREEN_CURSOR = re.compile(r"^(\s*)❯\s+(\S.*?)\s*$")
 SCREEN_MENU_END = re.compile(r"enter to (?:confirm|select|continue)|esc to (?:exit|cancel|go back)", re.I)
 SCREEN_STEP_SECONDS = 0.15
+# Since 2.1.355 a session belongs to the account that started it, and resuming it on another one asks twice before it
+# goes on as a copy under a new id. Picking the other model on the phone is that answer already.
+SCREEN_CARRY = ((re.compile(r"^This session belongs to another account\b"), re.compile(r"^Copy to .+ and continue$")),
+                (re.compile(r"^Copy this session to .+\?"), re.compile(r"^Continue$")))
+CARRY_SECONDS = 8
 # Ctrl+U clears one wrapped line at a time, and a dictated answer can fill a dozen.
 SCREEN_REPEATS = 40
 SCREEN_FREE_TRIES = 16
@@ -743,6 +749,7 @@ class Bridge:
         self.releasing: set[asyncio.Task] = set()
         self.opening: dict[str, asyncio.Task] = {}
         self.starting: dict[str, str] = {}
+        self.carrying: set[str] = set()
         self.typing: dict[str, asyncio.Lock] = {}
         self.deliveries: set[asyncio.Task] = set()
         self.commands_cache: dict[str, tuple[float, list[dict]]] = {}
@@ -875,6 +882,22 @@ class Bridge:
         while len(self.rewound) > REWOUND_KEPT:
             self.rewound.pop(next(iter(self.rewound)))
         write_state(REWOUND_FILE, self.rewound)
+
+    def replace(self, old: str, new: str, title: str, directory: str, provider: str, model: str) -> dict:
+        self.rewound_to(old, new)
+        stamp = now_ms()
+        session = {"id": new, "title": title, "directory": directory, "parentID": None, "time": {"created": stamp, "updated": stamp}, "providerID": provider, "modelID": model}
+        self.bus.emit("session.replaced", {"sessionID": old, "info": session})
+        return session
+
+    async def carried(self, old: str, new: str, directory: str) -> str:
+        """Claude Code went on with a copy of `old`: the phone follows it there, with the settings and the name it had."""
+        settings = await self.settings_of(old)
+        info = await asyncio.to_thread(get_session_info, old, None)
+        kept = self.choose(new, provider=settings["providerID"], model=settings["modelID"], mode=settings["mode"], effort=settings["effort"])
+        title = session_title(info) if info else ""
+        self.replace(old, new, title, directory, kept["provider"], kept["model"])
+        return title
 
     def statuses(self) -> dict[str, dict]:
         result = {sid: {"type": "busy"} for sid, run in self.runs.items() if run.busy}
@@ -1082,29 +1105,50 @@ class Bridge:
 
     async def bring_up(self, sid: str, directory: str, provider: str, model: str) -> str:
         self.fresh.pop(sid, None)
+        before = set(self.live_sessions())
         known = await asyncio.to_thread(session_cwd, sid)
         command = desk_command(sid, DESK_COMMANDS[provider], self.model_arg(provider, model), self.choice(sid), known is None)
         place, pane = await asyncio.to_thread(open_window, known or directory, command)
         self.starting[sid] = pane
+        self.carrying.add(sid)
+        now, title, pid, pressed, stuck = sid, "", None, "", 0.0
         try:
             deadline = time.monotonic() + DESK_READY_SECONDS
             while time.monotonic() < deadline:
                 await asyncio.sleep(0.5)
-                live = self.live_sessions().get(sid)
+                lives = self.live_sessions()
+                live = lives.get(now)
+                if live is None and now == sid and (new := moved_to(pane, pid, lives, before | {sid})) is not None:
+                    title = await self.carried(sid, new, known or directory)
+                    now, live = new, lives[new]
                 if live is not None:
+                    pid = live.get("pid")
                     if live.get("status") == "idle" and await asyncio.to_thread(desk_ready, pane):
+                        if title:
+                            await asyncio.to_thread(name_on_desk, pane, title)
                         return pane
                     if live.get("status") == "waiting":
                         deadline = max(deadline, time.monotonic() + DESK_ANSWER_SECONDS)
-                    continue
-                # Until the session starts it has no index entry, so the watcher never reads its window: this loop does.
-                if not await asyncio.to_thread(pane_alive, pane):
+                elif not await asyncio.to_thread(pane_alive, pane):
                     raise RuntimeError(f"claude closed in tmux window {place} before the session started, so nothing was sent")
-                if await self.sync_starting(sid, pane) is not None:
+                if now != sid or (live is not None and live.get("status") != "waiting"):
+                    continue
+                if sid in self.carrying:
+                    seen, key = await asyncio.to_thread(carry_card, sid, pane)
+                    if seen is not None and key is not None:
+                        if seen["id"] != pressed:
+                            pressed, stuck = seen["id"], time.monotonic() + CARRY_SECONDS
+                            await asyncio.to_thread(press_into, pane, screen_keys(seen, key, None) or [])
+                        elif time.monotonic() > stuck:
+                            self.carrying.discard(sid)
+                        continue
+                # Until the session starts it has no index entry, so the watcher never reads its window: this loop does.
+                if live is None and await self.sync_starting(sid, pane) is not None:
                     deadline = max(deadline, time.monotonic() + DESK_ANSWER_SECONDS)
             raise RuntimeError(f"opened in tmux window {place} on the desktop, but it was not ready within {DESK_READY_SECONDS} s; a dialog there may be waiting")
         finally:
             self.starting.pop(sid, None)
+            self.carrying.discard(sid)
             if sid not in self.live_sessions():
                 self.show_screen(sid, None)
 
@@ -1355,6 +1399,9 @@ class Bridge:
                 self.misses.pop(sid, None)
         else:
             self.misses.pop(sid, None)
+        # bring_up is answering this one itself; it reaches the phone only once that failed.
+        if payload is not None and sid in self.carrying and carry_key(payload) is not None:
+            payload = None
         return self.show_screen(sid, payload)
 
     async def sync_starting(self, sid: str, pane: str) -> dict | None:
@@ -2108,10 +2155,7 @@ async def rewind(request: web.Request) -> web.Response:
             await asyncio.to_thread(end_process, int(live["pid"]), live.get("procStart"))
         except (OSError, RuntimeError, ValueError):
             pass
-    bridge.rewound_to(sid, new)
-    stamp = now_ms()
-    session = {"id": new, "title": title, "directory": directory, "parentID": None, "time": {"created": stamp, "updated": stamp}, "providerID": provider, "modelID": model}
-    bridge.bus.emit("session.replaced", {"sessionID": sid, "info": session})
+    session = bridge.replace(sid, new, title, directory, provider, model)
     return web.json_response({"session": session, "kept": kept})
 
 
@@ -2496,6 +2540,14 @@ def desk_ready(pane: str) -> bool:
     return len(rules) >= 2 and lines[rules[-2] + 1].lstrip().startswith("❯")
 
 
+def moved_to(pane: str, pid: int | None, lives: dict[str, dict], known: set[str]) -> str | None:
+    """The id a session goes on under once Claude Code copied it: the same process, or the same pane before a pid was seen."""
+    for sid, live in lives.items():
+        if sid not in known and (live.get("pid") == pid if pid is not None else str(live.get("tmux") or "").endswith("." + pane)):
+            return sid
+    return None
+
+
 def started_at(pid: int) -> str | None:
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
@@ -2578,6 +2630,18 @@ def type_into(pane: str, text: str) -> None:
     tmux("paste-buffer", "-p", "-d", "-b", "phone-bridge", "-t", pane)
     time.sleep(0.2)
     tmux("send-keys", "-t", pane, "Enter")
+
+
+def name_on_desk(pane: str, title: str) -> None:
+    """A copy is called "<name> (Branch)"; to the person it is the same conversation, so it gets its name back."""
+    try:
+        type_into(pane, f"/rename {' '.join(title.split())[:200]}")
+        for _ in range(10):
+            time.sleep(0.2)
+            if not desk_draft(pane):
+                return
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return
 
 
 def last_prompt(sid: str) -> str | None:
@@ -2848,7 +2912,7 @@ def cursor_menu(lines: list[str]) -> dict | None:
     return None
 
 
-def parse_screen(screen: str) -> dict | None:
+def parse_screen(screen: str, held: bool = False) -> dict | None:
     lines = [line.rstrip() for line in screen.splitlines()]
     hits = [(i, match) for i, line in enumerate(lines) if (match := SCREEN_OPTION.match(line))]
     first = next((k for k in range(len(hits) - 1, -1, -1) if hits[k][1].group(2) == "1"), None)
@@ -2896,6 +2960,10 @@ def parse_screen(screen: str) -> dict | None:
     start = next((k + 1 for k in range(top - 1, -1, -1) if SCREEN_RULE.match(lines[k])), 0)
     region = [SCREEN_BORDER.sub("", line) for line in lines[start:top]]
     bar = next((line for line in region if SCREEN_TABS.match(line)), None)
+    # A menu has the cursor on one of its rows; a numbered list without one, and without a tab bar, is something the
+    # conversation said. A dialog held back by a half-typed prompt is the one menu that shows no cursor.
+    if not held and not below and bar is None and not any(option["current"] for option in options):
+        return cursor_menu(lines)
     last_dash = max((k for k, line in enumerate(region) if SCREEN_DASH.match(line)), default=-1)
     kept = [line for line in region if not SCREEN_DASH.match(line)]
     question = [line for line in region[last_dash + 1:] if line.strip() and not SCREEN_TABS.match(line)]
@@ -3219,17 +3287,17 @@ def held_at(lines: list[str]) -> int | None:
     return at if rule is not None and rule + 1 < len(lines) and lines[rule + 1].startswith("❯") else None
 
 
-def read_screen(screen: str, pending: list[dict], previous: dict | None) -> dict | None:
+def read_screen(screen: str, pending: list[dict], previous: dict | None, held: bool = False) -> dict | None:
     lines = screen.splitlines()
     at = held_at(lines)
     if at is not None:
-        parsed = read_screen("\n".join(lines[:at]), pending, previous)
+        parsed = read_screen("\n".join(lines[:at]), pending, previous, held=True)
         return parsed and parsed | {"held": True}
     questions = asked_questions(pending)
     asked = read_question([line.rstrip() for line in screen.splitlines()], questions, previous) if questions else None
     if asked is not None:
         return asked
-    parsed = parse_screen(screen)
+    parsed = parse_screen(screen, held)
     # Only a question is open, yet no reader knows its look: raw keys beat a card with no way forward.
     if parsed is not None and questions and len(pending) == 1 and not parsed["tabs"] and not any(o["aside"] for o in parsed["options"]):
         return None
@@ -3270,6 +3338,22 @@ def starting_payload(sid: str, pane: str, previous: dict | None) -> dict | None:
     # Only a menu the parser reads becomes a card here: a window still drawing its first screen is not a question.
     parsed = parse_screen(tmux("capture-pane", "-p", "-J", "-t", pane))
     return None if parsed is None else screen_card(sid, "an answer before it starts", parsed, [], previous)
+
+
+def carry_key(card: dict) -> str | None:
+    """The key that lets a session go on under the account it is being resumed with, when that is what the card asks."""
+    for heading, choice in SCREEN_CARRY:
+        if heading.match(card["body"].lstrip()):
+            return next((option["key"] for option in card["options"] if choice.match(option["label"])), None)
+    return None
+
+
+def carry_card(sid: str, pane: str) -> tuple[dict | None, str | None]:
+    try:
+        card = starting_payload(sid, pane, None)
+    except (RuntimeError, OSError, subprocess.SubprocessError, ValueError):
+        return None, None
+    return card, carry_key(card) if card is not None else None
 
 
 def screen_card(sid: str, waiting: str, parsed: dict, pending: list[dict], previous: dict | None) -> dict:

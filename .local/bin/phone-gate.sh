@@ -55,7 +55,7 @@ gradle() { (cd "$APP" && ./gradlew --quiet "$@"); }
 
 pytest_cov() {
   local dir="$1" module="$2" name="$3"
-  (cd "$dir" && COVERAGE_FILE="$SCRATCH/coverage-$name" PYTHONPATH="$GPU_LOCK" python3 -m pytest -q -p no:cacheprovider \
+  (cd "$dir" && COVERAGE_FILE="$SCRATCH/coverage-$name" PYTHONPATH="$GPU_LOCK" CLAUDE_BRIDGE_LIVE_CLI="$(command -v claude || true)" python3 -m pytest -q -p no:cacheprovider \
     --cov="$module" --cov-report=term --cov-precision=2 --cov-fail-under="$(floor "$name")" tests)
 }
 
