@@ -1358,16 +1358,15 @@ def test_mail_folders_groups_unread_and_skips_junk(maildir, monkeypatch):
 
 
 def test_mail_messages_puts_unread_first_and_skips_junk(maildir, monkeypatch):
-    unread = json.dumps([[
-        {"id": "m1", "timestamp": 1700000000, "tags": ["unread", "inbox"],
-         "filename": [_mail_file(maildir, "Sent", "1")], "headers": {"From": "Ana <ana@x.com>", "Subject": "  Hello \n there "}},
-    ]])
-    recent = json.dumps([[
+    # notmuch show nests a thread's messages one level deeper than the naive reading.
+    unread = json.dumps([[[{"id": "m1", "timestamp": 1700000000, "tags": ["unread", "inbox"],
+        "filename": [_mail_file(maildir, "Sent", "1")], "headers": {"From": "Ana <ana@x.com>", "Subject": "  Hello \n there "}}]]])
+    recent = json.dumps([[[
         {"id": "m2", "timestamp": 1700000100, "tags": ["inbox"],
          "filename": [_mail_file(maildir, "INBOX", "2")], "headers": {"From": "Bob", "Subject": "Read"}},
         {"id": "m3", "timestamp": 1700000200, "tags": [],
          "filename": [_mail_file(maildir, "Junk", "3")], "headers": {"From": "Spam", "Subject": ""}},
-    ]])
+    ]]])
     monkeypatch.setattr(server, "_notmuch", lambda *args: unread if "tag:unread" in args else recent)
     messages = server.mail_messages()
     assert messages is not None

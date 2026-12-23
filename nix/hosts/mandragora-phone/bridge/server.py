@@ -1020,24 +1020,33 @@ def _parse_messages(raw: str | None) -> list[dict] | None:
         data = json.loads(raw)
     except ValueError:
         return None
-    if isinstance(data, dict):
-        data = [data]
+    found: list[dict] = []
+
+    def collect(node) -> None:
+        if isinstance(node, list):
+            for item in node:
+                collect(item)
+        elif isinstance(node, dict):
+            if "headers" in node and "id" in node:
+                found.append(node)
+                return
+            for value in node.values():
+                collect(value)
+
+    collect(data)
     out: list[dict] = []
-    for thread in data:
-        for message in thread if isinstance(thread, list) else [thread]:
-            if not isinstance(message, dict):
-                continue
-            headers = message.get("headers") or {}
-            files = message.get("filename") or message.get("filenames") or []
-            filename = files[0] if isinstance(files, list) and files else (files if isinstance(files, str) else "")
-            out.append({
-                "id": str(message.get("id") or ""),
-                "folder": mail_folder(filename),
-                "from": (headers.get("From") or "").strip(),
-                "subject": " ".join(str(headers.get("Subject") or "").split()) or "(no subject)",
-                "date": int(message.get("timestamp") or 0),
-                "unread": "unread" in (message.get("tags") or []),
-            })
+    for message in found:
+        headers = message.get("headers") or {}
+        files = message.get("filename") or message.get("filenames") or []
+        filename = files[0] if isinstance(files, list) and files else (files if isinstance(files, str) else "")
+        out.append({
+            "id": str(message.get("id") or ""),
+            "folder": mail_folder(filename),
+            "from": (headers.get("From") or "").strip(),
+            "subject": " ".join(str(headers.get("Subject") or "").split()) or "(no subject)",
+            "date": int(message.get("timestamp") or 0),
+            "unread": "unread" in (message.get("tags") or []),
+        })
     return out
 
 
