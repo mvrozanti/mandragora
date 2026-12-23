@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     volumes:
       - ${TRADE_STATIC_VOLUME:-./static}:/usr/share/nginx/html:ro
+      - ${TRADE_THEME_VOLUME:-./theme}:/usr/share/nginx/theme:ro
       - ${TRADE_NGINX_CONFIG:-./nginx.conf}:/etc/nginx/conf.d/default.conf:ro
     networks:
       - seafile-net

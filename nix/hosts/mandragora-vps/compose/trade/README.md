@@ -1,28 +1,19 @@
-# `trade.mvr.ac` — the strategy machine
+# `trade.mvr.ac` — slot for the strategy machine's page
 
-Static slot in the shape of `cv`: one nginx serves `./static/` at
-`https://trade.${MVR_AC:-mvr.ac}`, behind Authelia (`two_factor`).
+One nginx serves `./static/` at `https://trade.${MVR_AC:-mvr.ac}`, behind Authelia (`two_factor`). This repo
+keeps only the slot: `docker-compose.yml`, `nginx.conf`, the palette files in `theme/` and the hub tile.
 
-- `static/index.html`: BTC strategies. Today's call of the machine's 20 best strategies (hold BTC, stay out,
-  or split), then one strategy at a time: BTC's price since 2012 with its time in BTC shaded and each buy and sell
-  marked, its money in 2026 against buying every payday, its 20 four-year windows, and its rule in one sentence.
-  Titles are short phrases cut from each rule's conditions ("Copper/gold ratio low · …"), written into the data by
-  page.py; every strategy trades only BTC. It reads `machine.json`, built by `~/Projects/algotrading` (`scripts/machine/page.py`, run by the
-  nightly `strategy-machine-paper` timer, which also pushes the file straight to the server's `static/`).
-- `static/rules.html`: the earlier atlas rule search; reads `strategies.json`,
-  `summary.json`, `btc.json` (`scripts/atlas/strategies.py`).
+The page is not here. It lives in `~/Projects/algotrading` (`web/`: `index.html`, `rules.html`, its test and
+`web/deploy.sh`), next to the data it reads, and that repo pushes it into the server's `static/` (the nightly
+`strategy-machine-paper` run refreshes `machine.json` there too). Nothing in this stack writes to `static/`.
 
-The data never enters this repo: `deploy.sh` copies it into `static/` at deploy
-time.
-
-Deploy (after landing on master; `.no-deploy` keeps the unified driver off it):
+Deploy the slot (after landing on master; `.no-deploy` keeps the unified driver off it):
 
 ```sh
 nix/hosts/mandragora-vps/compose/trade/deploy.sh
 ```
 
-The palette follows `setbg` through `/api/theme`, proxied by `nginx.conf` to the
-desktop bridge with a 204 fallback when the desktop sleeps (docs/design-system.md).
-
-Test the page (synthetic data, no real amounts; needs happy-dom, see the file's header):
-`node nix/hosts/mandragora-vps/compose/trade/test/page.test.mjs`
+The palette follows `setbg`: `theme/` holds the canonical `theme.css`, `components.css` and `theme.js`
+(audit `15-design-system-live`), served at `/theme.css`, `/components.css` and `/theme.js` by `nginx.conf`,
+which also proxies `/api/theme` to the desktop bridge with a 204 fallback when the desktop sleeps
+(docs/design-system.md).

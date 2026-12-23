@@ -95,7 +95,7 @@ Several stacks are thin **reverse-proxy shims**: an `alpine` container that only
 |---|---|---|---|
 | `fin` | `fin.mvr.ac` | Orderbook-algotrading paper-trade dashboard (uses `gource-fin` for history render) | desktop `:8765` (autopilot) |
 | `ofin` | `ofin.mvr.ac` | Brazilian personal-finance dashboard + `ofin-db` (webhook bypass path) | local |
-| `trade` | `trade.mvr.ac` | BTC pattern atlas, Authelia-gated static page; data copied from `~/Projects/algotrading` by `deploy.sh` | local |
+| `trade` | `trade.mvr.ac` | Strategy machine's BTC page, Authelia-gated; the page and its data live in `~/Projects/algotrading` (`web/deploy.sh`), this repo keeps the nginx slot and palette | local |
 | `food` | `food.mvr.ac` | Mobile shopping-list app | local |
 | `nb` | `nb.mvr.ac` | Open-Notebook research notebook + `nb-surrealdb` | tailnet `:5055`, `:5502` |
 | `spider` | `spider.mvr.ac` | Website crawler + text filter | local |
