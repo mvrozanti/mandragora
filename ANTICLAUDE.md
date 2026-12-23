@@ -43,8 +43,9 @@ antipattern; the story lives in memory or the vault.
 
 ## Scope and intent
 
-- **Don't** act on a guessed reading — **do** restate the wanted outcome in one line when the ask is ambiguous; on "no", re-read m's exact words, not your summary. ×54
-- **Don't** lose stated constraints, rejections or earlier asks — **do** keep a running list and check every proposal against it; never re-propose a rejected option (FDE, venvs, paid LLM APIs). ×48
+- **Don't** act on a guessed reading — **do** restate the wanted outcome in one line when the ask is ambiguous; on "no", re-read m's exact words, not your summary. ×55
+- **Don't** lose stated constraints, rejections or earlier asks — **do** keep a running list and check every proposal against it; never re-propose a rejected option (FDE, venvs, paid LLM APIs). ×49
+- **Don't** turn a mechanism into a product (example users, amounts, limits, screens) when m poses a technical problem — **do** first write its inputs, outputs and the properties that must hold, check every proposal against the premise, and when m objects, drop the frame, not just the example. ×1 (vault: incidents/An agent kept turning an authorization mechanism into a bank)
 - **Don't** add unrequested features, notifications, abstractions, concepts or dependencies — **do** build the smallest thing that meets the ask; offer extras in one line. ×29
 - **Don't** declare an open search dead after a shallow look — **do** report what was tested and the next untested region; but if the goal is unreachable as stated, show the arithmetic early; a threshold on a series whose range drifts (MVRV, on-chain, any cycle indicator) is not dead until its normalised forms (z-score, rolling percentile, ratio to last peak) were tested too. ×33 (feedback_refuse_misspecified_goals, feedback_adaptive_bands_before_dead)
 - **Don't** write a negative as an order to future agents ("tried and dead, nobody asks twice", "point at this result when m asks", "Stop.") or call an indicator dead after testing it at the wrong horizon or as a fixed level — **do** write each "no" with what ran and what did not, run the canonical form at its natural horizon with a positive control, test m's idea at its strongest, and get a second opinion first; a false "no" costs as much as a false "yes" and nobody audits it. ×1 (feedback_adaptive_bands_before_dead)
