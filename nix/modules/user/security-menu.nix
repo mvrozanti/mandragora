@@ -14,6 +14,14 @@ let
       systemd
       tmux
     ];
+    checkPhase = ''
+      runHook preCheck
+      testdir=$(mktemp -d)
+      cp ${../../snippets/security-menu.py} "$testdir/security-menu.py"
+      cp ${../../snippets/test_security_menu.py} "$testdir/test_security_menu.py"
+      ${pkgs.python3}/bin/python3 "$testdir/test_security_menu.py"
+      runHook postCheck
+    '';
   };
 in
 {
