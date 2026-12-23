@@ -170,7 +170,8 @@
     "context7@claude-plugins-official": true,
     "mcp-server-dev@claude-plugins-official": true,
     "nixd-lsp@mandragora": true,
-    "claude-progressbar@claude-progressbar": true
+    "claude-progressbar@claude-progressbar": true,
+    "cc-plugin-plan@builtin": false
   },
   "extraKnownMarketplaces": {
     "tellonce": {
