@@ -93,7 +93,7 @@ details p{color:var(--mv-text-dim);font-size:15px}
 summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;color:var(--mv-text-dim)}
 a{color:var(--mv-accent)}
 button:focus-visible,summary:focus-visible,a:focus-visible{outline:none;box-shadow:var(--mv-focus)}
-@media (max-width:760px){.nums{grid-template-columns:1fr}.two{grid-template-columns:1fr}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){.seg button{padding:6px 12px;font-size:14px}.nums{grid-template-columns:1fr}.two{grid-template-columns:1fr}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -117,10 +117,13 @@ function sentence(r){const sell=r.sell_when.length?`It sells when ${andList(r.se
 const badge=(inBtc,short)=>`<span class="state ${inBtc?"in":"out"}"${short?' style="margin:0"':""}>${inBtc?(short?"In BTC":"In BTC today"):(short?"Out":"Out of BTC today")}</span>`;
 
 /* ---- data: titles come from machine.json (algotrading page.py), dates too ---- */
-let J,PAPER=[];const FR=["cycle","short"],KIND={cycle:"Long holds",short:"Short trades"},ONE={cycle:"Long hold",short:"Short trade"};
+let J,PAPER=[];const FR=["cycle","short","btc"],KIND={cycle:"Long holds",short:"Short trades",btc:"BTC signals"},ONE={cycle:"Long hold",short:"Short trade",btc:"BTC-signal hold"};
+const MANY={cycle:"long holds",short:"short trades",btc:"holds on BTC's own signals"};
+const NOTE={cycle:"Long holds keep BTC for days to 16 months at a time.",short:"Short trades close every trade within 2 to 4 weeks.",
+  btc:"These hold BTC like the long holds but watch only BTC itself: its price, its cycle, its blockchain and the halving."};
 const st={kind:"cycle",sel:null,range:"all",paper:false};
 const leaders=f=>J.fronts[f]?.leaders||[];
-const FRESH=()=>(J.fronts.cycle||J.fronts.short).fresh_from,YR=()=>FRESH().slice(0,4);
+const FRESH=()=>FR.map(f=>J.fronts[f]).find(Boolean).fresh_from,YR=()=>FRESH().slice(0,4);
 const gain=p=>p.value-p.payday;
 function prep(){const P=new Map(J.paper.map(p=>[p.key,p])),by=new Map();
   for(const f of FR)leaders(f).forEach((s,i)=>{s.front=f;s.rank=i+1;s.paper=P.get(s.key)||null;by.set(s.key,s)});
@@ -178,13 +181,13 @@ function chosen(){const L=leaders(st.kind);if(!L.find(s=>s.key===st.sel))st.sel=
 const topH=()=>`<div class="top"><b>trade.mvr.ac</b><span>BTC strategies · updated ${day(J.built)} ${J.built.slice(11)}</span></div>`;
 function heroH(){const all=FR.flatMap(leaders),inN=all.filter(x=>x.in_btc).length,share=inN/Math.max(all.length,1);
   const call=share>=.7?["in","Hold BTC"]:share<=.3?["out","Stay out of BTC"]:["split","Split"];
-  const cnt=f=>`${leaders(f).filter(x=>x.in_btc).length} of the ${leaders(f).length} best ${KIND[f].toLowerCase()}`;
+  const cnt=f=>`${leaders(f).filter(x=>x.in_btc).length} of the ${leaders(f).length} best ${MANY[f]}`;
   return `<section class="hero"><div class="call ${call[0]}"><small>Today the machine says</small><b>${call[1]}</b>${call[0]==="split"?`<span class="callsub">${inN} of the ${all.length} best strategies hold BTC, ${all.length-inN} are out</span>`:""}</div>
-  <p class="lede">${cnt("cycle")} and ${cnt("short")} are in BTC today. Every strategy here only buys and sells BTC; when it is out, the money waits in a CDB. Each gets what buying BTC every payday gets: ${brl(J.pile)} to start and ${brl(J.pay)} on the 1st and 15th, after fees and taxes.</p></section>`}
+  <p class="lede">${andList(FR.filter(f=>J.fronts[f]).map(cnt))} are in BTC today. Every strategy here only buys and sells BTC; when it is out, the money waits in a CDB. Each gets what buying BTC every payday gets: ${brl(J.pile)} to start and ${brl(J.pay)} on the 1st and 15th, after fees and taxes.</p></section>`}
 function kindH(){const{L,pd}=chosen();
   return `<section id="s-kind"><div class="seg" role="group" aria-label="kind">${FR.filter(f=>J.fronts[f]).map(f=>`<button data-kind="${f}" aria-pressed="${f===st.kind}">${KIND[f]}</button>`).join("")}</div>
    <div class="cards">${L.map(x=>`<button class="card" data-key="${x.key}" aria-pressed="${x.key===st.sel}"><span class="r">#${x.rank}<span class="dot ${x.in_btc?"in":""}" title="${x.in_btc?"in BTC today":"out of BTC today"}"></span></span><span class="t">${esc(x.title)}</span><span class="v ${x.fresh_value>=pd?"good":"bad"}">${brlK(x.fresh_value)}<span class="muted" style="font-size:12px;font-weight:500"> in ${YR()}</span></span></button>`).join("")}</div>
-   <p class="muted" style="margin:2px 0 0">${st.kind==="cycle"?"Long holds keep BTC for days to 16 months at a time.":"Short trades close every trade within 2 to 4 weeks."} Lit dot: in BTC today. ${YR()} value against ${brlK(pd)} buying every payday.</p></section>`}
+   <p class="muted" style="margin:2px 0 0">${NOTE[st.kind]} Lit dot: in BTC today. ${YR()} value against ${brlK(pd)} buying every payday.</p></section>`}
 const rangeH=()=>Object.entries(RANGES()).map(([k,[n]])=>`<button data-range="${k}" aria-pressed="${k===st.range}">${n}</button>`).join("");
 const selH=({s})=>`<section class="sel" id="s-sel"><h2>${ONE[st.kind]} #${s.rank}: ${esc(s.title)}</h2>${badge(s.in_btc)}
    <div class="chartbar"><span class="ttl">When it held BTC</span><div class="range">${rangeH()}</div></div>

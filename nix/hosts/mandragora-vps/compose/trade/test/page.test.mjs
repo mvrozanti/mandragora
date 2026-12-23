@@ -30,9 +30,10 @@ function fixture() {
     trades: 10 + i, in_market: 0.5, luck_typical: -0.4, luck_fresh: 0, beats_luck: i === 3 ? null : 1, luck_fresh_value: payday.at(-1), found_gen: 1,
     path: {fresh: payday.map((v, k) => v * (1 + 0.1 * i * k / 50)), stretches: stretch(1 + i / 4)},
     spells: front === "cycle" ? [[30, 400], [900, 1600], [n - 200, i % 2 === 0 ? null : n - 50]] : [...Array(60)].map((_, k) => [k * 90, k * 90 + 20]).concat(i % 2 === 0 ? [[n - 10, null]] : [])});
-  const front = (name, about) => ({name, about, generation: 10, simulated: 1234567, began: "2026-12-21T21:50:59", improved: "2026-12-22T02:08:30", judged: 5,
-    windows, fresh_from: "2026-01-01", fresh_paid: paid.at(-1), fresh_payday: payday.at(-1), leaders: [1, 2, 3].map(i => leader(name === "Cycles" ? "cycle" : "short", i))});
-  const fronts = {cycle: front("Cycles", "long"), short: front("2–4 week trades", "short")};
+  const front = (key, name, about) => ({name, about, generation: 10, simulated: 1234567, began: "2026-12-21T21:50:59", improved: "2026-12-22T02:08:30", judged: 5,
+    windows, fresh_from: "2026-01-01", fresh_paid: paid.at(-1), fresh_payday: payday.at(-1), leaders: [1, 2, 3].map(i => leader(key, i))});
+  const fronts = {cycle: front("cycle", "Cycles", "long"), short: front("short", "2–4 week trades", "short"),
+    btc: front("btc", "BTC's own signals", "btc")};
   const paper = [{key: "cycle-1", front: "cycle", since: "2026-12-21", in_btc: false, value: 5100, payday: 5000, title: "x", rule: fronts.cycle.leaders[0].rule},
     {key: "p-2", front: "short", since: "2026-12-21", in_btc: true, value: 4900, payday: 5000, title: "Series 9 high", rule: fronts.short.leaders[1].rule},
     {key: "p-3", front: "short", since: "2026-12-22", in_btc: true, value: null, payday: null, title: "Series 8 high", rule: fronts.short.leaders[2].rule}];
@@ -62,6 +63,8 @@ check(d.querySelectorAll(".card").length === 3, "three cards");
 check(d.querySelector(".sel h2").textContent === "Long hold #1: Series 1 low · Other 1 rising", "first strategy selected, titled from the data");
 check(d.querySelectorAll("#btc rect.held").length === 3 && d.querySelectorAll("#money path").length === 5, "both charts drawn");
 check(clean(), "no undefined/NaN on load");
+check(d.querySelectorAll("[data-kind]").length === 3, "three kinds offered");
+check(/long holds, .* short trades and .* holds on BTC's own signals are in BTC today/.test(d.querySelector(".lede").textContent), "lede counts every kind");
 for (let i = 0; i < 3; i++) {
   click(d.querySelectorAll(".card")[i]); await wait();
   check(d.querySelector(".sel h2").textContent.startsWith(`Long hold #${i + 1}:`), `card ${i + 1} selects`);
@@ -75,6 +78,10 @@ check(d.getElementById("s-rule").outerHTML === before, "a range click leaves the
 check(d.querySelectorAll("#btc .buy, #btc .sell").length > 0, "zoomed in, buys and sells are marked");
 click(d.querySelector('[data-kind="short"]')); await wait();
 check(d.querySelector(".sel h2").textContent.startsWith("Short trade #1:"), "kind switch selects the short #1");
+click(d.querySelector('[data-kind="btc"]')); await wait();
+check(d.querySelector(".sel h2").textContent.startsWith("BTC-signal hold #1:") && /watch only BTC itself/.test(d.getElementById("s-kind").textContent), "BTC-signal kind selects its #1 and says what it watches");
+check(clean(), "BTC-signal kind clean");
+click(d.querySelector('[data-kind="short"]')); await wait();
 click(d.querySelector('[data-range="all"]')); await wait();
 check(d.querySelectorAll("#btc .buy").length === 0 && /zoom in/.test(d.getElementById("key").textContent), "dense trades: markers hidden, key says zoom in");
 click(d.querySelector('[data-act="paper"]')); await wait();
