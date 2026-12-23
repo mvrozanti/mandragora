@@ -3,7 +3,10 @@ set -euo pipefail
 
 STATIC_DIR="${VULN_STATIC_DIR:-/home/opc/vuln/static}"
 HOST="mandragora-vps"
+REPORT="${STATIC_DIR}/report-${HOST}.json"
 IMAGE="${TRIVY_IMAGE:-aquasec/trivy:latest}"
+# Trivy stops at 5m by default, which the 4 GB chat image exceeds on this CPU.
+IMAGE_TIMEOUT="${TRIVY_IMAGE_TIMEOUT:-20m}"
 CACHE_VOL="${TRIVY_CACHE_VOL:-trivy-cache}"
 
 trivy() {
@@ -72,36 +75,39 @@ mapfile -t IMAGES < <(docker ps --format '{{.Image}}' | sort -u)
 echo "→ scanning ${#IMAGES[@]} running image(s)"
 
 idx=0
-failed=0
+failed=()
 for img in "${IMAGES[@]}"; do
   out="${TMP}/img-${idx}.json"
   idx=$((idx + 1))
-  if trivy image --quiet --format json --scanners vuln --skip-db-update "$img" 2>/dev/null > "${TMP}/raw.json"; then
+  if trivy image --quiet --format json --scanners vuln --skip-db-update --timeout "$IMAGE_TIMEOUT" "$img" 2>/dev/null > "${TMP}/raw.json"; then
     jq --arg img "$img" "$PER_IMAGE" "${TMP}/raw.json" > "$out" 2>/dev/null || echo '[]' > "$out"
   else
     echo "  ! scan failed: $img" >&2
-    failed=$((failed + 1))
-    echo '[]' > "$out"
+    failed+=("$img")
+    jq --arg img "$img" '[ .entries[]? | select((.images // []) | index($img)) | .images = [$img] ]' \
+      "$REPORT" > "$out" 2>/dev/null || echo '[]' > "$out"
   fi
 done
 
 ERROR=""
-if [[ ${#IMAGES[@]} -gt 0 && $failed -eq ${#IMAGES[@]} ]]; then
-  ERROR="trivy failed on all ${failed} image(s)"
+ALL_FAILED=""
+if (( ${#failed[@]} > 0 )); then
+  ERROR="trivy failed on ${#failed[@]} of ${#IMAGES[@]} image(s): ${failed[*]}"
+  (( ${#failed[@]} < ${#IMAGES[@]} )) || ALL_FAILED=1
 fi
 
 GENERATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 mkdir -p "$STATIC_DIR"
-REPORT="${STATIC_DIR}/report-${HOST}.json"
 
-if [[ -n "$ERROR" && -s "$REPORT" ]]; then
+if [[ -n "$ALL_FAILED" && -s "$REPORT" ]]; then
   jq --arg err "$ERROR" '. + {error: $err}' "$REPORT" > "${TMP}/stale.json"
   cp "${TMP}/stale.json" "$REPORT"
   echo "  ! ${ERROR}; kept previous entries, flagged report" >&2
 else
   jq -s "$MERGE" "${TMP}"/img-*.json \
-    | jq --arg gen "$GENERATED" --arg host "$HOST" \
-        '{schema: 2, scanner: "trivy", generated: $gen, host: $host, entries: .}' \
+    | jq --arg gen "$GENERATED" --arg host "$HOST" --arg err "$ERROR" \
+        '{schema: 2, scanner: "trivy", generated: $gen, host: $host, entries: .}
+         + (if $err == "" then {} else {error: $err} end)' \
     > "${TMP}/report.json"
   cp "${TMP}/report.json" "$REPORT"
 fi

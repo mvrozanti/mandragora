@@ -10,4 +10,4 @@ Group=opc
 Nice=19
 IOSchedulingClass=idle
 ExecStart=/usr/local/bin/vuln-scan-vps.sh
-TimeoutStartSec=30min
+TimeoutStartSec=2h

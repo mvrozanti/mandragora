@@ -16,10 +16,11 @@ in the same schema the `vuln.mvr.ac` dashboard consumes.
   `pname, version, ecosystem, images[], max, cves[]`, each CVE
   `id, score, severity, desc, fixed, fixed_version`), merges duplicates
   across images (key: pname + version + ecosystem), writes the report
-  into the served static dir, and regenerates `hosts.json`. If trivy
-  fails on every image the previous entries are kept and the report
-  gains an `error` field, so the watch `vuln_inventory` source can
-  raise a stale-scanner alert instead of the report silently freezing.
+  into the served static dir, and regenerates `hosts.json`. An
+  image trivy fails on keeps its previous entries and is named in the
+  report's `error` field, so the watch `vuln_inventory` source raises
+  an alert instead of the image reading as clean. If every image fails
+  the whole previous report is kept.
 - The same run writes `exposure-mandragora-vps.json`: every container
   with a host-published port (`public`) or caddy labels (`public`, or
   `authed` when a `forward_auth` label is present), keyed by image.
