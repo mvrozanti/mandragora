@@ -11,6 +11,8 @@ from pathlib import Path
 
 STATE_DIR = Path.home() / ".local/state/cve-scan"
 LATEST = STATE_DIR / "latest.json"
+LATEST_SYSTEM = STATE_DIR / "latest.system"
+RUNNING_SYSTEM = Path("/run/current-system")
 
 NOISE_FILE = Path(os.environ.get("VULN_NOISE", ""))
 LOCAL_NOISE_FILE = Path(
@@ -136,13 +138,22 @@ def bucketize(data, include_noise=False):
     return buckets, suppressed
 
 
+def _is_stale() -> bool:
+    """True when the report was not scanned against the running system closure."""
+    try:
+        recorded = LATEST_SYSTEM.read_text().strip()
+        return recorded != str(RUNNING_SYSTEM.resolve())
+    except (OSError, RuntimeError):
+        return True
+
+
 def cmd_waybar(_args) -> int:
     data, mtime = load_report()
     icon = '<span font_family="Font Awesome 7 Free Solid"></span>'
-    if data is None:
+    if data is None or _is_stale():
         payload = {
-            "text": f"? {icon}",
-            "tooltip": "no cve scan report — run cve-scan.service",
+            "text": f"… {icon}",
+            "tooltip": "CVE scan\nscanning the running system — no current report yet",
             "class": "stale",
             "alt": "stale",
         }
