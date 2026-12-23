@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ac.mvr.phone.state.Store
+import ac.mvr.phone.state.UpdatePhase
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -190,7 +191,7 @@ fun HomeCard(
 @Composable
 fun UpdateCard(store: Store) {
     val build by store.update.available.collectAsStateWithLifecycle()
-    val progress by store.update.progress.collectAsStateWithLifecycle()
+    val phase by store.update.phase.collectAsStateWithLifecycle()
     val ready = build ?: return
     val scheme = MaterialTheme.colorScheme
     val tint = scheme.onTertiaryContainer
@@ -199,7 +200,7 @@ fun UpdateCard(store: Store) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(scheme.tertiaryContainer)
-            .clickable(enabled = progress == null) { store.update.install() }
+            .clickable(enabled = phase == UpdatePhase.Idle) { store.update.install() }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -209,8 +210,21 @@ fun UpdateCard(store: Store) {
             Text("install update", style = MaterialTheme.typography.titleSmall, color = tint)
             Text(ready.versionName, style = MaterialTheme.typography.labelSmall, color = tint.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val value = progress
-        if (value == null) Icon(Icons.Filled.ChevronRight, null, tint = tint, modifier = Modifier.size(20.dp))
-        else CircularProgressIndicator(progress = { value }, color = tint, trackColor = tint.copy(alpha = 0.2f), strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+        when (val p = phase) {
+            is UpdatePhase.Downloading -> CircularProgressIndicator(
+                progress = { p.fraction },
+                color = tint,
+                trackColor = tint.copy(alpha = 0.2f),
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(20.dp),
+            )
+            UpdatePhase.Verifying, UpdatePhase.Installing -> CircularProgressIndicator(
+                color = tint,
+                trackColor = tint.copy(alpha = 0.2f),
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(20.dp),
+            )
+            UpdatePhase.Idle -> Icon(Icons.Filled.ChevronRight, null, tint = tint, modifier = Modifier.size(20.dp))
+        }
     }
 }

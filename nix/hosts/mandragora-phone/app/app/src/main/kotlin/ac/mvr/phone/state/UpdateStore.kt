@@ -26,8 +26,8 @@ class UpdateStore(private val store: Store, private val app: Application) {
     private val availableFlow = MutableStateFlow<AppBuild?>(null)
     val available: StateFlow<AppBuild?> = availableFlow
 
-    private val progressFlow = MutableStateFlow<Float?>(null)
-    val progress: StateFlow<Float?> = progressFlow
+    private val phaseFlow = MutableStateFlow<UpdatePhase>(UpdatePhase.Idle)
+    val phase: StateFlow<UpdatePhase> = phaseFlow
 
     private val dir: File get() = File(app.cacheDir, "updates").apply { mkdirs() }
     private val apk: File get() = File(dir, "mandragora-phone.apk")
@@ -69,11 +69,12 @@ class UpdateStore(private val store: Store, private val app: Application) {
                 handOver(build)
                 return@act
             }
-            progressFlow.value = 0f
+            phaseFlow.value = UpdatePhase.Downloading(0f)
             val partial = File(dir, "mandragora-phone.apk.part")
             val verified = try {
                 stamp.delete()
-                store.bridge.downloadApk(partial) { done, total -> progressFlow.value = if (total > 0) done.toFloat() / total else 0f }
+                store.bridge.downloadApk(partial) { done, total -> phaseFlow.value = UpdatePhase.Downloading(if (total > 0) done.toFloat() / total else 0f) }
+                phaseFlow.value = UpdatePhase.Verifying
                 val sum = withContext(Dispatchers.IO) { sha256(partial) }
                 val verified = if (sum == build.sha256) build else republished(sum)
                     ?: throw IllegalStateException("the download did not match the desktop's build")
@@ -85,7 +86,7 @@ class UpdateStore(private val store: Store, private val app: Application) {
                 verified
             } finally {
                 partial.delete()
-                progressFlow.value = null
+                phaseFlow.value = UpdatePhase.Idle
             }
             availableFlow.value = verified
             handOver(verified)
@@ -100,7 +101,7 @@ class UpdateStore(private val store: Store, private val app: Application) {
         }
 
     private suspend fun handOver(build: AppBuild) = withContext(Dispatchers.IO) {
-        progressFlow.value = 1f
+        phaseFlow.value = UpdatePhase.Installing
         val installer = app.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(app.packageName)
@@ -110,7 +111,7 @@ class UpdateStore(private val store: Store, private val app: Application) {
         try {
             commit(installer, installer.createSession(params))
         } catch (err: IOException) {
-            progressFlow.value = null
+            phaseFlow.value = UpdatePhase.Idle
             throw err
         }
     }
@@ -128,8 +129,8 @@ class UpdateStore(private val store: Store, private val app: Application) {
     }
 
     fun settle(status: Int, prompt: Intent?, message: String?) {
+        phaseFlow.value = UpdatePhase.Idle
         if (status == PackageInstaller.STATUS_SUCCESS) return
-        progressFlow.value = null
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> prompt?.let(::ask)
             PackageInstaller.STATUS_FAILURE_ABORTED -> Unit
@@ -174,4 +175,11 @@ class UpdateStore(private val store: Store, private val app: Application) {
         private const val CHANNEL = "updates"
         private const val NOTIFICATION_ID = 7107
     }
+}
+
+sealed interface UpdatePhase {
+    object Idle : UpdatePhase
+    data class Downloading(val fraction: Float) : UpdatePhase
+    object Verifying : UpdatePhase
+    object Installing : UpdatePhase
 }
