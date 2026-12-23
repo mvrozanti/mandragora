@@ -253,6 +253,9 @@ in
         ".."
       ];
       enableParallelBuilding = true;
+      # two targets each run `make -C ../lua`, and in parallel they race on
+      # liblua.a; building it first leaves nothing to race on
+      preBuild = (oldAttrs.preBuild or "") + "make -C ../lua all\n";
       postInstall = (oldAttrs.postInstall or "") + "install -Dm755 gollyctl $out/bin/gollyctl\n";
       preFixup =
         (oldAttrs.preFixup or "")
