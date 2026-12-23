@@ -3,14 +3,12 @@
 Static slot in the shape of `cv`: one nginx serves `./static/` at
 `https://trade.${MVR_AC:-mvr.ac}`, behind Authelia (`two_factor`).
 
-- `static/index.html`: the race. Each leader of algotrading's strategy machine is
-  a line of money in reais, week by week through 2026 (never scored) or month by
-  month inside any of the 20 scored stretches, beside payday buying, the CDB alone
-  and the money paid in; picking a line opens the strategy. Below it, today's
-  decisions and the paper record. It reads
-  `machine.json`, built by `~/Projects/algotrading` (`scripts/machine/page.py`,
-  run by the nightly `strategy-machine-paper` timer, which also pushes the file
-  straight to the server's `static/`).
+- `static/index.html`: BTC strategies. Today's call of the machine's 20 best strategies (hold BTC, stay out,
+  or split), then one strategy at a time: BTC's price since 2012 with its time in BTC shaded and each buy and sell
+  marked, its money in 2026 against buying every payday, its 20 four-year windows, and its rule in one sentence.
+  Titles are short phrases cut from each rule's conditions ("Copper/gold ratio low · …"); every strategy trades
+  only BTC. It reads `machine.json`, built by `~/Projects/algotrading` (`scripts/machine/page.py`, run by the
+  nightly `strategy-machine-paper` timer, which also pushes the file straight to the server's `static/`).
 - `static/rules.html`: the earlier atlas rule search; reads `strategies.json`,
   `summary.json`, `btc.json` (`scripts/atlas/strategies.py`).
 
@@ -25,7 +23,3 @@ nix/hosts/mandragora-vps/compose/trade/deploy.sh
 
 The palette follows `setbg` through `/api/theme`, proxied by `nginx.conf` to the
 desktop bridge with a 204 fallback when the desktop sleeps (docs/design-system.md).
-
-`static/directions.html` is the deck of five remixes of the race (cleaned up, head to head, twenty small
-races, a story, a bar race) for a round-two choice. It reads `machine.json` like the page. Link one with
-`#clean`, `#duel`, `#grid`, `#story` or `#bars`, and add `/phone` for the phone frame.
