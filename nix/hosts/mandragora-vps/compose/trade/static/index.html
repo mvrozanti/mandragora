@@ -105,58 +105,46 @@ const brl=v=>"R$"+Math.round(v).toLocaleString("en-US");
 const brlK=v=>{const a=Math.abs(v);return a>=1e6?"R$"+(v/1e6).toFixed(a>=1e7?0:1)+"M":a>=1e4?"R$"+Math.round(v/1e3)+"k":brl(v)};
 const sbrl=v=>(v>=0?"+":"−")+brl(Math.abs(v));
 const xm=v=>(v>=10?Math.round(v):v.toFixed(1))+"×";
+const big=n=>n>=1e6?(n/1e6).toFixed(1)+" million":n.toLocaleString("en-US");
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const day=s=>{const[y,m,d]=s.slice(0,10).split("-");return `${+d} ${MON[m-1]} ${y}`};
 const mon=s=>{const[y,m]=s.split("-");return `${MON[m-1]} ${y}`};
 const DAY=864e5,T=s=>Date.parse(s.slice(0,10)+"T00:00:00Z");
 const lc=t=>/^[A-Z][a-z]/.test(t)?t[0].toLowerCase()+t.slice(1):t;
 const andList=a=>a.length<2?a.join(""):a.slice(0,-1).join(", ")+" and "+a[a.length-1];
-
-/* ---- words: a condition as a short phrase, "copper/gold ratio low" ---- */
-const CUT=/ (?:is|rose|fell|was|crossed|has|went|stays?|stayed|turned|above|below)\b/;
-function subject(t){let s=t.split(CUT)[0].replace(/ over the last (\d+ \w+)/," ($1)").replace(/ over (\d+ \w+)/," ($1)").split(",")[0];
-  return s.replace(/\s*\(([^)]*)\)/g,(m,g)=>/^\d+ (days?|weeks?|months?|years?)$/.test(g)?` (${g})`:"").trim()}
-function phrase(t){if(/^[A-Za-z ]+: /.test(t)){const c=t.replace(/^[A-Za-z ]+: (it is )?/,"");return c[0].toUpperCase()+c.slice(1)}
-  const s=subject(t),r=t.slice(t.split(CUT)[0].length);
-  const dom=/dominant/.test(s);
-  const RULES=[[/near the low of/,"near a cycle low"],[/turning up from the low/,"turning up"],[/near the high of/,"near a cycle high"],[/turning down from the high/,"turning down"],
-   [/turned up at the last/,"just turned up"],[/turned down at the last/,"just turned down"],[/trending rather than cycling/,"trending"],[/cycling rather than trending/,"cycling"],
-   [/is above its (\w+) Hilbert trendline/,"above its trendline"],[/is below its (\w+) Hilbert trendline/,"below its trendline"],
-   [/is under \d/,dom?"short":"low"],[/is \d+ to \d+ /,dom?"medium":"normal"],[/is over \d/,dom?"long":"high"],
-   [/ rose over/,"rising"],[/ fell over/,"falling"],[/is above 0$/,"up"],[/is below 0$/,"down"],
-   [/in the lowest|in the bottom|far below its usual|well below its usual|is below its usual|is below \d|at or below|at most|below its own/,"low"],
-   [/in the highest|in the top|far above its usual|well above its usual|is above its usual|is above \d|at or above|at least|above its own/,"high"],
-   [/middle third|close to its usual|between|within/,"normal"]];
-  const hit=RULES.find(([re])=>re.test(r)),w=hit?hit[1]:"";
-  return w?`${s} ${w}`:t}
-const title=r=>{const p=[...new Set(r.buy_when.map(phrase))];return p.join(" · ")};
 function sentence(r){const sell=r.sell_when.length?`It sells when ${andList(r.sell_when.map(lc))}, or after ${r.hold} days in BTC`:`It sells after ${r.hold} days in BTC`;
   return `<b>It buys BTC when</b> ${esc(andList(r.buy_when.map(lc)))}. <b>${esc(sell.split(" when ")[0])}</b>${r.sell_when.length?" when "+esc(sell.split(" when ").slice(1).join(" when ")):""}${r.stop?`, or if BTC falls ${Math.round(r.stop*100)}% from its best since buying`:""}.${r.tax_aware?" It never sells more than R$35,000 at a profit in a month, so it pays no tax.":""}`}
+const badge=(inBtc,short)=>`<span class="state ${inBtc?"in":"out"}"${short?' style="margin:0"':""}>${inBtc?(short?"In BTC":"In BTC today"):(short?"Out":"Out of BTC today")}</span>`;
 
-/* ---- data ---- */
-let J;const FR=["cycle","short"],KIND={cycle:"Long holds",short:"Short trades"},ONE={cycle:"Long hold",short:"Short trade"};
+/* ---- data: titles come from machine.json (algotrading page.py), dates too ---- */
+let J,PAPER=[];const FR=["cycle","short"],KIND={cycle:"Long holds",short:"Short trades"},ONE={cycle:"Long hold",short:"Short trade"};
 const st={kind:"cycle",sel:null,range:"all",paper:false};
 const leaders=f=>J.fronts[f]?.leaders||[];
+const FRESH=()=>(J.fronts.cycle||J.fronts.short).fresh_from,YR=()=>FRESH().slice(0,4);
+const gain=p=>p.value-p.payday;
 function prep(){const P=new Map(J.paper.map(p=>[p.key,p])),by=new Map();
-  for(const f of FR)leaders(f).forEach((s,i)=>{s.front=f;s.rank=i+1;s.title=title(s.rule);s.paper=P.get(s.key)||null;by.set(s.key,s)});
-  for(const p of J.paper){const L=by.get(p.key);p.title=L?`${ONE[L.front]} #${L.rank}`:title(p.rule)}}
+  for(const f of FR)leaders(f).forEach((s,i)=>{s.front=f;s.rank=i+1;s.paper=P.get(s.key)||null;by.set(s.key,s)});
+  for(const p of J.paper){const L=by.get(p.key);if(L)p.title=`${ONE[L.front]} #${L.rank}`}
+  PAPER=[...J.paper].sort((x,y)=>(x.value==null)-(y.value==null)||gain(y)-gain(x))}   // not yet traded go last
 
-/* ---- the BTC chart ---- */
-const B0=()=>T(J.btc.start),dayOf=o=>new Date(B0()+o*DAY).toISOString().slice(0,10);
-const RANGES={all:["All",()=>0],y5:["Since 2021",()=>Math.round((T("2021-01-01")-B0())/DAY)],y1:["2026",()=>Math.round((T("2026-01-01")-B0())/DAY)]};
+/* ---- charts ---- */
+function logScale(lo,hi,top,bottom){const la=Math.log(lo),lb=Math.log(hi);return v=>top+(1-(Math.log(v)-la)/(lb-la))*(bottom-top)}
+function logTicks(lo,hi,dense){const t=[];for(let e=Math.floor(Math.log10(lo));e<=Math.ceil(Math.log10(hi));e++)for(const m of(dense?[1,1.2,1.5,2,3,4,5,6,8]:[1,2,5])){const v=m*10**e;if(v>=lo&&v<=hi)t.push(v)}
+  return!dense&&t.length>6?t.filter(v=>String(v)[0]==="1"):t}
+const B0=()=>T(J.btc.start),dayOf=o=>new Date(B0()+o*DAY).toISOString().slice(0,10),off=s=>Math.round((T(s)-B0())/DAY);
+const RANGES=()=>({all:["All",0],y5:["Since 2021",off("2021-01-01")],y1:[YR(),off(FRESH())]});
 let tipOff=null;
-function btcChart(box,s){const px=J.btc.brl,n=px.length,a=RANGES[st.range][1](),b=n-1;const W=Math.max(280,Math.floor(box.getBoundingClientRect().width)||900),H=W<600?260:380;
+function btcChart(box,s){const px=J.btc.brl,n=px.length,a=RANGES()[st.range][1],b=n-1;const W=Math.max(280,Math.floor(box.getBoundingClientRect().width)||900),H=W<600?260:380;
   const pad={l:54,r:8,t:12,b:26};let lo=Infinity,hi=-Infinity;for(let i=a;i<=b;i++){if(px[i]<lo)lo=px[i];if(px[i]>hi)hi=px[i]}lo*=.92;hi*=1.08;
-  const X=i=>pad.l+(i-a)/(b-a||1)*(W-pad.l-pad.r),la=Math.log(lo),lb=Math.log(hi),Y=v=>pad.t+(1-(Math.log(v)-la)/(lb-la))*(H-pad.t-pad.b);
+  const X=i=>pad.l+(i-a)/(b-a||1)*(W-pad.l-pad.r),Y=logScale(lo,hi,pad.t,H-pad.b);
   let g=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="BTC price in reais with the strategy's time in BTC shaded">`;
-  const tk=[];for(let e=Math.floor(Math.log10(lo));e<=Math.ceil(Math.log10(hi));e++)for(const m of[1,2,5]){const v=m*10**e;if(v>=lo&&v<=hi)tk.push(v)}
-  for(const v of(tk.length>6?tk.filter(v=>String(v)[0]==="1"):tk))g+=`<line class="grid" x1="${pad.l}" x2="${W-pad.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text x="${pad.l-8}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end">${brlK(v)}</text>`;
+  for(const v of logTicks(lo,hi))g+=`<line class="grid" x1="${pad.l}" x2="${W-pad.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text x="${pad.l-8}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end">${brlK(v)}</text>`;
   const y0=+dayOf(a).slice(0,4),y1=+dayOf(b).slice(0,4);
-  if(st.range==="y1"){for(let m=1;m<12;m+=2){const o=Math.round((Date.UTC(2026,m,1)-B0())/DAY);if(o<=b)g+=`<text x="${X(o).toFixed(1)}" y="${H-7}" text-anchor="middle">${MON[m]}</text>`}}
+  if(st.range==="y1"){for(let m=1;m<12;m+=2){const o=Math.round((Date.UTC(+YR(),m,1)-B0())/DAY);if(o<=b)g+=`<text x="${X(o).toFixed(1)}" y="${H-7}" text-anchor="middle">${MON[m]}</text>`}}
   else for(let y=y0+1;y<=y1;y++){if(st.range==="all"&&y%2)continue;const o=Math.round((Date.UTC(y,0,1)-B0())/DAY);g+=`<text x="${X(o).toFixed(1)}" y="${H-7}" text-anchor="middle">${y}</text>`}
   const vis=s.spells.filter(([p,q])=>(q??b)>=a&&p<=b);
   for(const[p,q]of vis){const x0=X(Math.max(p,a)),x1=X(Math.min(q??b,b));g+=`<rect class="held" x="${x0.toFixed(1)}" y="${pad.t}" width="${Math.max(1,x1-x0).toFixed(1)}" height="${H-pad.t-pad.b}"/>`}
-  const fo=Math.round((T("2026-01-01")-B0())/DAY);if(fo>a&&fo<b)g+=`<line class="fresh" x1="${X(fo)}" x2="${X(fo)}" y1="${pad.t}" y2="${H-pad.b}"/><text x="${X(fo)-6}" y="${H-pad.b-8}" text-anchor="end">${W<600?"2026 ›":"2026: never used to pick strategies ›"}</text>`;
+  const fo=off(FRESH());if(fo>a&&fo<b)g+=`<line class="fresh" x1="${X(fo)}" x2="${X(fo)}" y1="${pad.t}" y2="${H-pad.b}"/><text x="${X(fo)-6}" y="${H-pad.b-8}" text-anchor="end">${W<600?YR()+" ›":YR()+": never used to pick strategies ›"}</text>`;
   const step=Math.max(1,Math.floor((b-a)/(W*1.5)));let d="";for(let i=a;i<=b;i+=step)d+=(d?"L":"M")+X(i).toFixed(1)+","+Y(px[i]).toFixed(1);d+="L"+X(b).toFixed(1)+","+Y(px[b]).toFixed(1);
   g+=`<path class="px" d="${d}"/>`;
   const marks=vis.length<=Math.min(40,W/20);
@@ -170,57 +158,62 @@ function btcChart(box,s){const px=J.btc.brl,n=px.length,a=RANGES[st.range][1](),
     cx.setAttribute("x1",X(i));cx.setAttribute("x2",X(i));cx.style.display="";tip.style.display="block";tip.style.left=Math.min(Math.max(X(i)*r.width/W,70),r.width-70)+"px";
     tip.innerHTML=`${day(dayOf(i))} · BTC <b>${brl(px[i])}</b> · ${held?'<span class="good">holding BTC</span>':"out of BTC"}`};
   const leave=()=>{tip.style.display="none";cx.style.display="none"};
-  svg.addEventListener("pointermove",move);svg.addEventListener("pointerleave",leave);tipOff=()=>{svg.removeEventListener("pointermove",move);svg.removeEventListener("pointerleave",leave)}}
-
-/* ---- the 2026 money chart ---- */
+  svg.addEventListener("pointermove",move);svg.addEventListener("pointerleave",leave);tipOff=()=>{svg.removeEventListener("pointermove",move);svg.removeEventListener("pointerleave",leave)};
+  document.getElementById("key").innerHTML=`<i></i>shaded: holding BTC · line: BTC price in reais${marks?" · ▲ bought ▼ sold":" · zoom in to see each buy and sell"}`}
 function money(box,s){const P=J.path.fresh,x=P.dates.map(T),W=Math.max(260,Math.floor(box.getBoundingClientRect().width)||560),H=W<480?200:240,labels=W>=480;
   const pad={l:52,r:labels?192:8,t:8,b:24};const L=[P.paid,P.payday,s.path.fresh];let lo=Math.min(...L.flat())*.95,hi=Math.max(...L.flat())*1.05;
-  const X=t=>pad.l+(t-x[0])/(x.at(-1)-x[0])*(W-pad.l-pad.r),la=Math.log(lo),lb=Math.log(hi),Y=v=>pad.t+(1-(Math.log(v)-la)/(lb-la))*(H-pad.t-pad.b);
+  const X=t=>pad.l+(t-x[0])/(x.at(-1)-x[0])*(W-pad.l-pad.r),Y=logScale(lo,hi,pad.t,H-pad.b);
   const pts=v=>v.map((y,i)=>`${X(x[i]).toFixed(1)},${Y(y).toFixed(1)}`);const a=s.path.fresh,b=P.payday,up=a.map((v,i)=>Math.max(v,b[i])),dn=a.map((v,i)=>Math.min(v,b[i]));
-  let g=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="money in 2026">`;
-  for(const v of[50e3,60e3,80e3,100e3,120e3,150e3])if(v>=lo&&v<=hi)g+=`<line class="grid" x1="${pad.l}" x2="${W-pad.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${pad.l-8}" y="${Y(v)+4}" text-anchor="end">${brlK(v)}</text>`;
-  for(let m=1;m<12;m+=3)g+=`<text x="${X(Date.UTC(2026,m,1))}" y="${H-6}" text-anchor="middle">${MON[m]}</text>`;
+  let g=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="money in ${YR()}">`;
+  for(const v of logTicks(lo,hi,true))g+=`<line class="grid" x1="${pad.l}" x2="${W-pad.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${pad.l-8}" y="${Y(v)+4}" text-anchor="end">${brlK(v)}</text>`;
+  for(let m=1;m<12;m+=3)g+=`<text x="${X(Date.UTC(+YR(),m,1))}" y="${H-6}" text-anchor="middle">${MON[m]}</text>`;
   g+=`<path class="fup" d="M${pts(up).join("L")}L${pts(b).reverse().join("L")}Z"/><path class="fdn" d="M${pts(b).join("L")}L${pts(dn).reverse().join("L")}Z"/>`;
   g+=`<path class="ln paid" d="M${pts(P.paid).join("L")}"/><path class="ln pd" d="M${pts(b).join("L")}"/><path class="ln on" d="M${pts(a).join("L")}"/>`;
   if(labels){const ls=[[Y(a.at(-1)),`this strategy ${brlK(a.at(-1))}`,"on"],[Y(b.at(-1)),`buying every payday ${brlK(b.at(-1))}`,"pd"],[Y(P.paid.at(-1)),`paid in ${brlK(P.paid.at(-1))}`,"dim"]].sort((p,q)=>p[0]-q[0]);
     for(let i=1;i<ls.length;i++)if(ls[i][0]-ls[i-1][0]<15)ls[i][0]=ls[i-1][0]+15;for(const[y,t,c]of ls)g+=`<text class="lab ${c}" x="${W-pad.r+8}" y="${y+4}">${t}</text>`}
   box.innerHTML=g+"</svg>";box.dataset.w=W}
 
-/* ---- page ---- */
-const app=document.getElementById("app");
-function draw(){const L=leaders(st.kind);if(!L.find(s=>s.key===st.sel))st.sel=L[0]?.key;const s=L.find(x=>x.key===st.sel),F=J.fronts[st.kind];
-  const all=FR.flatMap(leaders),inN=all.filter(x=>x.in_btc).length,share=inN/Math.max(all.length,1);
+/* ---- sections: each one renders alone, so a click redraws only what it changes ---- */
+function chosen(){const L=leaders(st.kind);if(!L.find(s=>s.key===st.sel))st.sel=L[0]?.key;const F=J.fronts[st.kind];return{s:L.find(x=>x.key===st.sel),F,pd:F.fresh_payday,L}}
+const topH=()=>`<div class="top"><b>trade.mvr.ac</b><span>BTC strategies · updated ${day(J.built)} ${J.built.slice(11)}</span></div>`;
+function heroH(){const all=FR.flatMap(leaders),inN=all.filter(x=>x.in_btc).length,share=inN/Math.max(all.length,1);
   const call=share>=.7?["in","Hold BTC"]:share<=.3?["out","Stay out of BTC"]:["split","Split"];
   const cnt=f=>`${leaders(f).filter(x=>x.in_btc).length} of the ${leaders(f).length} best ${KIND[f].toLowerCase()}`;
-  const pd=F.fresh_payday,sinceP=J.paper.reduce((m,p)=>p.since<m?p.since:m,J.asof),bestP=[...J.paper].sort((x,y)=>(y.value-y.payday)-(x.value-x.payday))[0];
-  const wins=s.windows.map(r=>Math.log1p(r)),mx=Math.max(...wins.map(Math.abs),.01);
-  app.innerHTML=`<div class="top"><b>trade.mvr.ac</b><span>BTC strategies · updated ${day(J.built)} ${J.built.slice(11)}</span></div>
-  <section class="hero"><div class="call ${call[0]}"><small>Today the machine says</small><b>${call[1]}</b>${call[0]==="split"?`<span class="callsub">${inN} of the ${all.length} best strategies hold BTC, ${all.length-inN} are out</span>`:""}</div>
-  <p class="lede">${cnt("cycle")} and ${cnt("short")} are in BTC today. Every strategy here only buys and sells BTC; when it is out, the money waits in a CDB. Each gets what buying BTC every payday gets: ${brl(J.pile)} to start and ${brl(J.pay)} on the 1st and 15th, after fees and taxes.</p></section>
-  <section><div class="seg" role="group" aria-label="kind">${FR.filter(f=>J.fronts[f]).map(f=>`<button data-kind="${f}" aria-pressed="${f===st.kind}">${KIND[f]}</button>`).join("")}</div>
-   <div class="cards">${L.map(x=>`<button class="card" data-key="${x.key}" aria-pressed="${x.key===st.sel}"><span class="r">#${x.rank}<span class="dot ${x.in_btc?"in":""}" title="${x.in_btc?"in BTC today":"out of BTC today"}"></span></span><span class="t">${esc(x.title)}</span><span class="v ${x.fresh_value>=pd?"good":"bad"}">${brlK(x.fresh_value)}<span class="muted" style="font-size:12px;font-weight:500"> in 2026</span></span></button>`).join("")}</div>
-   <p class="muted" style="margin:2px 0 0">${st.kind==="cycle"?"Long holds keep BTC for days to 16 months at a time.":"Short trades close every trade within 2 to 4 weeks."} Lit dot: in BTC today. 2026 value against ${brlK(pd)} buying every payday.</p></section>
-  <section class="sel"><h2>${ONE[st.kind]} #${s.rank}: ${esc(s.title)}</h2><span class="state ${s.in_btc?"in":"out"}">${s.in_btc?"In BTC today":"Out of BTC today"}</span>
-   <div class="chartbar"><span class="ttl">When it held BTC</span><div class="range">${Object.entries(RANGES).map(([k,[n]])=>`<button data-range="${k}" aria-pressed="${k===st.range}">${n}</button>`).join("")}</div></div>
-   <div class="btc" id="btc"></div><p class="key" id="key"><i></i>shaded: holding BTC · line: BTC price in reais</p></section>
-  <section class="nums"><div class="num"><b class="${s.fresh_value>=pd?"good":"bad"}">${brl(s.fresh_value)}</b><span>in 2026 from ${brl(F.fresh_paid)} paid in; buying every payday: ${brl(pd)} (${sbrl(s.fresh_value-pd)})</span></div>
-   <div class="num"><b class="${s.typical>=0?"good":"bad"}">${xm(1+s.typical)}</b><span>what buying every payday ended with, over a usual 4 years from 2012 to 2025; at worst ${xm(1+s.worst)}</span></div>
-   <div class="num"><b>${s.trades}</b><span>trades since 2012, in BTC ${Math.round(s.in_market*100)}% of the days${s.beats_luck!=null?`; its timing beat ${Math.round(s.beats_luck*64)} of 64 random-date copies`:""}</span></div></section>
-  <section class="two"><div class="panel"><h3>Your money in 2026</h3><div id="money"></div><p>2026 was never used to pick strategies, so this is how it does on days it never saw. Shaded green where it is ahead of buying every payday, red where behind.</p></div>
-   <div class="panel"><h3>Every 4 years since 2012</h3><div class="strip">${wins.map((v,i)=>`<i class="${v<0?"n":""}" style="height:${Math.max(4,Math.abs(v)/mx*100)}%" title="${mon(F.windows[i][0])} – ${mon(F.windows[i][1])}: ${xm(1+s.windows[i])}"></i>`).join("")}</div>
-   <div class="axis"><span>from ${mon(F.windows[0][0])}</span><span>from ${mon(F.windows.at(-1)[0])}</span></div><p>Each bar is one 4-year window, a new one every six months: how many times what buying every payday ended with. Ahead in ${s.ahead} of ${F.windows.length}.</p></div></section>
-  <section><p class="rule">${sentence(s.rule)}</p>${s.paper?`<p class="muted">On paper since ${day(s.paper.since)}: ${brl(s.paper.value)}, buying every payday ${brl(s.paper.payday)}.</p>`:""}</section>
-  <section><div class="paper"><span class="muted">${J.paper.length?`<b style="color:var(--mv-text)">On paper, live:</b> ${J.paper.length} strategies since ${day(sinceP)}, each night's decision written down before the price moves. Best so far: ${sbrl(bestP.value-bestP.payday)} against buying every payday.`:"Nothing on paper yet."}</span>${J.paper.length?`<button data-act="paper" aria-expanded="${st.paper}">${st.paper?"Hide":"See all "+J.paper.length}</button>`:""}</div>
-   ${st.paper?[...J.paper].sort((x,y)=>(y.value-y.payday)-(x.value-x.payday)).map(p=>`<div class="prow"><span>${esc(p.title)}</span><span class="state ${p.in_btc?"in":"out"}" style="margin:0">${p.in_btc?"In BTC":"Out"}</span><span class="v">${p.value==null?"starts tomorrow":`${brlK(p.value)} <span class="${p.value>=p.payday?"good":"bad"}">${sbrl(p.value-p.payday)}</span>`}</span></div>`).join(""):""}</section>
-  <details><summary>How the numbers are made</summary>
+  return `<section class="hero"><div class="call ${call[0]}"><small>Today the machine says</small><b>${call[1]}</b>${call[0]==="split"?`<span class="callsub">${inN} of the ${all.length} best strategies hold BTC, ${all.length-inN} are out</span>`:""}</div>
+  <p class="lede">${cnt("cycle")} and ${cnt("short")} are in BTC today. Every strategy here only buys and sells BTC; when it is out, the money waits in a CDB. Each gets what buying BTC every payday gets: ${brl(J.pile)} to start and ${brl(J.pay)} on the 1st and 15th, after fees and taxes.</p></section>`}
+function kindH(){const{L,pd}=chosen();
+  return `<section id="s-kind"><div class="seg" role="group" aria-label="kind">${FR.filter(f=>J.fronts[f]).map(f=>`<button data-kind="${f}" aria-pressed="${f===st.kind}">${KIND[f]}</button>`).join("")}</div>
+   <div class="cards">${L.map(x=>`<button class="card" data-key="${x.key}" aria-pressed="${x.key===st.sel}"><span class="r">#${x.rank}<span class="dot ${x.in_btc?"in":""}" title="${x.in_btc?"in BTC today":"out of BTC today"}"></span></span><span class="t">${esc(x.title)}</span><span class="v ${x.fresh_value>=pd?"good":"bad"}">${brlK(x.fresh_value)}<span class="muted" style="font-size:12px;font-weight:500"> in ${YR()}</span></span></button>`).join("")}</div>
+   <p class="muted" style="margin:2px 0 0">${st.kind==="cycle"?"Long holds keep BTC for days to 16 months at a time.":"Short trades close every trade within 2 to 4 weeks."} Lit dot: in BTC today. ${YR()} value against ${brlK(pd)} buying every payday.</p></section>`}
+const rangeH=()=>Object.entries(RANGES()).map(([k,[n]])=>`<button data-range="${k}" aria-pressed="${k===st.range}">${n}</button>`).join("");
+const selH=({s})=>`<section class="sel" id="s-sel"><h2>${ONE[st.kind]} #${s.rank}: ${esc(s.title)}</h2>${badge(s.in_btc)}
+   <div class="chartbar"><span class="ttl">When it held BTC</span><div class="range">${rangeH()}</div></div>
+   <div class="btc" id="btc"></div><p class="key" id="key"><i></i>shaded: holding BTC · line: BTC price in reais</p></section>`;
+const numsH=({s,F,pd})=>`<section class="nums" id="s-nums"><div class="num"><b class="${s.fresh_value>=pd?"good":"bad"}">${brl(s.fresh_value)}</b><span>in ${YR()} from ${brl(F.fresh_paid)} paid in; buying every payday: ${brl(pd)} (${sbrl(s.fresh_value-pd)})</span></div>
+   <div class="num"><b class="${s.typical>=0?"good":"bad"}">${xm(1+s.typical)}</b><span>what buying every payday ended with, over a usual 4 years from ${F.windows[0][0].slice(0,4)} to ${F.windows.at(-1)[1].slice(0,4)}; at worst ${xm(1+s.worst)}</span></div>
+   <div class="num"><b>${s.trades}</b><span>trades since ${J.btc.start.slice(0,4)}, in BTC ${Math.round(s.in_market*100)}% of the days${s.beats_luck!=null?`; its timing beat ${Math.round(s.beats_luck*64)} of 64 random-date copies`:""}</span></div></section>`;
+function twoH({s,F}){const wins=s.windows.map(r=>Math.log1p(r)),mx=Math.max(...wins.map(Math.abs),.01);
+  return `<section class="two" id="s-two"><div class="panel"><h3>Your money in ${YR()}</h3><div id="money"></div><p>${YR()} was never used to pick strategies, so this is how it does on days it never saw. Shaded green where it is ahead of buying every payday, red where behind.</p></div>
+   <div class="panel"><h3>Every 4 years since ${F.windows[0][0].slice(0,4)}</h3><div class="strip">${wins.map((v,i)=>`<i class="${v<0?"n":""}" style="height:${Math.max(4,Math.abs(v)/mx*100)}%" title="${mon(F.windows[i][0])} – ${mon(F.windows[i][1])}: ${xm(1+s.windows[i])}"></i>`).join("")}</div>
+   <div class="axis"><span>from ${mon(F.windows[0][0])}</span><span>from ${mon(F.windows.at(-1)[0])}</span></div><p>Each bar is one 4-year window, a new one every six months: how many times what buying every payday ended with. Ahead in ${s.ahead} of ${F.windows.length}.</p></div></section>`}
+const ruleH=({s})=>`<section id="s-rule"><p class="rule">${sentence(s.rule)}</p>${s.paper?`<p class="muted">On paper since ${day(s.paper.since)}: ${brl(s.paper.value)}, buying every payday ${brl(s.paper.payday)}.</p>`:""}</section>`;
+function paperH(){const since=J.paper.reduce((m,p)=>p.since<m?p.since:m,J.asof),best=PAPER[0];
+  return `<section id="s-paper"><div class="paper"><span class="muted">${J.paper.length?`<b style="color:var(--mv-text)">On paper, live:</b> ${J.paper.length} strategies since ${day(since)}, each night's decision written down before the price moves. Best so far: ${sbrl(gain(best))} against buying every payday.`:"Nothing on paper yet."}</span>${J.paper.length?`<button data-act="paper" aria-expanded="${st.paper}">${st.paper?"Hide":"See all "+J.paper.length}</button>`:""}</div>
+   ${st.paper?PAPER.map(p=>`<div class="prow"><span>${esc(p.title)}</span>${badge(p.in_btc,true)}<span class="v">${p.value==null?"starts tomorrow":`${brlK(p.value)} <span class="${p.value>=p.payday?"good":"bad"}">${sbrl(gain(p))}</span>`}</span></div>`).join(""):""}</section>`}
+const howH=()=>`<details><summary>How the numbers are made</summary>
    <p>Fees are 0.2% a trade. The CDB pays the real CDI, its interest taxed at 20%. Selling more than R$35,000 of BTC in a month pays 15% of that month's profit. A decision at one day's close is traded at the next day's close.</p>
-   <p>Strategies are found by a search that never stops (${big(FR.reduce((m,f)=>m+(J.fronts[f]?.simulated||0),0))} tried so far). Each is judged on 20 four-year windows from 2012 to 2025, half its usual window and half its worst, so one lucky window cannot carry it; 2026 is never used to judge. The random-date check runs it 64 more times with the same days in BTC moved to random dates: what those copies make is what being in BTC that long makes anyway. A title lists what the strategy watches before buying BTC; it never trades those series. <a href="/rules.html">The earlier rule search</a> is still here.</p></details>`;
-  const bx=document.getElementById("btc");btcChart(bx,s);money(document.getElementById("money"),s);
-  document.getElementById("key").innerHTML=`<i></i>shaded: holding BTC · line: BTC price in reais${bx.dataset.marks?" · ▲ bought ▼ sold":" · zoom in to see each buy and sell"}`}
-function big(n){return n>=1e6?(n/1e6).toFixed(1)+" million":n.toLocaleString("en-US")}
-app.addEventListener("click",e=>{const b=e.target.closest("[data-kind],[data-key],[data-range],[data-act]");if(!b)return;const y=window.scrollY;
-  if(b.dataset.kind)st.kind=b.dataset.kind;else if(b.dataset.key)st.sel=b.dataset.key;else if(b.dataset.range)st.range=b.dataset.range;else if(b.dataset.act==="paper")st.paper=!st.paper;draw();window.scrollTo(0,y)});
-let rz=null;window.addEventListener("resize",()=>{clearTimeout(rz);rz=setTimeout(()=>{const b=document.getElementById("btc");if(J&&b&&Math.floor(b.getBoundingClientRect().width)!==+b.dataset.w)draw()},200)});
+   <p>Strategies are found by a search that never stops (${big(FR.reduce((m,f)=>m+(J.fronts[f]?.simulated||0),0))} tried so far). Each is judged on 20 four-year windows from 2012 to 2025, half its usual window and half its worst, so one lucky window cannot carry it; ${YR()} is never used to judge. The random-date check runs it 64 more times with the same days in BTC moved to random dates: what those copies make is what being in BTC that long makes anyway. A title lists what the strategy watches before buying BTC; it never trades those series. <a href="/rules.html">The earlier rule search</a> is still here.</p></details>`;
+
+const app=document.getElementById("app");
+const put=(id,html)=>{document.getElementById(id).outerHTML=html};
+function charts(c){btcChart(document.getElementById("btc"),c.s);money(document.getElementById("money"),c.s)}
+function selected(){const c=chosen();put("s-sel",selH(c));put("s-nums",numsH(c));put("s-two",twoH(c));put("s-rule",ruleH(c));charts(c)}
+function draw(){const c=chosen();app.innerHTML=topH()+heroH()+kindH()+selH(c)+numsH(c)+twoH(c)+ruleH(c)+paperH()+howH();charts(c)}
+app.addEventListener("click",e=>{const b=e.target.closest("[data-kind],[data-key],[data-range],[data-act]");if(!b)return;
+  if(b.dataset.kind||b.dataset.key){if(b.dataset.kind)st.kind=b.dataset.kind;else st.sel=b.dataset.key;put("s-kind",kindH());selected()}
+  else if(b.dataset.range){st.range=b.dataset.range;for(const x of app.querySelectorAll("[data-range]"))x.setAttribute("aria-pressed",x.dataset.range===st.range);btcChart(document.getElementById("btc"),chosen().s)}
+  else if(b.dataset.act==="paper"){st.paper=!st.paper;put("s-paper",paperH())}});
+let rz=null;window.addEventListener("resize",()=>{clearTimeout(rz);rz=setTimeout(()=>{const b=document.getElementById("btc");if(J&&b&&Math.floor(b.getBoundingClientRect().width)!==+b.dataset.w)charts(chosen())},200)});
 fetch("machine.json",{cache:"no-store"}).then(r=>r.ok?r.json():Promise.reject(r.status)).then(j=>{J=j;if(!J.btc||!J.path)throw 0;prep();draw()})
   .catch(()=>{app.innerHTML='<div class="top"><b>trade.mvr.ac</b></div><section class="hero"><p>The data did not load.</p></section>'});
 }
