@@ -61,8 +61,8 @@ Rsyncs `docker-compose.yml` + `app/` to `/home/opc/gpg/` and runs
 Re-export and overwrite `app/static/pubkey.asc`, then `./deploy.sh`:
 
 ```bash
-curl -s https://github.com/mvrozanti.gpg > app/static/pubkey.asc
+gpg --armor --export E25E6E87B72ED1BD3EA9B33B204CE57CFFFC9063 > app/static/pubkey.asc
 ```
 
-Key `921C6439C1B78654D303FA9F9C6ECAE6A7F357E6`, identical to
-<https://github.com/mvrozanti.gpg>.
+Key `E25E6E87B72ED1BD3EA9B33B204CE57CFFFC9063`. GitHub still publishes the
+lost 2018 key (`921C…`), so never refresh from `github.com/mvrozanti.gpg`.
