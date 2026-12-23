@@ -1,7 +1,7 @@
 services:
 
   smartdca-proxy:
-    image: alpine:3.20
+    image: alpine:3.24
     container_name: smartdca-proxy
     restart: unless-stopped
     command: ["sh", "-c", "while true; do sleep 3600; done"]

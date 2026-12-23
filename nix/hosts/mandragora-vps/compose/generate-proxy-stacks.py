@@ -115,7 +115,7 @@ def render(stack, tailnet):
         lines.append(f"  # {comment.format(desktop=resolve_ip(tailnet, 'desktop'))}")
     lines += [
         f"  {service}:",
-        "    image: alpine:3.20",
+        "    image: alpine:3.24",
         f"    container_name: {service}",
         "    restart: unless-stopped",
         '    command: ["sh", "-c", "while true; do sleep 3600; done"]',

@@ -6,7 +6,7 @@ services:
   # clips. The upstream renders on the desktop GPU under gpu-lock, so the
   # authelia gate is mandatory.
   vj-proxy:
-    image: alpine:3.20
+    image: alpine:3.24
     container_name: vj-proxy
     restart: unless-stopped
     command: ["sh", "-c", "while true; do sleep 3600; done"]

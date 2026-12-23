@@ -12,7 +12,7 @@ services:
   #     is / on the desktop, so the gate is the only thing between the internet
   #     and the whole disk.
   filebrowser-proxy:
-    image: alpine:3.20
+    image: alpine:3.24
     container_name: filebrowser-proxy
     restart: unless-stopped
     command: ["sh", "-c", "while true; do sleep 3600; done"]

@@ -1,7 +1,7 @@
 services:
 
   chat:
-    image: ${CHAT_IMAGE:-ghcr.io/open-webui/open-webui:v0.11.4}
+    image: ${CHAT_IMAGE:-ghcr.io/open-webui/open-webui:v0.14.3}
     container_name: chat
     restart: unless-stopped
     environment:

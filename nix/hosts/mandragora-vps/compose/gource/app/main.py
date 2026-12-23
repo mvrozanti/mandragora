@@ -5,6 +5,7 @@ import logging
 import os
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Optional
@@ -57,7 +58,13 @@ REMOTE_CAPS = {
 RATE_LIMIT_PER_HOUR = int(os.environ.get("RATE_LIMIT_PER_HOUR", "10"))
 ALLOWED_RESOLUTIONS = {(720, 720), (1024, 1024), (1280, 720), (1920, 1080)}
 
-app = FastAPI(title="gource-api")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    await _startup()
+    yield
+
+
+app = FastAPI(title="gource-api", lifespan=_lifespan)
 
 
 class RenderParams(BaseModel):
@@ -286,7 +293,6 @@ async def _worker_loop() -> None:
             log.exception("[%s] worker crash", jid)
 
 
-@app.on_event("startup")
 async def _startup() -> None:
     global _worker_task, _loop_started
     if _loop_started:

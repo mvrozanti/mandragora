@@ -8,7 +8,7 @@ services:
   # The connectome daemon is started on demand (systemctl --user start
   # fly-brain); the panel renders a shaped offline state when it is down.
   fly-proxy:
-    image: alpine:3.20
+    image: alpine:3.24
     container_name: fly-proxy
     restart: unless-stopped
     command: ["sh", "-c", "while true; do sleep 3600; done"]

@@ -11,7 +11,7 @@ Three containers on `seafile-net`:
 |---|---|---|
 | `authelia` | `authelia/authelia:4.39` | portal + forward-auth API at `:9091` |
 | `authelia-redis` | `redis:7-alpine` | session storage at `:6379` |
-| `authelia-skin` | `nginx:1.27-alpine` | mvr design-system skin at `:8080` |
+| `authelia-skin` | `nginx:stable-alpine` | mvr design-system skin at `:8080` |
 
 ## Live location
 

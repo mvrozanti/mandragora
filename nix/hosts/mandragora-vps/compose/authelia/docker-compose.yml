@@ -30,7 +30,7 @@ services:
         max-file: "3"
 
   skin:
-    image: ${AUTHELIA_SKIN_IMAGE:-nginx:1.27-alpine}
+    image: ${AUTHELIA_SKIN_IMAGE:-nginx:stable-alpine}
     container_name: authelia-skin
     restart: unless-stopped
     depends_on:

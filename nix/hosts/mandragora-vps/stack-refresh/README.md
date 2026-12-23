@@ -31,11 +31,11 @@ tag it pulled back where it was, so a later deploy does not pick up an image
 the refresh never health-checked.
 
 Locally built images (`mandragora/*:local` and other `build:` services) are
-not rebuilt here: their findings are mostly Debian packages with no upstream
-fix, and a rebuild needs master's build context, which is the deploy path's
-job.
+not rebuilt here: a rebuild needs master's build context, which is the deploy
+path's job. It does clear most of their fixable findings, so bump the
+requirements or touch the stack when the scan lists them.
 
-Exact-version pins (`seafile-mc:13.0.21`, `open-webui:v0.11.4`,
+Exact-version pins (`seafile-mc:13.0.21`, `open-webui:v0.14.3`,
 `caddy-docker-proxy:2.13.1-alpine`) never change on a pull; a fix there is a
 pin bump in the compose file. Floating tags (`nginx:stable-alpine`,
 `redis:7-alpine`, `forgejo:11`, `*:latest`) pick up rebuilds.
