@@ -66,7 +66,7 @@ class Prefs(context: Context) {
     val mailNotify: StateFlow<Boolean> = mailNotifyFlow
 
     fun setMailFolders(value: Set<String>) {
-        val next = value.filter { it.isNotBlank() }.toSet().takeIf { it.isNotEmpty() } ?: setOf("INBOX")
+        val next = value.filter { it.isNotBlank() }.toSet()
         mailFoldersFlow.value = next
         sp.edit().putString("mailFolders", next.joinToString(",")).apply()
     }
@@ -76,8 +76,9 @@ class Prefs(context: Context) {
         sp.edit().putBoolean("mailNotify", value).apply()
     }
 
+    // Nothing picked means every folder except Junk; the bridge already leaves Junk out.
     private fun readMailFolders(): Set<String> =
-        sp.getString("mailFolders", null)?.split(',')?.filter { it.isNotBlank() }?.toSet()?.takeIf { it.isNotEmpty() } ?: setOf("INBOX")
+        sp.getString("mailFolders", null)?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
 
     private val voiceTaskFlow = MutableStateFlow(sp.getString("voiceTask", "transcribe") ?: "transcribe")
     val voiceTask: StateFlow<String> = voiceTaskFlow

@@ -1013,8 +1013,7 @@ def mail_folders() -> list[dict]:
     return [{"name": name, "unread": counts.get(name, 0)} for name in names if name != MAIL_JUNK]
 
 
-def mail_messages() -> list[dict] | None:
-    raw = _notmuch("show", "--format=json", "--entire-thread=false", "--body=false", "--limit", str(MAIL_LIST_LIMIT), "*")
+def _parse_messages(raw: str | None) -> list[dict] | None:
     if not raw:
         return None
     try:
@@ -1040,6 +1039,18 @@ def mail_messages() -> list[dict] | None:
                 "unread": "unread" in (message.get("tags") or []),
             })
     return out
+
+
+def mail_messages() -> list[dict] | None:
+    # Unread first (the widget lists mail, so unread must be in the list even when
+    # it is not among the newest messages overall), then recent read to fill out.
+    unread = _parse_messages(_notmuch("show", "--format=json", "--entire-thread=false", "--body=false", "--limit", str(MAIL_LIST_LIMIT), "tag:unread")) or []
+    recent = _parse_messages(_notmuch("show", "--format=json", "--entire-thread=false", "--body=false", "--limit", str(MAIL_LIST_LIMIT), "*")) or []
+    if not unread and not recent:
+        return None
+    seen = {message["id"] for message in unread}
+    merged = unread + [message for message in recent if message["id"] not in seen]
+    return [message for message in merged if message["folder"] != MAIL_JUNK][:MAIL_LIST_LIMIT]
 
 
 def mail_synced_at() -> float | None:

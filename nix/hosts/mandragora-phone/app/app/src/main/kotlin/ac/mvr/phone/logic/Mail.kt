@@ -9,17 +9,17 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Unread across the folders the user picked; a folder that no longer exists just does not count. */
+/** Unread across the folders the user picked; nothing picked means every folder (Junk is already out). */
 fun MailState.countUnread(selected: Set<String>): Int =
-    folders.filter { it.name in selected }.sumOf { it.unread }
+    if (selected.isEmpty()) folders.sumOf { it.unread } else folders.filter { it.name in selected }.sumOf { it.unread }
 
-/** The picked folders that still exist, in the bridge's order. */
+/** The picked folders that still exist, in the bridge's order; empty selection returns them all. */
 fun MailState.selectedFolders(selected: Set<String>): List<MailFolder> =
-    folders.filter { it.name in selected }
+    if (selected.isEmpty()) folders else folders.filter { it.name in selected }
 
-/** Only the messages in a picked folder are listed; Junk is never picked, so it never shows. */
+/** Only the messages in a picked folder are listed; nothing picked lists every folder, and Junk never shows. */
 fun MailState.visibleMessages(selected: Set<String>): List<MailMessage> =
-    messages.filter { it.folder in selected }
+    if (selected.isEmpty()) messages else messages.filter { it.folder in selected }
 
 /** Reply subject: "Re: " once, whatever the original casing or spacing. */
 fun replySubject(subject: String): String {

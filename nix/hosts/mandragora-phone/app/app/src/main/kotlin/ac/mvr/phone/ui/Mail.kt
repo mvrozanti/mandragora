@@ -264,7 +264,7 @@ internal fun MailSection(store: Store) {
         Row(modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("mail widget shows", style = MaterialTheme.typography.bodyLarge)
-                Label(selected.joinToString(", ") { it })
+                Label(if (selected.isEmpty()) "every folder except Junk" else selected.joinToString(", ") { it })
             }
             Text(if (expanded) "▾" else "▸", color = scheme.outline)
         }
@@ -273,15 +273,13 @@ internal fun MailSection(store: Store) {
             val folders = state?.folders ?: emptyList()
             if (folders.isEmpty()) Label("waiting for the desktop")
             folders.forEach { folder ->
-                val locked = folder.name == "INBOX"
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(folder.name, style = MaterialTheme.typography.bodyMedium, color = if (locked) scheme.outline else scheme.onSurface)
+                        Text(folder.name, style = MaterialTheme.typography.bodyMedium)
                         if (folder.unread > 0) Label("${folder.unread} unread")
                     }
                     Switch(
-                        checked = locked || folder.name in selected,
-                        enabled = !locked,
+                        checked = folder.name in selected,
                         onCheckedChange = { on ->
                             val next = selected.toMutableSet().apply { if (on) add(folder.name) else remove(folder.name) }
                             store.prefs.setMailFolders(next)
@@ -289,7 +287,7 @@ internal fun MailSection(store: Store) {
                     )
                 }
             }
-            Label("inbox always counts")
+            Label("nothing picked shows every folder; Junk never counts")
         }
     }
 }

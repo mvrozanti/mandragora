@@ -13,21 +13,22 @@ class MailTest {
     private val day = 86_400.0
 
     private fun state(
-        folders: List<MailFolder> = listOf(MailFolder("INBOX", 2), MailFolder("Sent", 1), MailFolder("Junk", 9)),
+        folders: List<MailFolder> = listOf(MailFolder("INBOX", 2), MailFolder("Sent", 1)),
         messages: List<MailMessage> = emptyList(),
     ) = MailState(folders = folders, messages = messages)
 
     @Test
-    fun countsUnreadOnlyInSelectedFoldersAndSkipsJunk() {
+    fun countsUnreadAcrossSelectedOrAllFolders() {
         assertEquals(3, state().countUnread(selected))
         assertEquals(2, state().countUnread(setOf("INBOX")))
         assertEquals(0, state().countUnread(setOf("Gone")))
-        assertEquals(0, state().countUnread(emptySet()))
+        assertEquals(3, state().countUnread(emptySet()))
     }
 
     @Test
     fun keepsOnlyTheSelectedFoldersThatExist() {
         assertEquals(listOf("INBOX", "Sent"), state().selectedFolders(selected).map { it.name })
+        assertEquals(listOf("INBOX", "Sent"), state().selectedFolders(emptySet()).map { it.name })
     }
 
     @Test
@@ -35,9 +36,9 @@ class MailTest {
         val messages = listOf(
             MailMessage(id = "a", folder = "INBOX"),
             MailMessage(id = "b", folder = "Sent"),
-            MailMessage(id = "c", folder = "Junk"),
         )
         assertEquals(listOf("a", "b"), state(messages = messages).visibleMessages(selected).map { it.id })
+        assertEquals(listOf("a", "b"), state(messages = messages).visibleMessages(emptySet()).map { it.id })
     }
 
     @Test

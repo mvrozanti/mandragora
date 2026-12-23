@@ -1357,19 +1357,24 @@ def test_mail_folders_groups_unread_and_skips_junk(maildir, monkeypatch):
     assert folders == [{"name": "INBOX", "unread": 2}, {"name": "Sent", "unread": 1}]
 
 
-def test_mail_messages_parses_show_json(maildir, monkeypatch):
-    monkeypatch.setattr(server, "_notmuch", lambda *args: json.dumps([[
+def test_mail_messages_puts_unread_first_and_skips_junk(maildir, monkeypatch):
+    unread = json.dumps([[
         {"id": "m1", "timestamp": 1700000000, "tags": ["unread", "inbox"],
-         "filename": [_mail_file(maildir, "INBOX", "1")], "headers": {"From": "Ana <ana@x.com>", "Subject": "  Hello \n there "}},
+         "filename": [_mail_file(maildir, "Sent", "1")], "headers": {"From": "Ana <ana@x.com>", "Subject": "  Hello \n there "}},
+    ]])
+    recent = json.dumps([[
         {"id": "m2", "timestamp": 1700000100, "tags": ["inbox"],
-         "filename": [_mail_file(maildir, "Junk", "2")], "headers": {"From": "Spam", "Subject": ""}},
-    ]]))
+         "filename": [_mail_file(maildir, "INBOX", "2")], "headers": {"From": "Bob", "Subject": "Read"}},
+        {"id": "m3", "timestamp": 1700000200, "tags": [],
+         "filename": [_mail_file(maildir, "Junk", "3")], "headers": {"From": "Spam", "Subject": ""}},
+    ]])
+    monkeypatch.setattr(server, "_notmuch", lambda *args: unread if "tag:unread" in args else recent)
     messages = server.mail_messages()
     assert messages is not None
     assert [m["id"] for m in messages] == ["m1", "m2"]
-    assert messages[0]["folder"] == "INBOX" and messages[0]["unread"] is True
+    assert messages[0]["unread"] is True and messages[0]["folder"] == "Sent"
     assert messages[0]["from"] == "Ana <ana@x.com>" and messages[0]["subject"] == "Hello there"
-    assert messages[1]["unread"] is False and messages[1]["subject"] == "(no subject)"
+    assert messages[1]["unread"] is False and messages[1]["folder"] == "INBOX"
 
 
 def test_mail_payload_assembles_state(maildir, monkeypatch):

@@ -162,7 +162,7 @@ the money unit and the hub's click counts):
 | "the desktop reaches photos and videos" switch | opens Android's *All files access* page for the app, either way; the line under it says whether it is on and when the app last reached the desktop. While it is on, the app syncs with `phone-bridge` every 10 s while open and every 15 min in the background (a persisted JobScheduler job, no notification): it posts its index when it changed, then makes the thumbnails, copies and deletions the desktop queued | settings |
 | the "music" card | nothing to tap: it says how much of the desktop's library is on the phone and when it was last checked. With *All files access* on and on an unmetered network, the app reads `/api/music/index` (every song and `.lrc` outside hidden folders, with size and mtime) and copies what is missing or changed into `Music/` through `/api/file`, resuming a cut download from its hidden `.part` file and keeping 2 GB free; a file it placed is deleted once the desktop no longer has it, and anything else in `Music/` is left alone. Every 15 min while open and from an hourly JobScheduler job (unmetered, storage not low), 8 min per run; the index is only re-walked when its version changed or 6 h passed. What it placed is listed in the app's `music-mirror.tsv` | settings |
 | "listen in the background" switch | on (the default): a foreground service keeps a long poll to the bridge's inbox and turns each new item into an Android notification, alerts in a channel of their own; off: items wait in the inbox until the app opens | settings |
-| "mail widget shows" | picks which folders the mail widget and screen count and list (the default is INBOX alone; Junk is never offered); the list is the phone's own and saved at once | settings |
+| "mail widget shows" | picks which folders the mail widget and screen count and list (nothing picked = every folder except Junk); the list is the phone's own and saved at once | settings |
 | "notify on new mail" switch | on (the default): when the inbox long poll sees the bridge's mail change number move because new mail landed, the app posts one notification per batch, opening the mail screen; off: the widget still refreshes | settings |
 | "phone notifications on the desktop" switch | the same switch as the phone button in the desktop's notification popup, the bell's middle-click (waybar) and `phone-forward`: one flag on the desktop, `forward.json` in the bridge's state; off, the bridge answers every forwarded notification `shown: false`. It rides the inbox long poll, so a flip on either side shows on the other within 2 s; grey until the desktop has answered | settings |
 | "mirror the desktop into this phone" switch | off (the default): nothing changes. on: while the app is open, the phone's clipboard follows the desktop's every few seconds, desktop to phone only; nothing ever goes the other way on its own | settings |
@@ -375,9 +375,10 @@ fresh mail when the desktop or the tailnet is down). It opens on the list: the
 unread block first ("N unread"), then the rest under one heading per day,
 newest first. A row is the sender, the subject and the date (the date never
 truncates), the unread dot, and a folder tag only when the folder is not INBOX.
-Only the folders picked in "mail widget shows" are counted and listed; the
-default is INBOX alone, and Junk never counts. Mail is rendered as plain text —
-the HTML part's scripts and remote loads never run on the phone:
+Only the folders picked in "mail widget shows" are counted and listed; nothing
+picked shows every folder except Junk, and Junk never counts. Mail is rendered
+as plain text — the HTML part's scripts and remote loads never run on the
+phone:
 
 | Tap | Does | Lands |
 |---|---|---|
