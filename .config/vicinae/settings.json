@@ -5,6 +5,9 @@
   "tray": {
     "enabled": false
   },
+  "global_shortcuts": {
+    "toggle": ""
+  },
   "pop_to_root_on_close": true,
   "theme": {
     "light": {
