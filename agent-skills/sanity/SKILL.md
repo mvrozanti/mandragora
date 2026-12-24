@@ -134,6 +134,4 @@ rubber stamp.
   suggest `/hallucinate`.
 - `devil` — structure only, behaviour stays identical, read-only, one
   reply. `/sanity` may change behaviour and acts on its verdict.
-- `minify` — when lens 4 finds the complexity spread across the project,
-  not just this session's work, name `/minify` as the follow-up.
 - `clarify` / `elicit` — where CLARIFY goes.

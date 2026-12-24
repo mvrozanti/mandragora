@@ -272,7 +272,7 @@ that consumes XDG-mirrored files (`zsh.nix`, `tmux.nix`, `waybar.nix`,
 `autoclaude.nix`, `skills.nix`, `nb-vault-sync.nix`), the wofi/rofi menus
 (`gpu-menu.nix`, `monitor-menu.nix`, `rss-menu.nix`, `security-menu.nix`,
 `weather-menu.nix`), and `zx-dirs.nix` (XDG user directories). `skills.nix`
-wires `agent-skills/{handoff,pickup,nrp}` into `~/.claude/skills` and
+wires the `agent-skills/` set into `~/.claude/skills` and
 `~/.gemini/skills`.
 
 ### Shared (`nix/modules/shared/`)
