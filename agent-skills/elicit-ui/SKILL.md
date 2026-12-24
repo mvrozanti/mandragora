@@ -20,11 +20,11 @@ and pick from.
 
 | Decision | Skill |
 |---|---|
-| "Should this break loudly or stay frozen?" | `confused` — text, objectives |
+| "Should this break loudly or stay frozen?" | `clarify` — text, objectives |
 | "Which layout / which identity / which IA?" | **`elicit-ui`** — artifact, directions |
-| "Should it land today or park until reviewed?" | `confused` |
+| "Should it land today or park until reviewed?" | `clarify` |
 | "How should the timeline and the graph relate?" | **`elicit-ui`** |
-| "Who else needs to reuse this?" | `confused` |
+| "Who else needs to reuse this?" | `clarify` |
 | "Make it look better" | **`elicit-ui`** |
 | "What should it do when it's done, and what will that cost?" | `elicit` — behavior → consequence checks, text |
 
@@ -53,7 +53,7 @@ system, and the `watch.mvr.ac` migration. Match it.
 - There is one obvious answer and the change is reversible. Build it, say what
   you chose.
 - The decision is about behaviour, cost, scope, or risk with no visual
-  component — that is `confused`.
+  component — that is `clarify`.
 - The open question is what the finished work should *do* and what that
   costs, not how it looks. That is asked as behavior → consequence checks:
   `elicit`.

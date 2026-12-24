@@ -19,16 +19,8 @@ let
       s = ../../../agent-skills/hotkeys;
     }
     {
-      n = "nrp";
-      s = ../../../agent-skills/nrp;
-    }
-    {
-      n = "nb-vault-sync";
-      s = ../../../agent-skills/nb-vault-sync;
-    }
-    {
-      n = "confused";
-      s = ../../../agent-skills/confused;
+      n = "clarify";
+      s = ../../../agent-skills/clarify;
     }
     {
       n = "elicit-ui";
@@ -67,10 +59,6 @@ let
       s = ../../../agent-skills/convince;
     }
     {
-      n = "hunt";
-      s = ../../../agent-skills/hunt;
-    }
-    {
       n = "sanity";
       s = ../../../agent-skills/sanity;
     }
@@ -92,8 +80,11 @@ in
     mkEntries ".claude/skills" crossAgentSkills // mkEntries ".gemini/skills" crossAgentSkills;
 
   home.packages = [
-    (pkgs.writeShellScriptBin "hallucinate-db" ''
-      exec ${pkgs.python3}/bin/python3 ${../../../agent-skills/hallucinate/bin/hallucinate-db} "$@"
-    '')
+    (pkgs.writers.writePython3Bin "hallucinate-db" {
+      flakeIgnore = [
+        "E501" # long docstrings / explanation lines
+        "E231" # compact f-strings: r.get('ts','?')
+      ];
+    } (builtins.readFile ../../../agent-skills/hallucinate/bin/hallucinate-db))
   ];
 }

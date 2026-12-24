@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """hallucinate-db — the ledger that stops the same idea being hallucinated twice.
 
 An idea is stored by its KERNEL: the normalized token set of its claim, not its
@@ -191,9 +190,9 @@ def cmd_check(a) -> int:
     print(f"id    : {idea_id(a.project or '', k)}")
     if not hits:
         print(f"NO LEXICAL DUPLICATE among {len(ranked)} row(s). This is NOT a "
-              f"verdict that the idea is new —")
-        print(f"a paraphrase scores as low as 0.10 while an unrelated idea "
-              f"scores 0.11. Read the nearest rows and decide:")
+              "verdict that the idea is new —")
+        print("a paraphrase scores as low as 0.10 while an unrelated idea "
+              "scores 0.11. Read the nearest rows and decide:")
         for s_, r in ranked[:NEAREST_SHOWN]:
             print(f"  {s_:.2f}  [{r.get('id','?')}] {r.get('title','?')} "
                   f"— {r.get('verdict','?')}")
@@ -202,7 +201,7 @@ def cmd_check(a) -> int:
         if not ranked:
             print("  (ledger empty)")
         return 0
-    print(f"COLLISION: {len(hits)} prior idea(s) at or above {NEAR_DUPLICATE:.2f}:")
+    print(f"COLLISION: {len(hits)} prior idea(s) at or above {HARD_DUPLICATE:.2f}:")
     for s, r in hits:
         print(f"  {s:.2f}  [{r.get('id','?')}] {r.get('title','?')} "
               f"— {r.get('verdict','?')}: {r.get('why','')}")
@@ -222,7 +221,7 @@ def cmd_append(a) -> int:
         parsed = json.loads(raw)
         items = parsed if isinstance(parsed, list) else [parsed]
     except json.JSONDecodeError:
-        items = [json.loads(l) for l in raw.splitlines() if l.strip()]
+        items = [json.loads(raw_line) for raw_line in raw.splitlines() if raw_line.strip()]
 
     LEDGER.parent.mkdir(parents=True, exist_ok=True)
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -244,8 +243,8 @@ def cmd_append(a) -> int:
             it.setdefault("verdict", "generated")
             fh.write(json.dumps(it, ensure_ascii=False) + "\n")
             written += 1
-    print(f"appended {written} row(s) to {LEDGER}"
-          + (f", skipped {skipped}" if skipped else ""))
+    suffix = f", skipped {skipped}" if skipped else ""
+    print(f"appended {written} row(s) to {LEDGER}{suffix}")
     return 0
 
 
@@ -282,15 +281,20 @@ def main() -> int:
                     help="scope to one project (default $HALLUCINATE_PROJECT)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("taboo"); p.add_argument("--limit", type=int, default=0)
+    p = sub.add_parser("taboo")
+    p.add_argument("--limit", type=int, default=0)
     p.set_defaults(fn=cmd_taboo)
-    p = sub.add_parser("check"); p.add_argument("text", nargs="+")
+    p = sub.add_parser("check")
+    p.add_argument("text", nargs="+")
     p.set_defaults(fn=cmd_check)
-    p = sub.add_parser("append"); p.set_defaults(fn=cmd_append)
+    p = sub.add_parser("append")
+    p.set_defaults(fn=cmd_append)
     p = sub.add_parser("list")
-    p.add_argument("--verdict"); p.add_argument("--limit", type=int, default=40)
+    p.add_argument("--verdict")
+    p.add_argument("--limit", type=int, default=40)
     p.set_defaults(fn=cmd_list)
-    p = sub.add_parser("stats"); p.set_defaults(fn=cmd_stats)
+    p = sub.add_parser("stats")
+    p.set_defaults(fn=cmd_stats)
 
     a = ap.parse_args()
     return a.fn(a)

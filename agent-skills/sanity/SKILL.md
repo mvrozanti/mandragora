@@ -85,7 +85,7 @@ Same as `approach-review`: **CONTINUE** (path holds up, say so in one line
 and resume), **ADJUST** (right goal, wrong route; change it now),
 **RESTART** (wrong problem; say what was wrong, park or discard, start the
 right one), **CLARIFY** (the goal itself is ambiguous; hand off to
-`confused` or `elicit`).
+`clarify` or `elicit`).
 
 ADJUST and RESTART are carried out in the same turn when the change is
 reversible and in scope. Anything one-way, outward-facing or outside the
@@ -136,4 +136,4 @@ rubber stamp.
   reply. `/sanity` may change behaviour and acts on its verdict.
 - `minify` — when lens 4 finds the complexity spread across the project,
   not just this session's work, name `/minify` as the follow-up.
-- `confused` / `elicit` — where CLARIFY goes.
+- `clarify` / `elicit` — where CLARIFY goes.

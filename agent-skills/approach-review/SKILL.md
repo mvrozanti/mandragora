@@ -120,7 +120,7 @@ healthy; one per turn is a stall.
 | **CONTINUE** | Path is still the best available; assumptions held up. | Resume immediately. Say so in one line; do not re-explain the plan. |
 | **ADJUST** | Objective is right, route is wrong. | Change the route and keep going. No approval needed for reversible work. |
 | **RESTART** | The work so far is solving the wrong problem. | Say what was wrong, discard or park the work, start the correct path. |
-| **CLARIFY** | The *objective* itself is genuinely ambiguous. | Hand off to `confused` — one round of objective-framed multiple choice — then build. |
+| **CLARIFY** | The *objective* itself is genuinely ambiguous. | Hand off to `clarify` — one round of objective-framed multiple choice — then build. |
 
 Only **CLARIFY** goes back to the user, and only when the ambiguity is about
 what should be true, not about how to make it true.
@@ -190,8 +190,8 @@ Rules for the report:
 * `sanity` — the operator's explicit version (`/sanity`): wider, it also
   questions the goal, the framing, claims already made, and what would
   delight. When the operator calls it, don't also run this skill.
-* `confused` — the CLARIFY hand-off. Use it whenever the ambiguity is about
-  the objective. This skill reviews the route; `confused` resolves the goal.
+* `clarify` — the CLARIFY hand-off. Use it whenever the ambiguity is about
+  the objective. This skill reviews the route; `clarify` resolves the goal.
 * `elicit-ui` — if the fork under review is visual, options must be shown,
   not listed.
 * `elicit` — if the review shows the done-state itself is unclear, ask

@@ -34,13 +34,13 @@ that is `elicit-ui`.
 | What is open | Skill | Instrument |
 |---|---|---|
 | What the finished work should do, and which costs are acceptable | **`elicit`** | behavior → consequence checks, multi-select |
-| Which of two or three readings the user meant | `confused` | one question per fork, end-state options, single pick |
+| Which of two or three readings the user meant | `clarify` | one question per fork, end-state options, single pick |
 | How it should look | `elicit-ui` | one published artifact of working directions |
 
-`elicit` and `confused` are both text. `confused` resolves a fork: pick one end
+`elicit` and `clarify` are both text. `clarify` resolves a fork: pick one end
 state. `elicit` maps the whole done-state: tick every behavior you want, see
 what each one costs. An elicit round often surfaces two ticked checks that
-can't both hold. That conflict is then one `confused` question.
+can't both hold. That conflict is then one `clarify` question.
 
 ## When to Use
 
@@ -57,7 +57,7 @@ can't both hold. That conflict is then one `confused` question.
 - The user already stated the behaviors. Build them.
 - One reading is obviously right and the change is reversible. Do it, say
   which reading you took (AGENTS.md decision discipline).
-- What's open is a single fork. Use `confused`.
+- What's open is a single fork. Use `clarify`.
 - What's open is how it looks. Use `elicit-ui`.
 
 ## Workflow
@@ -85,7 +85,7 @@ can't both hold. That conflict is then one `confused` question.
                 the theme (Reach, Safety, Afterwards, Undo).
 7. Ask          One round, every group. AskUserQuestion takes four questions
                 per call; more groups mean consecutive calls.
-8. Reconcile    Two ticked checks that can't both hold: one confused-style
+8. Reconcile    Two ticked checks that can't both hold: one clarify-style
                 question per conflict. An unticked side effect that every
                 path forces: say so, and ask once whether to stop.
 9. Contract     Three lists, <=10 lines: Will be true / Will not be done /
@@ -135,7 +135,7 @@ Rules:
 
 - One behavior per check. If the label needs "and", split it.
 - Checks in one question are independent: any combination of ticks must be
-  meaningful. Outcomes that exclude each other are a `confused` question.
+  meaningful. Outcomes that exclude each other are a `clarify` question.
 - **Show the side effects that land on the user.** The ones they would never
   think to ask about ("your next switch needs your sudo password once") are
   the reason this skill exists. Side effects you absorb yourself are not
@@ -177,6 +177,6 @@ An answer is final. "Other" is taken literally and never re-asked.
 | Only listing what they asked for | Add the side effects that land on the user. |
 | A battery of checks named after internals | Restate the intent, ask one question, handle the rest yourself. |
 | Asking before restating | Say back what they want first; most rounds end there. |
-| Mutually exclusive checks in one multi-select | Make it a `confused` question. |
+| Mutually exclusive checks in one multi-select | Make it a `clarify` question. |
 | Building something unticked | Unticked is a non-goal. |
 | Ending without checking the ticked behaviors | They are the acceptance tests. Run them. |

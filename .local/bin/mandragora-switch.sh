@@ -303,26 +303,72 @@ if [ "$SKIP_EDIT" -eq 0 ]; then
   fi
 fi
 
-generate_commit_message() {
-  local recent diff payload generated prompt
+generate_commit_plan() {
+  # Prints a commit plan: one line for the single-commit case (just the subject),
+  # or one "SUBJECT ||| path1 path2 ..." line per topical group otherwise.
+  local recent diff paths payload out prompt
   recent=$(git log --oneline -20)
   diff=$(git diff --cached)
+  paths=$(git diff --cached --name-only)
   if [ -n "$GEMINI_CLI" ]; then
-    echo "==> Generating commit message with gemini..." >&2
-    prompt="You write a single git commit subject for a personal NixOS+Hyprland dotfiles repo. The user message contains the recent commit log (for style) followed by the staged diff. Mirror the log style exactly: if the log uses Conventional Commits prefixes, use one; if it doesn t, don t invent one. Output exactly ONE line, <=72 chars, imperative mood, no trailing period, no quotes, no preamble, no body. Nothing else."
-    payload=$(printf "## RECENT LOG (style reference)\n%s\n\n## STAGED DIFF\n%s\n" "$recent" "$diff")
-    if generated=$(echo "$payload" | timeout 60 gemini --prompt "$prompt" 2>/dev/null); then
-      generated=$(echo "$generated" | sed -n "1p" | tr -d "\r")
-      [ -n "$generated" ] && { printf '%s\n' "$generated"; return 0; }
+    echo "==> Planning topical commits with gemini..." >&2
+    prompt="You split a staged git diff into topical commits for a personal NixOS+Hyprland dotfiles repo. The input contains the recent commit log (style reference), then the exact changed file paths, then the staged diff. If the whole diff is ONE coherent topic, output exactly one line: the commit subject. If it spans MULTIPLE unrelated topics, output one line per topic, each line: SUBJECT ||| path1 path2 ... where the paths are exact entries copied from the listed file paths, and together the paths across all lines cover every listed file exactly once. Subjects: up to 72 chars, imperative mood, lowercase, no trailing period, no quotes, no backticks, no markdown, no preamble, no body. Mirror the log style (use Conventional Commits prefixes if the log does). Output nothing else."
+    payload=$(printf "## RECENT LOG (style reference)\n%s\n\n## CHANGED PATHS\n%s\n\n## STAGED DIFF\n%s\n" "$recent" "$paths" "$diff")
+    if out=$(echo "$payload" | timeout 90 gemini --prompt "$prompt" 2>/dev/null); then
+      out=$(printf '%s\n' "$out" | tr -d '\r' | sed '/^[[:space:]]*$/d')
+      [ -n "$out" ] && { printf '%s\n' "$out"; return 0; }
     fi
   fi
   command -v claude >/dev/null 2>&1 || return 0
-  echo "==> Generating commit message with claude (haiku)..." >&2
-  prompt='You write a single git commit subject for a personal NixOS+Hyprland dotfiles repo. The user message contains the recent commit log (for style) followed by the staged diff. Mirror the log'\''s style exactly: if the log uses Conventional Commits prefixes, use one; if it doesn'\''t, don'\''t invent one. Output exactly ONE line, <=72 chars, imperative mood, no trailing period, no quotes, no preamble, no body. Nothing else.'
-  payload=$(printf '## RECENT LOG (style reference)\n%s\n\n## STAGED DIFF\n%s\n' "$recent" "$diff")
-  if generated=$(printf '%s' "$payload" | timeout 60 claude -p --model claude-haiku-4-5 --no-session-persistence --system-prompt "$prompt" "Write the commit subject for the staged diff." 2>/dev/null); then
-    printf '%s' "$generated" | sed -n '1p' | tr -d '\r'
+  echo "==> Planning topical commits with claude (haiku)..." >&2
+  prompt='You split a staged git diff into topical commits for a personal NixOS+Hyprland dotfiles repo. The input contains the recent commit log (style reference), then the exact changed file paths, then the staged diff. If the whole diff is ONE coherent topic, output exactly one line: the commit subject. If it spans MULTIPLE unrelated topics, output one line per topic, each line: SUBJECT ||| path1 path2 ... where the paths are exact entries copied from the listed file paths, and together the paths across all lines cover every listed file exactly once. Subjects: up to 72 chars, imperative mood, lowercase, no trailing period, no quotes, no backticks, no markdown, no preamble, no body. Mirror the log style (use Conventional Commits prefixes if the log does). Output nothing else.'
+  payload=$(printf '## RECENT LOG (style reference)\n%s\n\n## CHANGED PATHS\n%s\n\n## STAGED DIFF\n%s\n' "$recent" "$paths" "$diff")
+  if out=$(printf '%s' "$payload" | timeout 90 claude -p --model claude-haiku-4-5 --no-session-persistence --system-prompt "$prompt" "Split the staged diff into topical commits." 2>/dev/null); then
+    printf '%s\n' "$out" | tr -d '\r' | sed '/^[[:space:]]*$/d'
   fi
+}
+
+apply_split_plan() {
+  # $1 = plan lines, each "SUBJECT ||| path1 path2 ...". Commits each group
+  # path-scoped (git commit -- <paths> commits only those paths). Returns 0 only
+  # when a multi-commit split was actually applied; any malformed or incomplete
+  # plan returns 1 so the caller falls back to a single commit.
+  local plan="$1" line subject paths p
+  local -a subjects=( ) pathsets=( )
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    case "$line" in
+      *" ||| "*) ;;
+      *) return 1 ;;
+    esac
+    subject=${line%% ||| *}
+    paths=${line#* ||| }
+    [ -n "$subject" ] && [ -n "$paths" ] || return 1
+    subjects+=("$subject")
+    pathsets+=("$paths")
+  done <<< "$plan"
+  [ "${#subjects[@]}" -gt 1 ] || return 1
+
+  # Every staged path must be covered exactly once (sorted multisets equal).
+  local tmp_plan tmp_staged
+  tmp_plan=$(mktemp "$LOCKDIR/mandragora-switch-plan.XXXXXX")
+  tmp_staged=$(mktemp "$LOCKDIR/mandragora-switch-staged.XXXXXX")
+  for p in "${pathsets[@]}"; do printf '%s\n' $p; done | sort > "$tmp_plan"
+  git diff --cached --name-only | sort > "$tmp_staged"
+  if ! cmp -s "$tmp_plan" "$tmp_staged"; then
+    rm -f "$tmp_plan" "$tmp_staged"
+    echo "==> Topical split rejected (plan does not match the staged files); committing as one." >&2
+    return 1
+  fi
+  rm -f "$tmp_plan" "$tmp_staged"
+
+  echo "==> Topical split: ${#subjects[@]} commits."
+  local i
+  for i in "${!subjects[@]}"; do
+    git commit -m "${subjects[$i]}" "${VAULT_TRAILER[@]}" -- ${pathsets[$i]} \
+      || { echo "==> Topical commit failed (${subjects[$i]}); remaining groups stay staged." >&2; return 1; }
+  done
+  return 0
 }
 
 PRE_STAGE_INDEX=$(git write-tree 2>/dev/null || true)
@@ -337,7 +383,7 @@ fi
 MSG="${ARGS[*]}"
 if [ "$SKIP_COMMIT" -eq 0 ] && [ "$SKIP_EDIT" -eq 1 ] && [ -z "$MSG" ]; then
   MSG_FILE=$(mktemp "$LOCKDIR/mandragora-switch-msg.XXXXXX")
-  generate_commit_message >"$MSG_FILE" &
+  generate_commit_plan >"$MSG_FILE" &
   MSG_PID=$!
 fi
 
@@ -367,16 +413,23 @@ if [ "$SKIP_COMMIT" -eq 1 ]; then
   COMMIT_SKIPPED=1
   git restore --staged . 2>/dev/null || true
 elif [ "$SKIP_EDIT" -eq 1 ]; then
-  if [ -z "$MSG" ] && [ -n "$MSG_PID" ]; then
-    wait "$MSG_PID" || true
-    MSG=$(sed -n '1p' "$MSG_FILE" | tr -d '\r')
+  if [ -z "$MSG" ]; then
+    if [ -n "$MSG_PID" ]; then
+      wait "$MSG_PID" || true
+    fi
+    PLAN=$(sed '/^[[:space:]]*$/d' "$MSG_FILE" 2>/dev/null | tr -d '\r')
+    MSG=$(printf '%s\n' "$PLAN" | sed -n '1p')
   fi
   if [ -z "$MSG" ]; then
     echo "==> FAILED: no commit message and no AI generation available." >&2
     git restore --staged .
     exit 1
   fi
-  git commit -m "$MSG" "${VAULT_TRAILER[@]}"
+  if [ -z "${ARGS[*]}" ] && [ -n "$PLAN" ] && apply_split_plan "$PLAN"; then
+    :   # committed per topical group above
+  else
+    git commit -m "$MSG" "${VAULT_TRAILER[@]}"
+  fi
 else
   [ -n "$MSG" ] || MSG="switch"
   TMPFILE=$(mktemp /tmp/mandragora-commit-XXXXXX)

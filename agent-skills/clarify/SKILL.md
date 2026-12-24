@@ -1,9 +1,9 @@
 ---
-name: confused
-description: Use when a request has more than one defensible reading and guessing wrong would waste real work — vague asks ("make it better", "fix the thing"), a fork with no obvious default, or a scope/blast-radius call that cannot be settled from the repo. Elicits intent through multiple-choice questions whose stems name objectives and whose options name consequences. Also pulled mid rebuild+switch (mandragora-switch, mandragora-wsl-switch) when the switch aborts or forks and the recovery path is a judgement call. Triggered explicitly via /confused.
+name: clarify
+description: Use when a request has more than one defensible reading and guessing wrong would waste real work — vague asks ("make it better", "fix the thing"), a fork with no obvious default, or a scope/blast-radius call that cannot be settled from the repo. Elicits intent through multiple-choice questions whose stems name objectives and whose options name consequences. Also pulled mid rebuild+switch (mandragora-switch, mandragora-wsl-switch) when the switch aborts or forks and the recovery path is a judgement call. Triggered explicitly via /clarify.
 ---
 
-# confused — Resolve Intent Before Spending Work
+# clarify — Resolve Intent Before Spending Work
 
 ## Overview
 
@@ -32,7 +32,7 @@ wrong question.
   is the actual decision.
 - A rebuild+switch aborted and recovery is a judgement call (see
   **Rebuild+Switch Mode**).
-- The user typed `/confused`.
+- The user typed `/clarify`.
 
 **Do NOT use when:**
 
