@@ -5,6 +5,8 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
+import ac.mvr.phone.logic.mpdFileFrom
+import ac.mvr.phone.net.MpdSong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -59,6 +61,55 @@ class LocalLibrary(private val context: Context) {
         } finally {
             retriever.release()
         }
+    }
+
+    suspend fun tracks(): List<MpdSong> = withContext(Dispatchers.IO) {
+        val projection = arrayOf(
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.RELATIVE_PATH,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.YEAR,
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.DATE_MODIFIED,
+        )
+        val out = ArrayList<MpdSong>()
+        context.contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+            null,
+            null,
+        )?.use { cursor ->
+            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val pathCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
+            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val yearCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
+            val trackCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+            val modCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(nameCol) ?: continue
+                val duration = cursor.getLong(durCol).takeIf { it > 0 }?.let { it / 1000.0 }
+                out.add(
+                    MpdSong(
+                        file = mpdFileFrom(cursor.getString(pathCol) ?: "", name),
+                        artist = cursor.getString(artistCol)?.takeUnless { it == "<unknown>" },
+                        title = cursor.getString(titleCol),
+                        album = cursor.getString(albumCol)?.takeUnless { it == "<unknown>" },
+                        duration = duration,
+                        date = cursor.getInt(yearCol).takeIf { it > 0 }?.toString(),
+                        track = cursor.getInt(trackCol).takeIf { it > 0 },
+                        lastModified = cursor.getLong(modCol).takeIf { it > 0 }?.toString(),
+                    ),
+                )
+            }
+        }
+        out
     }
 
     suspend fun names(): Set<String> = withContext(Dispatchers.IO) {

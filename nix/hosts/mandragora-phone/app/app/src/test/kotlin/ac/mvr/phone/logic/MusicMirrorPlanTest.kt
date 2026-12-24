@@ -23,6 +23,13 @@ class MusicMirrorPlanTest {
     }
 
     @Test
+    fun mpdFileFromRebuildsTheMirrorKeyFromMediaStorePaths() {
+        assertEquals("Artist/Album/song.flac", mpdFileFrom("Music/Artist/Album/", "song.flac"))
+        assertEquals("song.flac", mpdFileFrom("Music/", "song.flac"))
+        assertEquals("Download/song.mp3", mpdFileFrom("Download/", "song.mp3"))
+    }
+
+    @Test
     fun copiesAlreadyHereAreAdoptedAndMissingOnesFetchedNewestFirst() {
         val plan = mirrorPlan(listOf(song, lyrics, newer), mapOf(song.path to 10L), emptyMap())
         assertEquals(listOf(song), plan.adopt)

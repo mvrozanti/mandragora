@@ -78,6 +78,9 @@ class FindStore(private val store: Store) {
     private val freshFlow = MutableStateFlow(false)
     val fresh: StateFlow<Boolean> = freshFlow
 
+    private val localFlow = MutableStateFlow(false)
+    val local: StateFlow<Boolean> = localFlow
+
     private var fetchedAtMs = 0L
     private val lock = Mutex()
 
@@ -88,11 +91,15 @@ class FindStore(private val store: Store) {
                 libraryFlow.value = store.mpd.library().filter { !it.file.startsWith(".") && !it.file.contains("/.") }
                 fetchedAtMs = SystemClock.elapsedRealtime()
                 freshFlow.value = true
+                localFlow.value = false
             } catch (err: CancellationException) {
                 throw err
-            } catch (err: Exception) {
+            } catch (ignored: Exception) {
+                // The desktop's library is unreachable or unreadable — list the phone's own mirrored songs instead.
+                libraryFlow.value = store.refreshLocalSongs()
+                fetchedAtMs = SystemClock.elapsedRealtime()
                 freshFlow.value = false
-                throw err
+                localFlow.value = true
             }
         }
     }

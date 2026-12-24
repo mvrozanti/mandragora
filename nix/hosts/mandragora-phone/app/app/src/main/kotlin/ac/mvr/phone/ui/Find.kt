@@ -73,6 +73,7 @@ fun FindScreen(store: Store, onCollapse: () -> Unit) {
     val names by store.localNames.collectAsStateWithLifecycle()
     val library by store.find.library.collectAsStateWithLifecycle()
     val fresh by store.find.fresh.collectAsStateWithLifecycle()
+    val local by store.find.local.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf("newest") }
     var drillArtist by rememberSaveable { mutableStateOf<String?>(null) }
@@ -147,12 +148,12 @@ fun FindScreen(store: Store, onCollapse: () -> Unit) {
         }
         if (library.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(18.dp), contentAlignment = Alignment.TopStart) {
-                Label(if (loading) "reading the library…" else "desktop unreachable")
+                Label(if (loading) "reading the library…" else if (local) "no music on the phone" else "desktop unreachable")
             }
         } else {
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 12.dp)) {
                 item {
-                    SectionHead("songs · ${drilled.size}" + if (fresh) "" else " · last known", null) {}
+                    SectionHead("songs · ${drilled.size}" + if (fresh) "" else if (local) " · on this phone" else " · last known", null) {}
                     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Finder.sorts.forEach { (key, label) ->
                             val selected = key == sort

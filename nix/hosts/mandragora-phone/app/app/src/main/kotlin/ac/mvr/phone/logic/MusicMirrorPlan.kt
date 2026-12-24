@@ -20,6 +20,12 @@ fun mirroredPath(path: String): Boolean {
     return parts.all { it.isNotEmpty() && !it.startsWith(".") } && mirroredName(parts.last())
 }
 
+/** Rebuilds the MPD-relative path (the mirror's key) from a MediaStore relative path + file name. */
+fun mpdFileFrom(relativePath: String, name: String): String {
+    val dir = relativePath.removePrefix("Music/").trim('/')
+    return if (dir.isEmpty()) name else "$dir/$name"
+}
+
 fun mirrorPlan(remote: List<MirrorFile>, local: Map<String, Long>, owned: Map<String, MirrorFile>): MirrorPlan {
     val fetch = ArrayList<MirrorFile>()
     val adopt = ArrayList<MirrorFile>()

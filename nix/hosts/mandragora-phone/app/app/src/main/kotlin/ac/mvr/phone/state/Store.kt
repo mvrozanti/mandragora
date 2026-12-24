@@ -165,6 +165,7 @@ class Store(private val app: Application, val desktopIp: String = BuildConfig.DE
     val phoneQueue = MutableStateFlow<List<MpdSong>>(emptyList())
     val phoneIndex = MutableStateFlow(-1)
     val localNames = MutableStateFlow<Set<String>>(emptySet())
+    val localSongs = MutableStateFlow<List<MpdSong>>(emptyList())
     val notice = MutableStateFlow<String?>(null)
     val cover = MutableStateFlow<Bitmap?>(null)
     val coverSettled = MutableStateFlow(false)
@@ -562,6 +563,12 @@ class Store(private val app: Application, val desktopIp: String = BuildConfig.DE
 
     fun refreshLocalNamesAsync() = scope.launch { refreshLocalNames() }
 
+    suspend fun refreshLocalSongs(): List<MpdSong> {
+        val songs = runCatching { library.tracks() }.getOrDefault(localSongs.value)
+        localSongs.value = songs
+        return songs
+    }
+
     fun applyIconBucket() {
         val hsv = FloatArray(3)
         runCatching { android.graphics.Color.colorToHSV(android.graphics.Color.parseColor(palette.value.primary), hsv) }.getOrElse { return }
@@ -911,13 +918,19 @@ class Store(private val app: Application, val desktopIp: String = BuildConfig.DE
     fun playSong(song: MpdSong) = act {
         yieldDesk()
         val h = host
-        if (now.value.phoneOwns && h != null) {
+        if (h != null && (now.value.phoneOwns || !reachable.value)) {
             val track = sourceFor(song.file) ?: throw missing(song.name)
-            val queue = phoneQueue.value.toMutableList()
-            val at = (phoneIndex.value + 1).coerceIn(0, queue.size)
-            queue.add(at, song)
-            phoneQueue.value = queue
-            phoneIndex.value = at
+            if (now.value.phoneOwns) {
+                val queue = phoneQueue.value.toMutableList()
+                val at = (phoneIndex.value + 1).coerceIn(0, queue.size)
+                queue.add(at, song)
+                phoneQueue.value = queue
+                phoneIndex.value = at
+            } else {
+                phoneQueue.value = listOf(song)
+                phoneIndex.value = 0
+                lease.value = lease.value.copy(owner = "phone")
+            }
             startLocal(h, song, track, 0, true)
         } else {
             val id = mpd.addId(song.file, afterCurrent = mpdSnapshot.value?.status?.song != null)
