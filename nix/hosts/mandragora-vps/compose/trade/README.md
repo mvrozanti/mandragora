@@ -13,6 +13,9 @@ Deploy the slot (after landing on master; `.no-deploy` keeps the unified driver 
 nix/hosts/mandragora-vps/compose/trade/deploy.sh
 ```
 
+`/api/machine` proxies the page's compute slider to the desktop's `strategy-machine-control` service (`:6695`,
+algotrading); it is behind Authelia like the rest of the page, and can only set a number of cores.
+
 The palette follows `setbg`: `theme/` holds the canonical `theme.css`, `components.css` and `theme.js`
 (audit `15-design-system-live`), served at `/theme.css`, `/components.css` and `/theme.js` by `nginx.conf`,
 which also proxies `/api/theme` to the desktop bridge with a 204 fallback when the desktop sleeps
