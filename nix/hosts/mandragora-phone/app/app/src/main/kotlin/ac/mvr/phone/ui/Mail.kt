@@ -125,17 +125,17 @@ fun MailScreen(store: Store, onCollapse: () -> Unit) {
 @Composable
 private fun MailHeader(title: String, reachable: Boolean, onMenu: () -> Unit, onCollapse: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.Menu, "folders", tint = scheme.onSurface, modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onMenu).padding(9.dp))
+    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onCollapse).padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Filled.ExpandMore, "home", modifier = Modifier.size(24.dp))
             Text(title, style = MaterialTheme.typography.titleLarge)
         }
         Spacer(Modifier.weight(1f))
+        Icon(Icons.Filled.Menu, "folders", tint = scheme.onSurface, modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onMenu).padding(9.dp))
         Reachability(reachable)
     }
 }
