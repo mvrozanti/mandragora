@@ -10,8 +10,8 @@ buildGoModule {
   src = fetchFromGitHub {
     owner = "mvrozanti";
     repo = "autoclaude";
-    rev = "5943760266916f3372f5bf96259999ce3d5579a3";
-    hash = "sha256-WsUdHqeT0y7BvkJS2lJI7cSycpkRItbtzxivcoFvaUU=";
+    rev = "d0c2fddc1f7cfce4c91ddf0d27096f9d400efa34";
+    hash = "sha256-LtcT406G12jaE970eLx6BuOBMYeoiE660H2TMcm5ROY=";
   };
 
   vendorHash = "sha256-bq27PpkygOvE0HQpqWCbDRcNgYRP8pV+Q3RSNovCN58=";
