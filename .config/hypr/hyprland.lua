@@ -120,13 +120,6 @@ hl.config({
         key_press_enables_dpms = true,
     },
 
-    -- drag_center_window=true (default) centers the window on the cursor and
-    -- makes the tiled->floating pickup jump in size; false keeps the grab point
-    -- and drags by cursor delta, which is the predictable behaviour.
-    binds = {
-        drag_center_window = false,
-    },
-
     -- Auto-HDR on fullscreen makes the NVIDIA 620 driver re-send the HDMI
     -- infoframe (hdr=1 colorspace=1), which blanks the monitor and drops the
     -- HDMI audio stream every time a fullscreen surface (mpv, games) appears.
@@ -409,12 +402,6 @@ local function rule(name, match, effects)
 end
 
 local opaque = "1.0 override 1.0 override"
-
--- Floating XWayland windows stop following an alt-drag after ~1px; Hyprland's
--- upstream workaround skips focus for empty-class (override-redirect) X windows.
-rule("fix-xwayland-drags",
-    { class = "^$", title = "^$", xwayland = true, float = true, fullscreen = false, pin = false },
-    { no_focus = true })
 
 rule("terminal-opaque", { class = "^(kitty|_yazi_|_zsh_|_aerc_|ncmpcpp|ncmpcpp-float|irssi|tmux-float)$" }, { opacity = opaque })
 rule("firefox-rule", { class = "firefox" }, { workspace = "2", opacity = opaque })
