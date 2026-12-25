@@ -403,6 +403,12 @@ end
 
 local opaque = "1.0 override 1.0 override"
 
+-- Floating XWayland windows stop following an alt-drag after ~1px; Hyprland's
+-- upstream workaround skips focus for empty-class (override-redirect) X windows.
+rule("fix-xwayland-drags",
+    { class = "^$", title = "^$", xwayland = true, float = true, fullscreen = false, pin = false },
+    { no_focus = true })
+
 rule("terminal-opaque", { class = "^(kitty|_yazi_|_zsh_|_aerc_|ncmpcpp|ncmpcpp-float|irssi|tmux-float)$" }, { opacity = opaque })
 rule("firefox-rule", { class = "firefox" }, { workspace = "2", opacity = opaque })
 rule("yazi-rule", { class = "_yazi_" }, { workspace = "3" })
