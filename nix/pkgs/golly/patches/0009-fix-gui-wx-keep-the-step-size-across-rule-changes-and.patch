@@ -1,0 +1,61 @@
+From 8d1f222332bb24e0d8056ab5ee0118259e7f72a3 Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Thu, 24 Dec 2026 21:59:03 -0300
+Subject: [PATCH] fix(gui-wx): keep the step size across rule changes and file
+ loads
+
+Loading a pattern or switching to a rule that needs another algorithm reset the
+step exponent to 0. Only the base step is per-algorithm, so keep the exponent.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ gui-wx/wxcontrol.cpp | 3 +--
+ gui-wx/wxfile.cpp    | 6 ++----
+ 2 files changed, 3 insertions(+), 6 deletions(-)
+
+diff --git a/gui-wx/wxcontrol.cpp b/gui-wx/wxcontrol.cpp
+index 3e46fba..94fd53d 100644
+--- a/gui-wx/wxcontrol.cpp
++++ b/gui-wx/wxcontrol.cpp
+@@ -1427,11 +1427,10 @@ void MainFrame::ChangeAlgorithm(algo_type newalgotype, const wxString& newrule,
+     bool rulechanged = false;
+     wxString oldrule = wxString(currlayer->algo->getrule(), wxConvLocal);
+     
+-    // change algorithm type, reset step size, and update status bar immediately
++    // change algorithm type; keep the step size (exponent) the user chose
+     algo_type oldalgo = currlayer->algtype;
+     currlayer->algtype = newalgotype;
+     currlayer->currbase = algoinfo[newalgotype]->defbase;
+-    currlayer->currexpo = 0;
+     UpdateStatus();
+     
+     // create a new universe of the requested flavor
+diff --git a/gui-wx/wxfile.cpp b/gui-wx/wxfile.cpp
+index 93ce527..25eb4b3 100644
+--- a/gui-wx/wxfile.cpp
++++ b/gui-wx/wxfile.cpp
+@@ -148,9 +148,8 @@ void MainFrame::NewPattern(const wxString& title)
+     currlayer->startfile.Clear();
+     currlayer->currfile.Clear();
+     
+-    // reset step size before CreateUniverse calls SetGenIncrement
++    // keep the step size (exponent) the user chose; only the base is per-algorithm
+     currlayer->currbase = algoinfo[currlayer->algtype]->defbase;
+-    currlayer->currexpo = 0;
+     
+     // create new, empty universe of same type and using same rule
+     CreateUniverse();
+@@ -266,9 +265,8 @@ void MainFrame::LoadPattern(const wxString& path, const wxString& newtitle,
+         currlayer->startfile = path;
+         currlayer->currfile = path;
+         
+-        // reset step size now in case UpdateStatus is called below
++        // keep the step size (exponent) the user chose; only the base is per-algorithm
+         currlayer->currbase = algoinfo[currlayer->algtype]->defbase;
+-        currlayer->currexpo = 0;
+         
+         if (GetInfoFrame()) {
+             // comments will no longer be relevant so close info window
+-- 
+2.56.1
+

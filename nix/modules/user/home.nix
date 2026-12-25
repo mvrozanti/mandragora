@@ -245,6 +245,8 @@ in
         ../../pkgs/golly/patches/0006-feat-gui-wx-socket-keys-reach-a-running-script-like-.patch
         ../../pkgs/golly/patches/0007-feat-gui-wx-swap-Enter-and-Space-Space-runs-Enter-st.patch
         ../../pkgs/golly/patches/0008-feat-gui-wx-toolbar-button-to-randomize-the-lattice-.patch
+        ../../pkgs/golly/patches/0009-fix-gui-wx-keep-the-step-size-across-rule-changes-and.patch
+        ../../pkgs/golly/patches/0010-feat-gui-wx-lighten-the-toolbar-icons-on-a-dark-desktop.patch
       ];
       # sourceRoot is gui-wx, but the patches also touch gollybase
       patchFlags = [
