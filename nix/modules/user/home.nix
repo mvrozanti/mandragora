@@ -247,6 +247,7 @@ in
         ../../pkgs/golly/patches/0008-feat-gui-wx-toolbar-button-to-randomize-the-lattice-.patch
         ../../pkgs/golly/patches/0009-fix-gui-wx-keep-the-step-size-across-rule-changes-and.patch
         ../../pkgs/golly/patches/0010-feat-gui-wx-lighten-the-toolbar-icons-on-a-dark-desktop.patch
+        ../../pkgs/golly/patches/0011-feat-gui-wx-keep-the-view-position-and-zoom-across-f.patch
       ];
       # sourceRoot is gui-wx, but the patches also touch gollybase
       patchFlags = [

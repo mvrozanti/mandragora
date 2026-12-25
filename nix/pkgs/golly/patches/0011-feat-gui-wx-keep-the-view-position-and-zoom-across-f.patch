@@ -1,0 +1,47 @@
+From ae4b03420161ab856518e2636231290226da30d3 Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Thu, 24 Dec 2026 23:01:17 -0300
+Subject: [PATCH] feat(gui-wx): keep the view position and zoom across file
+ loads
+
+Loading a pattern fit it to the window, so comparing a series of finds lost the
+zoom and the spot being watched. Keep the view unless the old universe was empty.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ gui-wx/wxfile.cpp | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/gui-wx/wxfile.cpp b/gui-wx/wxfile.cpp
+index 25eb4b3..9739189 100644
+--- a/gui-wx/wxfile.cpp
++++ b/gui-wx/wxfile.cpp
+@@ -296,7 +296,14 @@ void MainFrame::LoadPattern(const wxString& path, const wxString& newtitle,
+     // save current algo and rule
+     algo_type oldalgo = currlayer->algtype;
+     wxString oldrule = wxString(currlayer->algo->getrule(), wxConvLocal);
+-    
++
++    // remember the view, so loading keeps the position and zoom (only a load onto
++    // an empty universe still fits the pattern)
++    bigint savex = currlayer->view->x;
++    bigint savey = currlayer->view->y;
++    int savemag = currlayer->view->getmag();
++    bool wasempty = currlayer->algo->isEmpty();
++
+     // delete old universe and create new one of same type
+     delete currlayer->algo;
+     currlayer->algo = CreateNewUniverse(currlayer->algtype);
+@@ -376,7 +383,8 @@ void MainFrame::LoadPattern(const wxString& path, const wxString& newtitle,
+         if (openremovesel) currlayer->currsel.Deselect();
+         if (opencurs) currlayer->curs = opencurs;
+         
+-        viewptr->FitInView(1);
++        if (wasempty) viewptr->FitInView(1);
++        else currlayer->view->setpositionmag(savex, savey, savemag);
+         currlayer->startgen = currlayer->algo->getGeneration();     // might be > 0
+         if (updateall) UpdateEverything();
+         showbanner = false;
+-- 
+2.56.1
+
