@@ -120,6 +120,13 @@ hl.config({
         key_press_enables_dpms = true,
     },
 
+    -- drag_center_window=true (default) centers the window on the cursor and
+    -- makes the tiled->floating pickup jump in size; false keeps the grab point
+    -- and drags by cursor delta, which is the predictable behaviour.
+    binds = {
+        drag_center_window = false,
+    },
+
     -- Auto-HDR on fullscreen makes the NVIDIA 620 driver re-send the HDMI
     -- infoframe (hdr=1 colorspace=1), which blanks the monitor and drops the
     -- HDMI audio stream every time a fullscreen surface (mpv, games) appears.
