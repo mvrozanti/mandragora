@@ -40,6 +40,16 @@ data class MailMessageDetail(
     val subject: String = "",
     val date: Double = 0.0,
     val text: String = "",
+    val images: List<MailImage> = emptyList(),
+)
+
+@Serializable
+data class MailImage(
+    val part: String = "",
+    val cid: String = "",
+    val type: String = "",
+    val name: String = "",
+    val disposition: String = "",
 )
 
 @Serializable

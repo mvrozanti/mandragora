@@ -293,6 +293,11 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
     suspend fun mailMessage(id: String): MailMessageDetail =
         parseMailMessage(Http.get("${baseUrl()}/api/mail/message?id=" + java.net.URLEncoder.encode(id, "UTF-8")))
 
+    fun mailImageUrl(id: String, part: String): String =
+        "${baseUrl()}/api/mail/image?id=" + java.net.URLEncoder.encode(id, "UTF-8") + "&part=" + java.net.URLEncoder.encode(part, "UTF-8")
+
+    suspend fun mailImage(id: String, part: String): ByteArray? = Http.bytes(mailImageUrl(id, part))
+
     suspend fun mailMove(id: String, from: String, to: String) {
         Http.post("${baseUrl()}/api/mail/move", buildJsonObject {
             put("id", id)

@@ -3,6 +3,7 @@ package ac.mvr.phone.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -14,8 +15,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,7 +56,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -70,8 +76,10 @@ import ac.mvr.phone.logic.replyAllRecipients
 import ac.mvr.phone.logic.replySubject
 import ac.mvr.phone.logic.senderName
 import ac.mvr.phone.net.MAIL_INBOX
+import ac.mvr.phone.net.MailImage
 import ac.mvr.phone.net.MailMessage
 import ac.mvr.phone.net.MailMessageDetail
+import ac.mvr.phone.play.Artwork
 import ac.mvr.phone.state.Store
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -286,7 +294,14 @@ private fun MailMessageView(store: Store, id: String?, reachable: Boolean, onBac
                 if (message.cc.isNotBlank()) Text("cc ${message.cc}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 Label(dayLabel(mailDay(message.date, zone), LocalDate.now(zone)))
                 SelectionContainer(modifier = Modifier.padding(top = 10.dp)) {
-                    Text(message.text.ifBlank { "this message has no text" }, style = MaterialTheme.typography.bodyLarge)
+                    if (message.text.isNotBlank()) {
+                        Text(message.text, style = MaterialTheme.typography.bodyLarge)
+                    } else if (message.images.isEmpty()) {
+                        Text("this message has no text", style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                if (message.images.isNotEmpty()) {
+                    MailImages(store, message.id, message.images)
                 }
             }
         }
@@ -300,6 +315,47 @@ private fun MailMessageView(store: Store, id: String?, reachable: Boolean, onBac
             Spacer(Modifier.weight(1f))
             ActionChip("move", scheme.surfaceContainerHigh, scheme.onSurfaceVariant, onMove)
         }
+    }
+}
+
+@Composable
+private fun MailImages(store: Store, id: String, images: List<MailImage>) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        images.forEach { image -> MailImageItem(store, id, image) }
+    }
+}
+
+@Composable
+private fun MailImageItem(store: Store, id: String, image: MailImage) {
+    val scheme = MaterialTheme.colorScheme
+    var bitmap by remember(id, image.part) { mutableStateOf<ImageBitmap?>(null) }
+    var failed by remember(id, image.part) { mutableStateOf(false) }
+
+    LaunchedEffect(id, image.part) {
+        val bytes = runCatching { store.bridge.mailImage(id, image.part) }.getOrNull()
+        bitmap = bytes?.let { Artwork.decode(it, 1600)?.asImageBitmap() }
+        failed = bytes != null && bitmap == null
+    }
+
+    val shown = bitmap
+    when {
+        shown != null -> Image(
+            shown,
+            contentDescription = image.name.ifBlank { image.cid.ifBlank { "image" } },
+            contentScale = ContentScale.FillWidth,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .aspectRatio(shown.width.toFloat() / shown.height),
+        )
+        failed -> Text("image did not open", style = MaterialTheme.typography.bodySmall, color = scheme.outline)
+        else -> Box(modifier = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceContainerLow))
+    }
+    if (image.disposition == "attachment" && image.name.isNotBlank()) {
+        Text(image.name, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
     }
 }
 
