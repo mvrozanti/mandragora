@@ -306,6 +306,10 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
         })
     }
 
+    suspend fun mailRead(id: String) {
+        Http.post("${baseUrl()}/api/mail/read", buildJsonObject { put("id", id) })
+    }
+
     // Patient, because giving up on a send that is still going invites sending it twice.
     suspend fun mailSend(to: String, subject: String, text: String, answers: String?) {
         Http.post("${baseUrl()}/api/mail/send", buildJsonObject {

@@ -122,7 +122,7 @@ PHONE_MEDIA_JOBS = ("thumbs", "pull", "remove")
 PHONE_MEDIA_PEERS = os.environ.get("PHONE_BRIDGE_MEDIA_PEERS")
 PHONE_MEDIA_PHONE_PATHS = ("/api/phone/media/index", "/api/phone/media/jobs", "/api/phone/media/thumb", "/api/phone/media/file", "/api/phone/media/report")
 PHONE_AUDIT_FILE = STATE_DIR / "phone-audit.json"
-PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward", "/api/media/retag": "only the phone edits song tags", "/api/mail/send": "only the phone sends mail as the operator", "/api/mail/refresh": "only the phone asks for new mail", "/api/mail/move": "only the phone moves mail"}
+PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward", "/api/media/retag": "only the phone edits song tags", "/api/mail/send": "only the phone sends mail as the operator", "/api/mail/refresh": "only the phone asks for new mail", "/api/mail/move": "only the phone moves mail", "/api/mail/read": "only the phone marks mail read"}
 # an extended public key reveals every address the wallet ever used, so only the phone may read them, not every node on the tailnet
 PHONE_ONLY_GETS = {"/api/money/keys": "only the phone reads the wallet keys", "/api/mail": "only the phone reads the operator's mail", "/api/mail/message": "only the phone reads the operator's mail", "/api/mail/image": "only the phone reads the operator's mail"}
 NOTIFY_SEND = os.environ.get("PHONE_BRIDGE_NOTIFY_SEND", "notify-send")
@@ -1263,6 +1263,15 @@ def mail_move(body: dict) -> dict:
     if moved:
         _notmuch("new", "--quiet")
     return {"moved": moved > 0}
+
+
+def mail_read(body: dict) -> dict:
+    """Marks a message read: the unread tag off, which notmuch mirrors to the maildir flag mbsync sends back to Hotmail."""
+    mid = str(body.get("id") or "").strip()
+    if not mid:
+        raise ValueError("a read needs the message")
+    _notmuch("tag", "-unread", "--", 'id:"{}"'.format(mid.replace('"', '""')))
+    return {"read": True}
 
 
 def fetch_json(url: str, timeout: int = 5):
@@ -2860,6 +2869,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(mail_refresh())
             elif url.path == "/api/mail/move":
                 self.send_json(mail_move(body))
+            elif url.path == "/api/mail/read":
+                self.send_json(mail_read(body))
             elif url.path == "/api/kill":
                 self.send_json(kill_unit(body))
             elif url.path == "/api/gpu/free":

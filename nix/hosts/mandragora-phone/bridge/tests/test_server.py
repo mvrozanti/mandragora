@@ -1430,6 +1430,24 @@ def test_mail_message_reads_the_cc_for_reply_all(mailbox):
     assert message is not None and message["cc"] == "Carol <carol@example.org>, Dan <dan@example.org>"
 
 
+def test_mail_read_takes_the_unread_tag_off_the_message_and_the_folder(mailbox):
+    mid = mailbox.add("INBOX", subject="fresh", read=False)
+    mailbox.index()
+    assert server.mail_state()["unread"] == 1
+    assert server.mail_read({"id": mid}) == {"read": True}
+    state = server.mail_state()
+    assert state["unread"] == 0
+    assert state["messages"][0]["unread"] is False
+    message = server.mail_message(mid)
+    assert message is not None and message["unread"] is False
+
+
+def test_mail_read_refuses_an_empty_id(mailbox):
+    mailbox.index()
+    with pytest.raises(ValueError, match="a read needs the message"):
+        server.mail_read({"id": ""})
+
+
 def test_mail_replies_are_listed_though_notmuch_nests_them(mailbox):
     first = mailbox.add("INBOX", subject="question", hours_ago=2)
     mailbox.add("INBOX", subject="Re: question", hours_ago=1, extra=f"In-Reply-To: <{first}>\nReferences: <{first}>\n")

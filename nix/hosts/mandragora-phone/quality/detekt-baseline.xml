@@ -96,6 +96,7 @@
     <ID>TooManyFunctions:CodeStore.kt$CodeStore</ID>
     <ID>TooManyFunctions:DeskPlayer.kt$DeskPlayer : SimpleBasePlayer</ID>
     <ID>TooManyFunctions:Hub.kt$ac.mvr.phone.ui.Hub.kt</ID>
+    <ID>TooManyFunctions:MailStore.kt$MailStore</ID>
     <ID>TooManyFunctions:Meaning.kt$Meaning</ID>
     <ID>TooManyFunctions:Money.kt$MoneyFormat</ID>
     <ID>TooManyFunctions:Money.kt$ac.mvr.phone.ui.Money.kt</ID>

@@ -104,9 +104,23 @@ class MailStore(private val store: Store) {
         openErrorFlow.value = null
         store.scope.launch {
             attemptMail { store.bridge.mailMessage(id) }
-                .onSuccess { detailFlow.value = it }
+                .onSuccess { detailFlow.value = it; markRead(id) }
                 .onFailure { openErrorFlow.value = mailWhy(store, it) }
         }
+    }
+
+    /** The body is on screen, so the message is read: flip the list at once and tell the desktop in the background. */
+    private fun markRead(id: String) {
+        val state = stateFlow.value
+        if (state != null) {
+            val message = state.messages.firstOrNull { it.id == id }
+            if (message != null && message.unread) {
+                val updated = state.messages.map { if (it.id == id) it.copy(unread = false) else it }
+                val folders = state.folders.map { if (it.name == state.folder && it.unread > 0) it.copy(unread = it.unread - 1) else it }
+                stateFlow.value = state.copy(messages = updated, folders = folders, unread = (state.unread - 1).coerceAtLeast(0))
+            }
+        }
+        store.scope.launch { attemptMail { store.bridge.mailRead(id) } }
     }
 
     fun send(to: String, subject: String, text: String, answers: String?, onSent: () -> Unit) {
