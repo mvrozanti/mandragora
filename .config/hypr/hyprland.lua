@@ -385,17 +385,8 @@ hl.bind(mainMod .. " + CTRL + backslash", exec("blur-adjust toggle"))
 
 hl.bind(mainMod .. " + ALT + G", exec("wallpaper-picker"))
 
-local alt_drag = hl.bind("ALT + mouse:272", hl.dsp.window.drag(), { mouse = true })
-local alt_resize = hl.bind("ALT + mouse:273", hl.dsp.window.resize(), { mouse = true })
-
--- Ragnarok uses Alt + click itself, and dragging it tears the scaled picture
--- out of fullscreen. While it has focus, both reach the game instead.
-hl.on("window.active", function()
-    local w = hl.get_active_window()
-    local other = not (w and w.class == "ragexe.exe")
-    alt_drag:set_enabled(other)
-    alt_resize:set_enabled(other)
-end)
+hl.bind("ALT + mouse:272", hl.dsp.window.drag(), { mouse = true })
+hl.bind("ALT + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
 hl.bind("mouse:276", exec("hid-wrapper --on"))
 hl.bind("mouse:275", exec("hid-wrapper --off"))

@@ -26,7 +26,7 @@ in
   ];
 
   systemd.user.services.bf4-mode-watcher = {
-    description = "Suppress alt+drag while BF4 is focused";
+    description = "Suppress alt+drag while BF4 or Ragnarok is focused";
     wantedBy = [ "graphical-session.target" ];
     partOf = [ "graphical-session.target" ];
     after = [ "graphical-session.target" ];
