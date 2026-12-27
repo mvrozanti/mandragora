@@ -54,7 +54,26 @@ let
       n = "sanity";
       s = ../../../agent-skills/sanity;
     }
+    {
+      n = "beware";
+      s = ../../../agent-skills/beware;
+    }
   ];
+
+  beware = pkgs.writers.writePython3Bin "beware" {
+    flakeIgnore = [
+      "E501"
+      "W503"
+      "W504"
+    ];
+  } (builtins.readFile ../../../agent-skills/beware/bin/beware);
+
+  bewareTested = pkgs.runCommandLocal "beware-tested" {
+    nativeBuildInputs = [
+      pkgs.python3
+      pkgs.git
+    ];
+  } "python3 ${../../snippets/test_beware.py} ${beware}/bin/beware && ln -s ${beware} $out";
 
   mkEntries =
     prefix: skills:
@@ -72,6 +91,7 @@ in
     mkEntries ".claude/skills" crossAgentSkills // mkEntries ".gemini/skills" crossAgentSkills;
 
   home.packages = [
+    bewareTested
     (pkgs.writers.writePython3Bin "hallucinate-db" {
       flakeIgnore = [
         "E501" # long docstrings / explanation lines

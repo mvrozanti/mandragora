@@ -6,6 +6,7 @@ Specialized procedures defined in `agent-skills/`, exposed to agents via
 - **gpu-lock** — Coordinate GPU/VRAM usage across agents.
 - **hotkeys** — Audit and update system-wide keybindings.
 - **handoff / pickup** — Pass task context between agents.
+- **beware** — Be aware of another session's goal and work: a digest read from its own records by the `beware` command (no model involved), a file overlap check, and a message to that session only when needed. Triggered via `/beware [session]`.
 - **clarify** — Resolve an ambiguous request via multiple-choice questions: stems are objectives, options are consequences. Also pulled when a rebuild+switch aborts on a judgement call.
 - **devil** — For one reply, the technical devil's advocate: hard, specific critique where every charge carries a better way that keeps behaviour absolutely identical. Critique only; triggered via `/devil [target]`.
 - **approach-review** — Pause and critically evaluate the current approach before continuing: when a task is consequential or ambiguous, keeps failing, or new information may invalidate the plan.

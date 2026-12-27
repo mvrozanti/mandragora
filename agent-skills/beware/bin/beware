@@ -1,0 +1,464 @@
+"""beware: what another Claude Code session is doing, read from its own records.
+
+  beware             one line per other live session
+  beware WORDS...    digest of the session the words name; repeated, only what changed
+  beware --full ...  the whole digest again (after a compaction)
+  beware -           read WORDS from stdin
+
+No model is involved: prompts are quoted, files and commits come from git, and
+liveness from /proc. It never guesses between two sessions; it lists them.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+
+HOME = Path.home()
+CLAUDE = Path(os.environ.get("CLAUDE_CONFIG_DIR", HOME / ".claude"))
+STATE = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "beware"
+ENDED_DAYS = 14
+TAIL = 1 << 18
+MIN_MENTIONS = 3
+EDIT_TOOLS = {"Edit", "Write", "NotebookEdit", "MultiEdit"}
+STOP = set("the a an one that this and with for its it is session sessions agent agents claude window other on of to in my "
+           "doing about does stuff work working works they be aware also probably related same what which who when where how why is are was if not no only just so all any "
+           "after before then now here there than from by as at or but can could should would will has have had you your i me we "
+           "us our goal goals task thing things reading read answer look".split())
+PATH_RE = re.compile(r"(?<![\w.:/])(~?/[\w.@+/-]+)")
+LANDS_RE = re.compile(r"\bgit\b.*\b(commit|merge|cherry-pick|rebase|am)\b|mandragora-switch", re.S)
+
+
+def epoch(value):
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def clock(ts):
+    then = datetime.fromtimestamp(ts)
+    return then.strftime("%H:%M" if then.date() == datetime.now().date() else "%m-%d %H:%M")
+
+
+def ago(ts):
+    mins = max(0, int((time.time() - ts) / 60))
+    return f"{mins}m" if mins < 60 else f"{mins // 60}h" if mins < 2880 else f"{mins // 1440}d"
+
+
+def tilde(path):
+    path = str(path)
+    return "~" + path[len(str(HOME)):] if path.startswith(str(HOME)) else path
+
+
+def clean(text, limit, ends=False):
+    text = re.sub(r"⟦\w:(.*?)⟧", r"\1", text, flags=re.S)
+    text = re.sub(r"\(turn off recaps in /config\)", "", text)
+    text = re.sub(r"[A-Za-z0-9+_=]{40,}", "[long token]", text)
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    head = limit * 3 // 5 if ends else limit
+    return text[:head].rstrip() + "…" + (" " + text[head - limit:].lstrip() if ends else "")
+
+
+def text_of(content):
+    if isinstance(content, str):
+        return content
+    return "\n".join(p.get("text", "") for p in content or [] if isinstance(p, dict) and p.get("type") == "text")
+
+
+def human_text(rec):
+    if rec.get("isSidechain") or rec.get("isMeta") or rec.get("isCompactSummary"):
+        return ""
+    if rec["type"] == "attachment":
+        att = rec.get("attachment") or {}
+        if att.get("type") != "queued_command" or (att.get("origin") or {}).get("kind") != "human":
+            return ""
+        text = text_of(att.get("prompt"))
+    else:
+        origin = (rec.get("origin") or {}).get("kind")
+        text = text_of(rec["message"].get("content"))
+        if origin not in (None, "human") or (origin is None and text.lstrip().startswith("<") and "<command-name>" not in text):
+            return ""
+    command = re.search(r"<command-name>(.*?)</command-name>", text, re.S)
+    if command:
+        args = re.search(r"<command-args>(.*?)</command-args>", text, re.S)
+        text = f"{command[1].strip()} {args[1].strip() if args else ''}"
+        if text.split()[0] in ("/clear", "/compact", "/model", "/config", "/usage", "/status", "/resume", "/exit"):
+            return ""
+    return re.sub(r"</?pasted_content[^>]*>", "", text).strip()
+
+
+# ---------------------------------------------------------------- sessions
+
+def alive(reg):
+    stat = Path(f"/proc/{reg['pid']}/stat")
+    if stat.parent.parent.joinpath("self").exists():
+        try:
+            return stat.read_text().rsplit(")", 1)[1].split()[19] == str(reg.get("procStart"))
+        except (OSError, IndexError):
+            return False
+    try:
+        os.kill(reg["pid"], 0)
+        return True
+    except OSError:
+        return False
+
+
+def transcript(sid):
+    return max((CLAUDE / "projects").glob(f"*/{sid}.jsonl"), key=lambda p: p.stat().st_mtime, default=None)
+
+
+def live_sessions():
+    found = []
+    for path in (CLAUDE / "sessions").glob("*.json"):
+        try:
+            reg = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if reg.get("sessionId") and reg.get("pid") and alive(reg):
+            found.append({"sid": reg["sessionId"], "pid": reg["pid"], "name": reg.get("name") or reg["sessionId"][:8],
+                          "status": reg.get("status") or "?", "live": True, "since": reg.get("statusUpdatedAt", 0) / 1000,
+                          "path": transcript(reg["sessionId"])})
+    return found
+
+
+def ended_sessions(skip):
+    found = []
+    for path in (CLAUDE / "projects").glob("*/*.jsonl"):
+        mtime = path.stat().st_mtime
+        if path.stem in skip or time.time() - mtime > ENDED_DAYS * 86400:
+            continue
+        with open(path, "rb") as fh:
+            fh.seek(max(0, path.stat().st_size - TAIL))
+            tail = fh.read()
+        titles = {}
+        for line in tail.splitlines():
+            if b'Title":' in line:
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                titles[rec.get("type")] = rec.get("customTitle") or rec.get("aiTitle")
+        name = titles.get("custom-title") or titles.get("ai-title")
+        if name:
+            found.append({"sid": path.stem, "pid": None, "name": name, "status": "ended", "live": False, "since": mtime, "path": path})
+    return found
+
+
+def match(words, sessions):
+    """Sessions the words name for certain, else the candidates they fit equally well."""
+    text = " ".join(words.lower().split())
+    exact = [s for s in sessions if s["sid"][:8] in text]
+    if exact:
+        return exact, []
+    named, rest, twins = {}, text, False
+    for s in sessions:
+        named.setdefault(" ".join(s["name"].lower().split()), []).append(s)
+    for name in sorted(named, key=len, reverse=True):
+        if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", rest):
+            exact += named[name]
+            twins = twins or len(named[name]) > 1
+            rest = rest.replace(name, " ")
+    if exact:
+        return ([], exact) if twins else (exact, [])
+    tokens = {t for t in re.findall(r"\w[\w.]+", text) if t not in STOP}
+    scores = [(sum(bool(re.search(rf"\b{re.escape(t)}", s["name"].lower())) for t in tokens), s) for s in sessions]
+    top = max((n for n, _ in scores), default=0)
+    best = [s for n, s in scores if n == top and top]
+    return (best, []) if len(best) == 1 else ([], best)
+
+
+# -------------------------------------------------------------- transcript
+
+def scan(path):
+    out = {"asks": [], "choices": [], "recap": None, "said": None, "doing": None, "edits": {}, "dirs": Counter(),
+           "windows": [], "bridges": set(), "last": 0.0}
+    if not path:
+        return out
+    parent, tip, asks, calls = {}, None, [], {}
+    files = [path, *path.with_suffix("").glob("subagents/**/*.jsonl")]
+    for file in files:
+        main = file is path
+        with open(file, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                kind, ts, uuid = rec.get("type"), epoch(rec.get("timestamp")), rec.get("uuid")
+                if main:
+                    out["last"] = max(out["last"], ts)
+                    if uuid:
+                        parent[uuid] = rec.get("parentUuid") or rec.get("logicalParentUuid")
+                        if kind in ("user", "assistant") and not rec.get("isSidechain"):
+                            tip = uuid
+                    if rec.get("cwd"):
+                        out["dirs"][rec["cwd"]] += MIN_MENTIONS
+                    if kind == "bridge-session":
+                        out["bridges"] |= {v.split("_", 1)[1] for v in map(str, rec.values()) if v.startswith(("session_", "cse_"))}
+                    if kind == "system" and rec.get("subtype") == "away_summary":
+                        out["recap"] = (ts, rec.get("content") or "")
+                    if kind in ("user", "attachment"):
+                        text = human_text(rec)
+                        if text:
+                            asks.append((ts, text, uuid))
+                if kind == "user":
+                    result = rec.get("toolUseResult")
+                    if main and isinstance(result, dict) and isinstance(result.get("answers"), dict):
+                        out["choices"] += [(ts, q, a if isinstance(a, str) else json.dumps(a)) for q, a in result["answers"].items()]
+                    content = rec["message"].get("content")
+                    for part in content if isinstance(content, list) else []:
+                        if part.get("type") == "tool_result" and part.get("tool_use_id") in calls:
+                            out["windows"].append((int(calls.pop(part["tool_use_id"])), int(ts) + 1))
+                if kind == "assistant":
+                    for part in rec["message"].get("content") or []:
+                        if part.get("type") == "text" and main and part["text"].strip():
+                            out["said"] = (ts, part["text"])
+                        if part.get("type") != "tool_use":
+                            continue
+                        given = part.get("input") or {}
+                        edited = given.get("file_path") or given.get("notebook_path")
+                        if part["name"] in EDIT_TOOLS and edited:
+                            out["edits"][edited] = ts
+                        command = str(given.get("command") or "")
+                        if command:
+                            command = command.replace("${HOME}", "~").replace("$HOME", "~")
+                            out["dirs"].update(set(PATH_RE.findall(command)))
+                            if LANDS_RE.search(command):
+                                calls[part["id"]] = ts
+                        if main:
+                            what = given.get("description") or (tilde(edited) if edited else "")
+                            out["doing"] = (ts, f"{part['name']}: {what}" if what else part["name"])
+    chain = set()
+    while tip and tip not in chain:
+        chain.add(tip)
+        tip = parent.get(tip)
+    out["asks"] = [(ts, text) for ts, text, uuid in asks if uuid in chain]
+    out["windows"] += [(int(t), int(time.time())) for t in calls.values() if out["doing"] and t >= out["doing"][0]]
+    return out
+
+
+# --------------------------------------------------------------------- git
+
+_roots = {}
+
+
+def root_of(path):
+    """(checkout, main repo) holding path, or None. Read from disk, no subprocess."""
+    path = Path(os.path.realpath(os.path.expanduser(str(path))))
+    if str(path).startswith(("/nix/", "/proc/", "/dev/", "/sys/", "/tmp/claude-")):
+        return None
+    seen, found = [], None
+    for folder in (path, *path.parents):
+        if folder in _roots:
+            found = _roots[folder]
+            break
+        seen.append(folder)
+        dot = folder / ".git"
+        try:
+            if dot.is_dir():
+                found = (folder, folder)
+            elif dot.is_file():
+                gitdir = Path(os.path.realpath(folder / dot.read_text().split("gitdir:", 1)[1].strip()))
+                found = (folder, gitdir.parents[2] if gitdir.parent.name == "worktrees" else folder)
+        except (OSError, IndexError):
+            pass
+        if found:
+            break
+    _roots.update((folder, found) for folder in seen)
+    return found
+
+
+def git(folder, *args):
+    try:
+        return subprocess.run(["git", "--no-optional-locks", "-C", str(folder), *args], capture_output=True, text=True,
+                              timeout=15).stdout.rstrip("\n")
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def footprint(info):
+    """Where a session worked: {main repo: {"files": {relpath}, "trees": {checkout: branch line}, "used": n}}"""
+    repos = {}
+
+    def repo(where, weight):
+        entry = repos.setdefault(where[1], {"files": set(), "trees": {}, "used": 0})
+        entry["used"] += weight
+        return entry
+
+    checkouts = Counter()
+    for path, count in info["dirs"].items():
+        where = root_of(path)
+        if where:
+            repo(where, count)
+            checkouts[where] += count
+    for path in info["edits"]:
+        where = root_of(path)
+        if where:
+            entry = repo(where, MIN_MENTIONS)
+            entry["files"].add(os.path.relpath(os.path.realpath(path), where[0]))
+            checkouts[where] += MIN_MENTIONS
+    for (tree, main), count in checkouts.items():
+        if tree == main or count < MIN_MENTIONS:
+            continue
+        base = git(main, "rev-parse", "HEAD")
+        changed = set(git(tree, "diff", "--name-only", f"{base}...HEAD").splitlines())
+        dirty = {line[3:].split(" -> ")[-1].strip('"') for line in git(tree, "status", "--porcelain", "-uall").splitlines()}
+        ahead = git(tree, "rev-list", "--count", f"{base}..HEAD") or "0"
+        repos[main]["files"] |= changed | dirty
+        repos[main]["trees"][tree] = f"{git(tree, 'branch', '--show-current') or 'detached'}, {ahead} unmerged commits, {len(dirty)} uncommitted files"
+        if not (changed or dirty):
+            del repos[main]["trees"][tree]
+    return {main: entry for main, entry in repos.items() if entry["used"] >= MIN_MENTIONS}
+
+
+def commits(info, repos):
+    """Commits it made: carry its session trailer, or carry none and were written while its own commit command ran.
+
+    Their files join the footprint, so work whose worktree is already gone still counts.
+    """
+    if not info["windows"]:
+        return []
+    since = min(start for start, _ in info["windows"])
+    found = []
+    for main in repos:
+        log = git(main, "log", "--all", f"--since={since - 1}", "--name-only", "--format=%x1e%ct%x1f%h%x1f%s%x1f%(trailers:key=Claude-Session,valueonly,separator=%x20)")
+        for block in log.split("\x1e")[1:]:
+            line, *files = block.splitlines()
+            stamp, sha, subject, trailer = line.split("\x1f")
+            if any(i in trailer for i in info["bridges"]) if trailer else any(a <= int(stamp) <= b for a, b in info["windows"]):
+                found.append((int(stamp), main.name, sha, subject))
+                repos[main]["files"] |= {f for f in files if f}
+    return sorted(found)
+
+
+# ------------------------------------------------------------------ output
+
+def some(items, limit):
+    items = list(items)
+    return ", ".join(items[:limit]) + (f" (+{len(items) - limit} more)" if len(items) > limit else "")
+
+
+def ranked(repos):
+    return sorted(repos, key=lambda main: -repos[main]["used"])
+
+
+def heading(s):
+    state = f"{s['status']} {ago(s['since'])}" if s["since"] else s["status"]
+    return f"{s['name']} (id {s['sid'][:8]}) · {state}" + ("" if s["live"] else " · cannot be messaged")
+
+
+def listing(sessions, mine):
+    for s in sorted(sessions, key=lambda s: -s["since"]):
+        info = scan(s["path"])
+        repos = footprint(info)
+        both = [main.name for main in ranked(repos) if main in mine]
+        last = f" · last asked {clock(info['asks'][-1][0])}: \"{clean(info['asks'][-1][1], 130, True)}\"" if info["asks"] else ""
+        print(f"- {heading(s)} · {some([m.name for m in ranked(repos)], 3) or 'no repo'}{last}"
+              + (f" · SHARES {some(both, 3)}" if both else ""))
+
+
+def digest(s, mine, seen, full):
+    info = scan(s["path"])
+    repos = footprint(info)
+    made = commits(info, repos)
+    old = {} if full else seen.get(s["sid"], {})
+    after = old.get("ts", 0)
+    files = {f"{main.name}:{f}" for main in repos for f in repos[main]["files"]}
+    fresh = files - set(old.get("files", []))
+    news = [c for c in made if c[2] not in old.get("commits", [])]
+    asks = [a for a in info["asks"] if a[0] > after]
+    choices = [c for c in info["choices"] if c[0] > after]
+    print(f"## {heading(s)}")
+    if after:
+        print(f"since your last look at {clock(after)}:" if asks or choices or fresh or news or info["last"] > after
+              else f"nothing new since {clock(after)}")
+    if asks:
+        print("asked by the user there, verbatim:")
+        first, tail = ([], asks[-6:]) if after or len(asks) <= 6 else (asks[:1], asks[-5:])
+        for ts, text in first:
+            print(f"  {clock(ts)} \"{clean(text, 400, True)}\"\n  … {len(asks) - 6} more …")
+        for ts, text in tail:
+            print(f"  {clock(ts)} \"{clean(text, 260, True)}\"")
+    for ts, question, answer in choices[-4:]:
+        print(f"decided {clock(ts)}: {clean(question, 110)} -> {clean(answer, 130)}")
+    for label, item, limit in (("recap", info["recap"], 450), ("last said", info["said"], 450), ("last action", info["doing"], 140)):
+        if item and item[0] > after:
+            print(f"{label} {clock(item[0])}: {clean(item[1], limit)}")
+    idle = [tilde(main) for main in ranked(repos) if not repos[main]["files"]]
+    for main in ranked(repos):
+        entry = repos[main]
+        new = sorted(f for f in entry["files"] if f"{main.name}:{f}" in fresh)
+        if not new:
+            continue
+        print(f"{tilde(main)}: changed {some(new, 12)}")
+        for tree, line in entry["trees"].items():
+            print(f"  worktree {tilde(tree)} ({line})")
+    if idle and not after:
+        print(f"also used, no edits seen: {some(idle, 4)}")
+    for stamp, name, sha, subject in news[-6:]:
+        print(f"commit {clock(stamp)} {name} {sha} {clean(subject, 90)}")
+    for main in ranked(repos):
+        if main in mine:
+            both = sorted(repos[main]["files"] & mine[main]["files"])
+            print(f"SAME FILES as you in {main.name}: {some(both, 10)}" if both else f"same repo as you: {main.name}, no file in common yet")
+    seen[s["sid"]] = {"ts": max(info["last"], after), "files": sorted(files), "commits": [c[2] for c in made]}
+
+
+def main():
+    args = sys.argv[1:]
+    if "-h" in args or "--help" in args:
+        print(__doc__.strip())
+        return
+    full = "--full" in args
+    words = " ".join(a for a in args if a not in ("--full", "-"))
+    if "-" in args:
+        words += " " + sys.stdin.read()
+    live = live_sessions()
+    me = next((s for s in live if str(s["pid"]) == os.environ.get("CLAUDE_PID")), None)
+    my_sid = me["sid"] if me else os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    others = [s for s in live if s["sid"] != my_sid]
+    mine_info = scan(transcript(my_sid) if my_sid else None)
+    mine_info["dirs"][os.getcwd()] += MIN_MENTIONS
+    mine = footprint(mine_info)
+    commits(mine_info, mine)
+
+    if not words.strip():
+        if others:
+            listing(others, mine)
+        else:
+            print("no other live session on this machine")
+        return
+    picked, close = match(words, others)
+    if not picked and not close:
+        picked, close = match(words, ended_sessions({s["sid"] for s in live}))
+        close = close[:8]
+    if not picked:
+        print(f"no single session matches \"{clean(words, 80)}\"; " + ("it fits these equally:" if close else "live sessions:" if others else "no other live session either"))
+        listing(close or others, mine)
+        return
+    state = STATE / f"{my_sid or 'nobody'}.json"
+    try:
+        seen = json.loads(state.read_text())
+    except (OSError, ValueError):
+        seen = {}
+    for s in picked[:3]:
+        digest(s, mine, seen, full or not my_sid)
+    if my_sid:
+        STATE.mkdir(parents=True, exist_ok=True)
+        for stale in STATE.glob("*.json"):
+            if time.time() - stale.stat().st_mtime > 30 * 86400:
+                stale.unlink()
+        fresh = state.with_suffix(".tmp")
+        fresh.write_text(json.dumps(seen))
+        fresh.replace(state)
+
+
+if __name__ == "__main__":
+    main()
