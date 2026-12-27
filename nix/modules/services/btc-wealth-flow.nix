@@ -70,6 +70,7 @@ in
 
   systemd.user.services.btc-scan-status = {
     description = "brain-wallet scan/backlog status + control for the btc.mvr.ac compute tab";
+    wantedBy = [ "default.target" ];
     unitConfig.ConditionUser = "m";
     serviceConfig = {
       ExecStart = execLine [
