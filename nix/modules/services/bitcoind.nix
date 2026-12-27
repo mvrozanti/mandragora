@@ -21,7 +21,7 @@ let
     "-datadir=/persistent/bitcoin"
     "-pid=/persistent/bitcoin/bitcoind.pid"
     "-prune=550"
-    "-dbcache=4000"
+    "-dbcache=1000" # must stay well under MemoryHigh: the mempool and the block index come on top
     "-server"
     "-par=1"
     "-rpcauth=${rpcUser}:${rpcPasswordHMAC}"
@@ -58,17 +58,14 @@ in
     rpc.users.${rpcUser}.passwordHMAC = rpcPasswordHMAC;
   };
 
-  # Re-own the node datadir to m:users (it was bitcoind-main:bitcoind-main under
-  # the old system service; that user no longer exists). Recursive chown.
-  system.activationScripts.btcScanDatadir = lib.stringAfter [ "users" ] ''
-    chown -R m:users /persistent/bitcoin
-  '';
+  # The disabled NixOS module above would have created this; bitcoind refuses to
+  # start without it.
+  systemd.tmpfiles.rules = [ "d /persistent/bitcoin 0770 m users - -" ];
 
-  # The brain-wallet scan node is a USER service (no sudo): the btc.mvr.ac core
-  # slider starts/stops it via `systemctl --user`, exactly like the scan itself.
-  # Not auto-started (started by the control server when cores > 0).
+  # A user service so that starting and stopping the node never needs sudo.
+  # Started by hand: `systemctl --user start bitcoind-main`.
   systemd.user.services.bitcoind-main = {
-    description = "Bitcoin daemon (brain-wallet scan node)";
+    description = "Bitcoin daemon (pruned mainnet node)";
     unitConfig.ConditionUser = "m";
     serviceConfig = {
       ExecStart = execLine ([ "${pkgs.bitcoind}/bin/bitcoind" ] ++ bitcoindArgs);
