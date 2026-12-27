@@ -57,7 +57,6 @@ in
       nrp = "mandragora-commit-push";
       cava = "cava -p ~/.cache/matugen/cava";
       wifi = "impala";
-      nix-shell = "nix shell nixpkgs#";
       droidcam-mic = "pacmd load-module module-alsa-source device=hw:Loopback,1,0";
       droidcam-cam = "mpv av://v4l2:/dev/video10";
 
