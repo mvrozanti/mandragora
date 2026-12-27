@@ -1,0 +1,31 @@
+services:
+
+  docker-read:
+    image: ${HAPROXY_IMAGE:-haproxy:3.2.29-alpine}
+    container_name: docker-read
+    restart: unless-stopped
+    # Root owns the Docker socket; the container has no network and no capabilities.
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - caddy:/run/docker-read/caddy
+      - promtail:/run/docker-read/promtail
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+
+# Other stacks mount these by name to reach their socket.
+volumes:
+  caddy:
+    name: docker-read-caddy
+  promtail:
+    name: docker-read-promtail

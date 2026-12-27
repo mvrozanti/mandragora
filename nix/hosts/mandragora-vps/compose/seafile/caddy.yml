@@ -9,8 +9,11 @@ services:
       - 443:443
     environment:
       - CADDY_INGRESS_NETWORKS=seafile-net
+      - DOCKER_HOST=unix:///run/docker-read/docker.sock
+      # A poll that finds no Docker API empties the site list until the next one.
+      - CADDY_DOCKER_POLLING_INTERVAL=5s
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      - docker-read:/run/docker-read
       - ${SEAFILE_CADDY_VOLUME:-/opt/seafile-caddy}:/data/caddy
     networks:
       - seafile-net
@@ -28,6 +31,11 @@ services:
       options:
         max-size: 10m
         max-file: "3"
+
+volumes:
+  docker-read:
+    name: docker-read-caddy
+    external: true
 
 networks:
   seafile-net:

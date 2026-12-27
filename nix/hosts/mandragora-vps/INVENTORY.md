@@ -67,7 +67,7 @@ table below) have no `compose/` dir, so `--all` never touches them.
 
 ## Part 1 — Compose stacks
 
-33 stacks are declared under [`compose/`](compose/) (34 directories; `crypto-fetcher/` is a retired tombstone, no compose — see [`compose/README.md`](compose/README.md#retired-stacks)). All 33 are live on the VPS. Public hostnames are `*.mvr.ac` unless noted; the `mvrozanti.duckdns.org` counterparts 302-redirect to `mvr.ac` via the `hub` stack. Most vhosts sit behind Authelia (`auth.mvr.ac`); the "Gate" column marks the exceptions.
+34 stacks are declared under [`compose/`](compose/) (35 directories; `crypto-fetcher/` is a retired tombstone, no compose — see [`compose/README.md`](compose/README.md#retired-stacks)). All 34 are live on the VPS. Public hostnames are `*.mvr.ac` unless noted; the `mvrozanti.duckdns.org` counterparts 302-redirect to `mvr.ac` via the `hub` stack. Most vhosts sit behind Authelia (`auth.mvr.ac`); the "Gate" column marks the exceptions.
 
 Several stacks are thin **reverse-proxy shims**: an `alpine` container that only carries the Caddy labels and forwards TLS-terminated traffic to a service running on the *desktop* over the tailnet (`100.115.80.79`). Those rows list the desktop upstream in "Tailnet / upstream"; the actual app is not on the VPS.
 
@@ -122,6 +122,7 @@ Several stacks are thin **reverse-proxy shims**: an `alpine` container that only
 | `authelia` | Forward-auth SSO + TOTP for every gated vhost; `authelia` + `authelia-redis` | internal `:9091` |
 | `loki` | Log aggregator + `loki-promtail` + `loki-size-guard` (2 GB / 3-day retention) | tailnet `:3100` |
 | `logs` | Vanilla-JS Loki log viewer at `log.mvr.ac` (Authelia-gated) | via Loki |
+| `docker-read` | Read-only Docker API for `seafile-caddy` and `loki-promtail`; start it before them | none (unix sockets in volumes) |
 | `node-exporter` | Prometheus host-metrics exporter | tailnet `:9100` |
 | `pinserver` | Blockstream `blind_pin_server` holding the Jade's oracle key + PIN records (remote-only, see its README); reachable only via `jade.mvr.ac/api/pin/*` | internal `:8096` |
 | `gource` | On-demand git-history MP4 renderer; **no vhost of its own** — `gource-api` is consumed by `demo`, `gource-fin` by `fin` | desktop `:9991` (renderer) |

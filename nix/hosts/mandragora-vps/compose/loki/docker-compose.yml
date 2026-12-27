@@ -27,7 +27,7 @@ services:
       - loki
     volumes:
       - ${LOKI_CONFIG_VOLUME:-./config}/promtail-vps.yml:/etc/promtail/promtail.yml:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - docker-read:/run/docker-read
       - ${PROMTAIL_POSITIONS_VOLUME:-./data/promtail}:/var/lib/promtail
     networks:
       - seafile-net
@@ -66,6 +66,11 @@ services:
       options:
         max-size: 5m
         max-file: "2"
+
+volumes:
+  docker-read:
+    name: docker-read-promtail
+    external: true
 
 networks:
   seafile-net:
