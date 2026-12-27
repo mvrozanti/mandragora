@@ -127,9 +127,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("inboxNotified", -1L)
         set(value) = sp.edit().putLong("inboxNotified", value).apply()
 
-    var pluginFolder: String?
-        get() = sp.getString("pluginFolder", null)
-        set(value) = putIfChanged("pluginFolder", value)
+    var pluginFolders: Set<String>
+        get() = sp.getStringSet("pluginFolders", null)?.toSet().orEmpty()
+        set(value) {
+            if (value != pluginFolders) sp.edit().putStringSet("pluginFolders", value).remove("pluginFolder").apply()
+        }
 
     var voiceHistory: String?
         get() = sp.getString("voiceHistory", null)

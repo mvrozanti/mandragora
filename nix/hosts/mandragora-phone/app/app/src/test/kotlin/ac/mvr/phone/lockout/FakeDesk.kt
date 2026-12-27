@@ -51,7 +51,7 @@ class FakeDesk : AutoCloseable {
         return when {
             failing.match(path) -> json("""{"error": "not now"}""").setResponseCode(503)
             path.endsWith("/prompt_async") -> take(path, request)
-            else -> (answers[path] ?: known("${request.method} $path"))?.let(::json) ?: MockResponse().setResponseCode(404)
+            else -> (answers[request.path] ?: answers[path] ?: known("${request.method} $path"))?.let(::json) ?: MockResponse().setResponseCode(404)
         }
     }
 

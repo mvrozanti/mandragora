@@ -452,11 +452,12 @@ its manifest names, or a new one there, and hands over to the code screen;
 each web app a manifest lists opens in the phone's browser. Everything
 after a conversation is a code chat: model and
 effort pickers, slash commands (the service ships its own), questions,
-permissions, attachments. The folder stays the plugin's: its sessions never
-show on the code card, in the sessions screen or its search, or in the
-new-session folder list, and opening one does not become the code screen's
-"last session" (the app remembers the folder from the last manifest, so this
-holds before the manifest loads too).
+permissions, attachments. A folder under `~/.local/` stays the plugin's: its
+sessions never show on the code card, in the sessions screen or its search, or
+in the new-session folder list, and opening one does not become the code
+screen's "last session" (the app remembers those folders from the last
+manifests, so this holds before they load too). A plugin that chats in a
+project folder hides nothing: the project's sessions are listed as ever.
 
 | Tap | Does | Lands |
 |---|---|---|

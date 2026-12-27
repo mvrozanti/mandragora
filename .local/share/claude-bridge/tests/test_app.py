@@ -1596,3 +1596,31 @@ def test_a_session_that_never_takes_its_message_holds_back_no_other(monkeypatch)
                 await app.asyncio.gather(*held)
 
     app.asyncio.run(scenario())
+
+
+def saved(sid: str, cwd: str, at: int):
+    return app.SDKSessionInfo(session_id=sid, summary=sid, last_modified=at, cwd=cwd)
+
+
+def test_every_open_session_is_listed(monkeypatch):
+    now = 1_798_000_000_000
+    store = [saved(f"recent-{n}", "/work", now - n) for n in range(5)] + [saved("old", "/work", now - 9_000_000)]
+    live = {
+        "old": {"name": "old", "status": "idle", "cwd": "/moved/since", "pid": 1, "startedAt": now - 9_000_000},
+        "unsaid": {"name": "unsaid", "status": "idle", "cwd": "/work", "pid": 2, "startedAt": now + 1},
+    }
+    monkeypatch.setattr(app, "list_sessions", lambda directory, limit: [s for s in store if directory in (None, s.cwd)][:limit])
+    monkeypatch.setattr(app, "get_session_info", lambda sid, directory: next((s for s in store if s.session_id == sid and directory in (None, s.cwd)), None))
+    monkeypatch.setattr(app, "transcript_models", lambda sids: {})
+    bridge = app.Bridge()
+    monkeypatch.setattr(bridge, "live_sessions", lambda: live)
+
+    def ids(sessions):
+        return [session["id"] for session in sessions if session.get("live")]
+
+    assert ids(app.asyncio.run(bridge.sessions(None, 1))) == ["old", "unsaid"]
+    assert ids(app.asyncio.run(bridge.sessions("/work", 2))) == ["unsaid"]
+    assert ids(app.asyncio.run(bridge.sessions("/moved/since", 2))) == ["old"]
+    found = app.asyncio.run(bridge.find("", 3))
+    assert [session["id"] for session in found] == ["unsaid", "recent-0", "recent-1", "recent-2", "old"]
+    assert found[0]["title"] == "unsaid" and found[0]["directory"] == "/work" and found[0]["time"]["updated"] == now + 1

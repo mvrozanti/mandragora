@@ -272,7 +272,7 @@ class CodeClient(val id: String, private val baseUrl: () -> String, private val 
     suspend fun find(query: String, limit: Int): List<CodeSession> =
         json.decodeFromString<List<CodeSession>>(Http.get(url("/find?limit=$limit&q=" + enc(query)), headers())).onEach { it.backend = id }
 
-    suspend fun sessions(directory: String, limit: Int): List<CodeSession> =
+    suspend fun sessions(directory: String?, limit: Int): List<CodeSession> =
         json.decodeFromString<List<CodeSession>>(Http.get(url("/session?limit=$limit", directory), headers())).onEach { it.backend = id }
 
     suspend fun status(directory: String): Map<String, CodeStatus> =

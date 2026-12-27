@@ -47,7 +47,7 @@ from claude_agent_sdk import (
     list_sessions,
     rename_session,
 )
-from claude_agent_sdk.types import SettingSource
+from claude_agent_sdk.types import SDKSessionInfo, SettingSource
 
 HOME = Path(os.environ.get("HOME", "/home/m"))
 HOST = os.environ.get("CLAUDE_BRIDGE_HOST", "0.0.0.0")
@@ -313,6 +313,11 @@ def rewound_away(rewound: dict, sid: str, modified, live: bool) -> bool:
 def session_title(info) -> str:
     first = (info.first_prompt or "").strip().splitlines()
     return info.custom_title or info.summary or (first[0][:80] if first else "")
+
+
+def unsaid_session(sid: str, desk: dict) -> SDKSessionInfo:
+    # Claude Code writes no transcript before the first prompt, nor after a /clear until the next one.
+    return SDKSessionInfo(session_id=sid, summary=desk.get("name") or "", last_modified=desk.get("startedAt") or now_ms(), cwd=desk.get("cwd"))
 
 
 def last_model(sid: str) -> str | None:
@@ -769,7 +774,7 @@ class Bridge:
             if data.get("kind") not in (None, "interactive"):
                 continue
             waiting = data.get("waitingFor") if data.get("status") == "waiting" else None
-            found[sid] = {"name": data.get("name"), "status": data.get("status"), "waiting": waiting, "cwd": data.get("cwd"), "tmux": data.get("tmux"), "pid": pid, "procStart": data.get("procStart")}
+            found[sid] = {"name": data.get("name"), "status": data.get("status"), "waiting": waiting, "cwd": data.get("cwd"), "tmux": data.get("tmux"), "pid": pid, "procStart": data.get("procStart"), "startedAt": data.get("startedAt")}
         return found
 
     async def projects(self) -> list[dict]:
@@ -842,7 +847,8 @@ class Bridge:
         live = self.live_sessions()
         infos = self.unrewound(await asyncio.to_thread(list_sessions, None, 400), live)
         if not query.strip():
-            shown = infos[:limit]
+            shown = await self.with_open(infos[:limit], live)
+            shown.sort(key=lambda info: to_ms(info.last_modified), reverse=True)
             models = await self.models_of([info.session_id for info in shown])
             return [self.session_dict(info, live.get(info.session_id), models.get(info.session_id)) for info in shown]
         by_id = {info.session_id: info for info in infos}
@@ -863,15 +869,15 @@ class Bridge:
     async def sessions(self, directory: str | None, limit: int) -> list[dict]:
         live = self.live_sessions()
         infos = self.unrewound(await asyncio.to_thread(list_sessions, directory, limit), live)
-        listed = {info.session_id for info in infos}
-        for sid, desk in live.items():
-            if sid in listed or (directory is not None and desk.get("cwd") != directory):
-                continue
-            info = await asyncio.to_thread(get_session_info, sid, desk.get("cwd"))
-            if info is not None:
-                infos.append(info)
+        infos = await self.with_open(infos, live, directory)
         models = await self.models_of([info.session_id for info in infos])
         return [self.session_dict(info, live.get(info.session_id), models.get(info.session_id)) for info in infos]
+
+    async def with_open(self, infos: list, live: dict[str, dict], directory: str | None = None) -> list:
+        """Every session open on the desktop is in the list, however old it is and even with nothing said in it yet."""
+        listed = {info.session_id for info in infos}
+        missing = [(sid, desk) for sid, desk in live.items() if sid not in listed and directory in (None, desk.get("cwd"))]
+        return infos + [await asyncio.to_thread(get_session_info, sid, None) or unsaid_session(sid, desk) for sid, desk in missing]
 
     def unrewound(self, infos: list, live: dict[str, dict]) -> list:
         return [info for info in infos if not rewound_away(self.rewound, info.session_id, info.last_modified, info.session_id in live)]

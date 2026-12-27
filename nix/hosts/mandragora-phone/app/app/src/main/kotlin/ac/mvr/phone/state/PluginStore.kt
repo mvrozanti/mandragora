@@ -1,5 +1,6 @@
 package ac.mvr.phone.state
 
+import ac.mvr.phone.logic.pluginFolders
 import ac.mvr.phone.net.PluginClient
 import ac.mvr.phone.net.PluginEntry
 import ac.mvr.phone.net.PluginManifest
@@ -23,13 +24,13 @@ class PluginStore(private val store: Store) {
             runCatching { readable { client.manifest(entry.port) } }.getOrNull()?.let { manifests[entry.name] = it }
         }
         manifestsFlow.value = manifests
+        store.prefs.pluginFolders = pluginFolders(entries.map { it.name }, manifests.mapValues { it.value.chat?.directory }, store.prefs.pluginFolders)
     }
 
     suspend fun enter(name: String): Boolean {
         val entry = entriesFlow.value.find { it.name == name }
         val chat = entry?.let { manifestsFlow.value[it.name]?.chat }
         if (chat == null) return false
-        store.prefs.pluginFolder = chat.directory
         store.code.openIn(chat.backend, chat.directory)
         return true
     }

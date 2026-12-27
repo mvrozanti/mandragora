@@ -383,7 +383,7 @@ class CodeStore(private val store: Store) {
         })
     }
 
-    private fun hidden(directory: String): Boolean = privateFolder(directory, store.prefs.pluginFolder)
+    private fun hidden(directory: String): Boolean = privateFolder(directory, store.prefs.pluginFolders)
 
     suspend fun find(query: String): List<CodeSession> {
         val client = claudeClient()
@@ -468,6 +468,9 @@ class CodeStore(private val store: Store) {
 
     private suspend fun listing(client: CodeClient): Listing = coroutineScope {
         val projects = client.projects().filterNot { hidden(it.worktree) }.sortedByDescending { it.time.updated }
+        // The bridge adds every session open on the desktop to any list it gives,
+        // so this one has them all, whatever folder they are in.
+        val open = async { if (client.id == "claude") attempt { client.sessions(null, 1) }.getOrNull().orEmpty() else emptyList() }
         val perProject = projects.take(6).map { project ->
             async {
                 val key = client.id + "\n" + project.worktree
@@ -479,7 +482,7 @@ class CodeStore(private val store: Store) {
         }.awaitAll()
         val kept = perProject.filter { it.second == null }.flatMap { it.first }.mapNotNull { s -> statusFlow.value[s.id]?.let { s.id to it } }.toMap()
         val fresh = perProject.mapNotNull { it.second }.flatMap { it.entries }.associate { it.key to it.value }
-        Listing(client.id, projects, perProject.flatMap { it.first }, kept + fresh)
+        Listing(client.id, projects, perProject.flatMap { it.first } + open.await(), kept + fresh)
     }
 
     suspend fun refresh() {
