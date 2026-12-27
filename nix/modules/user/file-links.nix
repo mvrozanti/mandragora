@@ -97,6 +97,7 @@ in
     fi
   '';
   home.file.".config/satty/config.toml".source = ../../../.config/satty/config.toml;
+  home.file.".config/yt-dlp/config".source = ../../../.config/yt-dlp/config;
   home.file.".config/waybar/scripts/mpd-status.sh" = {
     source = ../../snippets/waybar-mpd.sh;
     executable = true;
