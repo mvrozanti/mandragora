@@ -8,6 +8,7 @@
 let
   repo = "/home/m/Projects/btc-wealth-flow";
   data = "/home/m/.local/share/btc-wealth-flow";
+  scanDir = "/home/m/Projects/btc-math-addresses";
   rpcUser = "m";
   rpcPort = 18443;
   publicPort = 8420;
@@ -43,6 +44,8 @@ let
     config.sops.secrets."bitcoin/rpc_password".path
     "--node-unit"
     "btc-flow-scan.service"
+    "--scan-dir"
+    scanDir
     "--listen"
     "127.0.0.1:${toString processorPort}"
   ];
