@@ -143,7 +143,7 @@
         '<div class="mv-card__meta">' + esc(machine("vps").meta) + "</div>" +
         '<div class="mv-card__note">host-stats unreachable</div></div>';
     }
-    if (v.disk && v.disk.used_pct >= VPS_DISK_WARN) pushAlert("warn", "vps disk at " + pct(v.disk.used_pct), fmtGB(v.disk.used_gb) + " of " + fmtGB(v.disk.total_gb) + " — seafile is the driver");
+    if (v.disk && v.disk.used_pct >= VPS_DISK_WARN) pushAlert("warn", "vps disk at " + pct(v.disk.used_pct), fmtGB(v.disk.used_gb) + " of " + fmtGB(v.disk.total_gb));
     return '<div class="mv-card"><div class="mv-card__name">' + esc(machine("vps").label) +
       '<span class="mv-pill is-ok">online</span></div>' +
       '<div class="mv-card__meta">' + esc(machine("vps").meta) + "</div>" +

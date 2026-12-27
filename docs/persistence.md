@@ -23,18 +23,18 @@ The backup posture is deliberately narrow, by policy:
 |-------|----------|-------|------------------|
 | System config | Git / GitHub | `github.com/mvrozanti/mandragora` | Full git history |
 | sops **age master key** | Weekly VPS mirror + validity check | `nix/modules/core/backup.nix` → `age-key-backup` service, `/home/opc/backups/age-key/keys.txt` on the VPS | Latest copy only (single file, mirror-overwrite) |
-| Everything else in Seafile libraries | Seafile **live sync** only | Seafile server ↔ desktop | **None — by policy** |
+| Pictures, music, videos, phone files | One-time copy, 2026-12-27 | `/mnt/sandisk/desktop-copy/` (external SSD, same house) | **None — by policy** |
 
 There is intentionally **no off-host snapshot history** for user data.
 This is a conscious decision, not a gap to be closed. The accepted risk:
 
-- A deletion or ransomware event **propagates** through Seafile's live
-  sync to every replica; there is no prior-version vault to roll back to.
-- `~/Pictures` is **not** in any Seafile library, so it has no off-host
-  copy at all.
+- User data has **no copy outside the house**. Seafile was that copy for
+  some folders until it was retired on 2026-12-27.
+- The external copy is not refreshed: anything newer than its date exists
+  on the desktop only.
 
 If that risk profile ever becomes unacceptable, the lever is a real
-snapshot tier (Seafile server-side history, a versioned object store, or
+snapshot tier (a versioned object store, or
 a restic-style repo) — but until then the only automated off-host
 artifact is the age key, because losing it locks every other secret out
 forever while losing user files is merely painful.
@@ -122,7 +122,7 @@ off-site copy unopenable. Keep cold storage regardless.
 
 With `/persistent/secrets/keys.txt` back in place, sops-nix can decrypt
 every secret in the tree on the next rebuild. Everything else user-data
-is recovered by re-syncing the relevant Seafile libraries — there is no
+is recovered from the external copy, as of its date — there is no
 snapshot history to restore (see §1).
 
 The offline cold-storage copy of the age key (paper / USB in a safe, per

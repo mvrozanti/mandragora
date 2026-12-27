@@ -110,7 +110,7 @@ syncthing|tailscale|rtkit|polkit.*|udisks|dconf|dbus.*|at-spi2-core|libnotify|fo
 fcitx5.*|ibus|
 mympd|mpd|ncmpcpp|mpc|cava|
 ttyd|grafana|local-ai-mcp-server|nb-vault-sync|
-seafile.*|seaf-onboard|sqlcipher|
+sqlcipher|
 steam|steam-run|retroarch.*|prismlauncher|openjdk|minecraft|idea-oss|
 zapzap|droidcam|scrcpy|degenview|impala|
 strays|setbg|shfthue|pop|sit|smart-launch|safe-claude|spawn-claude-tmux|

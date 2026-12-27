@@ -170,7 +170,7 @@ persistent paths will silently lose that state at the next boot. The
 | Decryption key        | `/persistent/secrets/keys.txt` (root-only, persisted) |
 | Wiring                | `nix/modules/core/secrets.nix`                            |
 | Reference syntax      | `config.sops.secrets."<path>".path`                   |
-| Backup                | External USB + Seafile + Oracle VPS                   |
+| Backup                | External USB + Oracle VPS                             |
 
 To add a new secret:
 
@@ -247,7 +247,7 @@ observability/maintenance (`monitoring.nix` — Prometheus + Grafana,
 The GUI session and peripherals. Session (`hyprland.nix`, `sddm.nix`,
 `input-method.nix`), input/LED/RGB hardware (`keyd.nix`, `keyledsd.nix`,
 `keystats.nix`, `openrgb.nix`, `rival-mouse.nix`, `ydotool.nix`), sync and
-bridges (`seafile.nix`, `phone-archiver.nix`), gaming (`steam.nix`, `wine-gaming.nix`, `minecraft.nix`,
+bridges (`phone-archiver.nix`), gaming (`steam.nix`, `wine-gaming.nix`, `minecraft.nix`,
 `mt5.nix`), and Claude-Code desktop integrations
 (`cc-lens.nix`). One file per device/concern is
 the rule (e.g. `keyledsd.nix` is its own module, not a section of a generic
@@ -415,7 +415,7 @@ The canonical statement is in [`../AGENTS.md`](../AGENTS.md).
 
 | System | Relationship |
 | ------ | ------------ |
-| `arch-slave` | Reference machine + bulk storage + Seafile server. Stays Arch+pacman; not managed by this flake. Seafile runs here; Mandragora connects as a client. Backup logic lives in Mandragora Nix config (push, not pull). |
+| `arch-slave` | Reference machine + bulk storage. Stays Arch+pacman; not managed by this flake. Backup logic lives in Mandragora Nix config (push, not pull). |
 | Oracle VPS (`mandragora-vps`) | Solo-owned production ARM VPS on Oracle Linux (**not** NixOS). Managed as the `homeConfigurations."m@mandragora-vps"` home-manager profile plus caddy-fronted `docker compose` stacks under `nix/hosts/mandragora-vps/compose/` (the `*.mvr.ac` subdomains). Also an off-site secrets/backup mirror. |
 | Notebook | Future NixOS host — not yet defined in the flake. |
 

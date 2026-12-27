@@ -76,7 +76,7 @@ Several stacks are thin **reverse-proxy shims**: an `alpine` container that only
 | Stack | Hostname | Purpose | Gate | Tailnet / upstream |
 |---|---|---|---|---|
 | `hub` | `hub.mvr.ac` (+ `term.` `slither.` `grafana.` `mpd.` `rgb.` `gen.` `chat.` `claude.` `ytdl.` `lens.`) | Homepage dashboard + apex 302; Caddy-label anchor that reverse-proxies ~10 desktop services and owns all `duckdns.org`→`mvr.ac` redirects | Authelia | desktop `host.docker.internal:*` |
-| `seafile` | `seafile.mvr.ac` | Seafile file sync/share + SeaDoc + per-stack Caddy (`seafile`, `seafile-mysql`, `seafile-redis`, `seadoc`, `seafile-caddy`); sync/WebDAV paths bypass Authelia | Authelia (UI only) | local |
+| `seafile` | none | Only `seafile-caddy`, the front door of every `*.mvr.ac` site, and the `seafile-net` + `tailnet-fwd` networks it owns. Seafile itself was retired 2026-12-27; the names stay because every stack refers to them. The live `seafile-server.yml` and `seadoc.yml` are empty placeholders, because the live `COMPOSE_FILE` still lists them. **Never `down` this stack** | none | local |
 | `demo` | `demo.mvr.ac` | Public vault knowledge-graph viewer + gource render UI | none | uses `gource` |
 | `cv` | `cv.mvr.ac` | Public static CV download page | none | local (static) |
 | `status` | `status.mvr.ac` | Public read-only status page: the desktop writes `status.json` every 60 s, `status-puller` fetches it and the palette over the tailnet into `data/`, `/api/status-probes` + `/api/vps` go to `host-stats` | none | desktop `:6684` (pulled, never proxied) |
@@ -191,7 +191,7 @@ BOOT_IMAGE=(hd0,gpt2)/vmlinuz-5.15.0-208.159.3.el8uek.aarch64 \
 
 | Stack | Path | Containers | Notes |
 |---|---|---|---|
-| Seafile | `/home/opc/seafile/` | `seafile`, `seafile-mysql` (MariaDB 10.11), `seafile-memcached` | Bind: `./db` → MariaDB datadir; `./shared` → Seafile data. Image `seafileltd/seafile-mc:latest` 11.0.13. `SEAFILE_SERVER_LETSENCRYPT=false` (currently self-signed). |
+| Front door | `/home/opc/seafile/` | `seafile-caddy` | Bind: `./caddy` → certificates. |
 | Hummingbot | `/home/opc/high-frequency-trading-experiments/` | `hummingbot`, `hummingbot-dashboard` (8501), `hummingbot-jupyter` (8888) | Binds: `conf/ scripts/ data/ logs/ certs/ notebooks/`. `network_mode: host` for hummingbot. |
 | crypto-fetcher | `/home/opc/crypto-experiments/crypto-fetcher/` | `binance_fetcher` (built locally), `redis` (6.2-alpine) | `network_mode: host`. **The 15-month-uptime standalone `redis` container is owned by this stack.** |
 | crypto-stox | `/home/opc/drive/crypto-stox/` | duplicate of crypto-fetcher compose at time of inventory — confirm before migration whether this is dead/duplicate. |
@@ -224,7 +224,7 @@ Decision (2026-04-29): OpenVPN is not migrating. Tailscale covers the same need 
 
 | Path | Size | Notes |
 |---|---|---|
-| `seafile/` | 14 G | Seafile data (`shared/seafile` 14G, `db/` 251M). |
+| `seafile/` | tiny | `seafile-caddy`'s certificates and compose file. |
 | `orderbook_collector/` | 2.7 G | `collector.py`, `ob_collector_parquet.py`, `ob_collector_robust.py`, `setup.sh`, `data/` (parquet), logs. |
 | `aspect.asc` | ? | Single file. |
 | `cry/` | ? | Personal project. |
@@ -240,8 +240,8 @@ Decision (2026-04-29): OpenVPN is not migrating. Tailscale covers the same need 
 | Port | Service | Target after migration |
 |---|---|---|
 | 22/tcp | sshd | **tailnet only — done 2026-05-10** (firewalld: ssh removed from `public`; tailscale0 in `trusted` zone) |
-| 80/tcp | Seafile (cleartext) | drop, or LE HTTP-01 only |
-| 443/tcp | Seafile self-signed (blocked at OCI security list) | tailnet only |
+| 80/tcp | `seafile-caddy` | redirect + LE HTTP-01 only |
+| 443/tcp | `seafile-caddy` | public |
 | 1194/tcp+udp | OpenVPN | keep public (it's the point) — or migrate users to Tailscale and retire |
 | 3306/tcp | MariaDB | **drop publicly**, internal only |
 | 8501/tcp | Hummingbot dashboard | tailnet only |
@@ -265,6 +265,4 @@ Acceptance for the initial Tailscale + sync milestone:
 
 1. mandragora-desktop and mandragora-vps are both nodes in the tailnet, reachable by name.
 2. Public SSH on 22 still works (safety net).
-3. Seafile is reachable on the tailnet (`http://mandragora-vps/`) without changing the Seafile compose.
-4. mandragora-desktop syncs `~/Videos`, `~/Music`, `~/Documents`, `~/Downloads`, `~/Pictures` into Seafile libraries via `seaf-cli` against the tailnet IP.
-5. Existing oracle workloads (Hummingbot, crypto-fetcher, orderbook collector, DDNS) keep running unchanged.
+3. Existing oracle workloads (Hummingbot, crypto-fetcher, orderbook collector, DDNS) keep running unchanged.

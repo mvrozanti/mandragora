@@ -198,7 +198,7 @@ fun hubView(feed: HubFeed, reachable: Boolean, fresh: Boolean): HubView {
         val vpsDisk = vps.disk
         val vpsUsed = vpsDisk?.usedPct
         if (vpsDisk != null && vpsUsed != null && vpsUsed >= VPS_DISK_WARN) {
-            alerts += HubAlert(HubLevel.Warn, "vps disk at ${hubPct(vpsUsed)}", "${hubGb(vpsDisk.usedGb)} of ${hubGb(vpsDisk.totalGb)} — seafile is the driver")
+            alerts += HubAlert(HubLevel.Warn, "vps disk at ${hubPct(vpsUsed)}", "${hubGb(vpsDisk.usedGb)} of ${hubGb(vpsDisk.totalGb)}")
         }
         HubMachineView(
             name = vpsMachine.label,

@@ -17,7 +17,6 @@
     { "id": "infra", "label": "infrastructure" }
   ],
   "services": [
-    { "name": "seafile", "host": "seafile.mvr.ac", "group": "files", "desc": "files, sync, photos", "access": "priv", "where": "vps" },
     { "name": "files", "host": "files.mvr.ac", "group": "files", "desc": "filebrowser · publish any path", "access": "priv", "where": "vps" },
     { "name": "share", "host": "share.mvr.ac", "url": "https://share.mvr.ac/inbox", "group": "files", "desc": "share text + files · paste · drop · inbox", "access": "priv", "where": "vps" },
     { "name": "kindle", "host": "kindle.mvr.ac", "group": "files", "desc": "send to kindle · pdf · epub", "access": "priv", "where": "vps" },

@@ -81,7 +81,7 @@ Two pieces of state are not in the repo and **cannot be regenerated**:
 
 1. **Age private key** (`/persistent/secrets/keys.txt`) — without this, the
    sops-encrypted `secrets/secrets.yaml` is permanently unreadable. Back up
-   to: external USB, Seafile, Oracle VPS.
+   to: external USB, Oracle VPS.
 2. **Wallpaper / theme source files** — if not in the repo, they are not
    part of the declarative config and will be lost on reformat.
 

@@ -12,7 +12,6 @@ served=$(mktemp -d)
 trap 'rm -rf "$served"' EXIT
 cd "$HOME/Music/.emotion"
 
-# Seafile follows links out of ~/Music, so the link to this environment lives elsewhere.
 [ -x "$env/bin/python3" ] || nix build --impure --out-link "$env" --expr \
   '(builtins.getFlake "nixpkgs").legacyPackages.x86_64-linux.python3.withPackages (p: [p.numpy p.scipy p.scikit-learn p.umap-learn])'
 

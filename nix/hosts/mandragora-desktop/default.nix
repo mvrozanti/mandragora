@@ -53,7 +53,6 @@ in
     ../../modules/desktop/openrgb.nix
     ../../modules/desktop/kindle-sync.nix
     ../../modules/desktop/rival-mouse.nix
-    ../../modules/desktop/seafile.nix
     ../../modules/desktop/phone-archiver.nix
     ../../modules/desktop/steam.nix
     ../../modules/desktop/gamepad.nix
@@ -126,7 +125,6 @@ in
     models.embeddings
     models.coder
   ];
-  services.mandragora-seafile.enable = true;
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 6682 ];
 
   nixpkgs.hostPlatform = "x86_64-linux";

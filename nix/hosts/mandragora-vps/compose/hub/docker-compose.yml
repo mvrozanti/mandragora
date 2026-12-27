@@ -89,8 +89,6 @@ services:
       caddy_21.redir: "https://hub.${MVR_AC:-mvr.ac}{uri} 302"
       caddy_22: https://gh.${SEAFILE_SERVER_HOSTNAME:-mvrozanti.duckdns.org}
       caddy_22.redir: "https://${MVR_AC:-mvr.ac}{uri} 302"
-      caddy_23: https://seafile.${SEAFILE_SERVER_HOSTNAME:-mvrozanti.duckdns.org}
-      caddy_23.redir: "https://seafile.${MVR_AC:-mvr.ac}{uri} 302"
       caddy_25: https://slither.${SEAFILE_SERVER_HOSTNAME:-mvrozanti.duckdns.org}
       caddy_25.redir: "https://slither.${MVR_AC:-mvr.ac}{uri} 302"
       caddy_26: https://grafana.${SEAFILE_SERVER_HOSTNAME:-mvrozanti.duckdns.org}
