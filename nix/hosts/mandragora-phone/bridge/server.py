@@ -1254,7 +1254,9 @@ def mail_move(body: dict) -> dict:
             sub = source.parent.name if source.parent.name in ("cur", "new") else "cur"
             target_dir = MAIL_DIR / dst / sub
             target_dir.mkdir(parents=True, exist_ok=True)
-            target = target_dir / source.name
+            # mbsync's ",U=<n>" numbers the message in the old folder. Carried along, it
+            # stops the whole sync: "UID <n> is beyond highest assigned UID".
+            target = target_dir / re.sub(r",U=\d+", "", source.name)
             if target.exists():
                 source.unlink(missing_ok=True)
             else:

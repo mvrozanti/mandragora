@@ -1414,6 +1414,19 @@ def test_mail_move_moves_this_folders_copy_and_keeps_the_other(mailbox):
     assert mailbox.listed("Sent") == ["note to self"]
 
 
+def test_mail_move_drops_the_old_folders_mbsync_number(mailbox):
+    mid = mailbox.add("INBOX", subject="numbered")
+    (source,) = (mailbox.root / "INBOX" / "cur").iterdir()
+    base, flags = source.name.split(":2,")
+    source.rename(source.with_name(f"{base},U=1955:2,{flags}"))
+    (mailbox.root / "Work" / "cur").mkdir(parents=True)
+    mailbox.index()
+    assert server.mail_move({"id": mid, "from": "INBOX", "to": "Work"}) == {"moved": True}
+    (moved,) = (mailbox.root / "Work" / "cur").iterdir()
+    assert moved.name == f"{base}:2,{flags}"
+    assert mailbox.listed("Work") == ["numbered"]
+
+
 def test_mail_move_refuses_an_unknown_folder_and_noop(mailbox):
     mid = mailbox.add("INBOX", subject="keep")
     mailbox.index()
