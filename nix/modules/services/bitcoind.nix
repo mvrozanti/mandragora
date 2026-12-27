@@ -58,6 +58,12 @@ in
     rpc.users.${rpcUser}.passwordHMAC = rpcPasswordHMAC;
   };
 
+  # Re-own the node datadir to m:users (it was bitcoind-main:bitcoind-main under
+  # the old system service; that user no longer exists). Recursive, one-time.
+  systemd.tmpfiles.rules = [
+    "z /persistent/bitcoin 0770 m users - -"
+  ];
+
   # The brain-wallet scan node is a USER service (no sudo): the btc.mvr.ac core
   # slider starts/stops it via `systemctl --user`, exactly like the scan itself.
   # Not auto-started (started by the control server when cores > 0).
