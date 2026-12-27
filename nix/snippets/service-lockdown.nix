@@ -133,14 +133,11 @@ let
         "${runtime}/pipewire-0"
         "${runtime}/pulse"
         "${runtime}/systemd/notify"
-        "${runtime}/mpd-bus"
       ];
       rw = [
         (p ".local/share/mpd")
         "${runtime}/mpd"
       ];
-      env = [ "DBUS_SYSTEM_BUS_ADDRESS=unix:path=${runtime}/mpd-bus/system" ];
-      needs = [ "mpd-bus.service" ];
       privateTmp = false; # the visualizer reads /tmp/mpd.fifo
     };
     ofin-ask.ro = [
@@ -287,7 +284,10 @@ let
         (p ".config/khal")
         (p ".local/share/calendars")
       ];
-      rw = [ (p ".local/share/khal") ];
+      rw = [
+        (p ".local/share/khal")
+        (p ".cache/khal")
+      ];
     };
     mandragora-chess-engine = { };
     mandragora-mpd-vis.privateTmp = false;

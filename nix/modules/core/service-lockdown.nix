@@ -198,7 +198,6 @@ in
 
   systemd.user.services = {
     service-bus = busFilter "service-bus" { session = unitCalls; };
-    mpd-bus = busFilter "mpd-bus" { system = [ "--talk=org.freedesktop.Avahi" ]; };
     phone-bus = busFilter "phone-bus" {
       session = unitCalls ++ [
         "--talk=org.freedesktop.Notifications"
