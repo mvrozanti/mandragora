@@ -10,10 +10,8 @@ in
     useRoutingFeatures = "client";
   };
 
-  # 8096 (filebrowser) and 11434 (ollama) are opened on tailscale0 by the
-  # hub-services framework, which trusts every tailnet peer. Only the VPS and
-  # the desktop itself need them (files.mvr.ac proxy + the LLM bots); drop the
-  # phone and kindle before the framework's accepts run. Loopback is unaffected.
+  # Ports the hub-services framework opens to every tailnet peer, closed again
+  # to the peers that have no business there.
   networking.firewall.extraCommands =
     lib.replaceStrings
       [ "PHONE_IP" "KINDLE_IP" "VPS_IP" ]
