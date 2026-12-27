@@ -1,6 +1,7 @@
 ---
 name: beware
-description: Be aware of another session whose goal or work probably touches this one. Loads a short digest taken from that session's own records, compares files, and messages it only when needed. Use when the user types /beware [session], or says another session, agent or window is working on something related.
+description: Explicit-only (/beware [session]). Loads a short digest of another session whose goal or work touches this one, taken from that session's own records, compares files, and messages it only when needed. Never load it on your own initiative; an uncommitted change or another worktree is not a reason to.
+disable-model-invocation: true
 argument-hint: "[session name or words from it] [--full]"
 allowed-tools: Bash(beware *)
 ---
