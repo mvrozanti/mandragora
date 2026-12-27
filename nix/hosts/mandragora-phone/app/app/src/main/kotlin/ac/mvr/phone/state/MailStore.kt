@@ -42,6 +42,8 @@ class MailStore(private val store: Store) {
     /** Messages a swipe armed for the trash: id to deadline; each moves on its own unless undone. */
     val trashing = MutableStateFlow<Map<String, Long>>(emptyMap())
 
+    val files = MailFiles(store)
+
     private var syncing = false
 
     /** Reads what the desktop already holds; a failure leaves the last answer standing. */

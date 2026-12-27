@@ -37,6 +37,15 @@ fun freshMail(before: MailState?, after: MailState): List<MailMessage> {
     return after.messages.filter { it.unread && it.date > newest }
 }
 
+/** What the app knows one file of one message by. */
+fun mailFileKey(id: String, part: String): String = "mail:$id:$part"
+
+/** What a file in a message is called: a picture in the text often has no name, and other apps go by the ending. */
+fun mailFileName(name: String, type: String, ending: String?): String {
+    val base = name.trim().ifEmpty { if (type.startsWith("image/")) "image" else "file" }
+    return if (fileEnding(base).isEmpty() && ending != null) "$base.$ending" else base
+}
+
 /** Reply subject: "Re: " once, whatever the original casing or spacing. */
 fun replySubject(subject: String): String {
     val base = subject.trim()

@@ -1,4 +1,5 @@
 import email
+import email.message
 import email.policy
 import json
 import os
@@ -1441,6 +1442,37 @@ def test_mail_message_reads_the_cc_for_reply_all(mailbox):
     mailbox.index()
     message = server.mail_message(mid)
     assert message is not None and message["cc"] == "Carol <carol@example.org>, Dan <dan@example.org>"
+
+
+def test_mail_message_lists_what_it_carries_and_serves_only_that(mailbox):
+    inner = email.message.EmailMessage()
+    inner["Subject"] = "inner"
+    inner.set_content("inner body")
+    inner.add_attachment(b"%PDF", maintype="application", subtype="pdf", filename="in.pdf")
+    message = email.message.EmailMessage()
+    message["From"], message["Subject"], message["Date"], message["Message-ID"] = "ana@example.org", "media", server.formatdate(), "<media@example.org>"
+    message.set_content("look")
+    message.add_attachment(PNG, maintype="image", subtype="png", filename="a.png")
+    message.add_attachment(b"moving picture", maintype="video", subtype="mp4", filename="clip.mp4")
+    message.add_attachment("a note", filename="note.txt")
+    message.add_attachment(b"sig", maintype="application", subtype="pgp-signature", filename="signature.asc")
+    message.add_attachment(inner)
+    (mailbox.root / "INBOX" / "cur" / "9.host:2,S").write_bytes(message.as_bytes())
+    mailbox.index()
+    shown = server.mail_message("media@example.org")
+    assert shown is not None
+    assert [image["name"] for image in shown["images"]] == ["a.png"]
+    assert [(file["name"], file["type"]) for file in shown["files"]] == [("clip.mp4", "video/mp4"), ("note.txt", "text/plain"), ("in.pdf", "application/pdf")]
+    assert server.mail_file("media@example.org", shown["images"][0]["part"]) == (PNG, "image/png")
+    assert server.mail_file("media@example.org", shown["files"][0]["part"]) == (b"moving picture", "video/mp4")
+    assert server.mail_file("media@example.org", shown["files"][2]["part"]) == (b"%PDF", "application/pdf")
+    assert server.mail_file("media@example.org", "1") is None
+    assert server.mail_file("gone@example.org", "2") is None
+
+
+def test_only_the_phone_fetches_a_mails_files():
+    assert server.phone_only("/api/mail/file", "GET")
+    assert server.phone_only("/api/mail/image", "GET")
 
 
 def test_mail_read_takes_the_unread_tag_off_the_message_and_the_folder(mailbox):

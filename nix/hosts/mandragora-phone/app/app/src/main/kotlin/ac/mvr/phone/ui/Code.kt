@@ -886,8 +886,9 @@ private fun EditingLine(onCancel: () -> Unit) {
     }
 }
 
+/** Hold for a menu at the finger. */
 @Composable
-private fun Held(actions: List<Pair<String, () -> Unit>>, onTap: (() -> Unit)? = null, content: @Composable () -> Unit) {
+internal fun Held(actions: List<Pair<String, () -> Unit>>, onTap: (() -> Unit)? = null, content: @Composable () -> Unit) {
     var at by remember { mutableStateOf<Offset?>(null) }
     var height by remember { mutableIntStateOf(0) }
     val haptic = LocalHapticFeedback.current

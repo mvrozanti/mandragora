@@ -4,6 +4,8 @@ import ac.mvr.phone.logic.TEXT_VIEW_BYTES
 import ac.mvr.phone.logic.fileEnding
 import ac.mvr.phone.logic.safeName
 import ac.mvr.phone.logic.textOf
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -73,7 +75,7 @@ class OpenedFiles(private val context: Context) {
 
     // The phone's app for the type or, when `choose` or none is set, Android's list without this app in it.
     fun view(at: Uri, name: String, mime: String?, choose: Boolean = false) {
-        val uri = if (at.scheme == "file") FileProvider.getUriForFile(context, context.packageName + ".opened", File(at.path.orEmpty())) else at
+        val uri = if (at.scheme == "file") lent(File(at.path.orEmpty())) else at
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         val list = Intent.createChooser(view, null)
             .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, OPEN_HERE)))
@@ -82,6 +84,22 @@ class OpenedFiles(private val context: Context) {
         val opened = (!choose && mime != null && start(view)) || start(list)
         if (!opened) throw IOException("no app on the phone opens $name")
     }
+
+    fun share(file: File, mime: String?) {
+        val uri = lent(file)
+        val send = Intent(Intent.ACTION_SEND).setType(mime ?: "*/*").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // Without the clip Android's list has no preview and may not be allowed to read the file.
+        send.clipData = ClipData.newRawUri(file.name, uri)
+        context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    fun copy(file: File, mime: String?) {
+        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: throw IOException("the phone has no clipboard")
+        clipboard.setPrimaryClip(ClipData(file.name, arrayOf(mime ?: "application/octet-stream"), ClipData.Item(lent(file))))
+    }
+
+    // The address under which other apps may read a file of this one's.
+    private fun lent(file: File): Uri = FileProvider.getUriForFile(context, context.packageName + ".opened", file)
 
     private companion object {
         const val DAY_MS = 24 * 3600_000L

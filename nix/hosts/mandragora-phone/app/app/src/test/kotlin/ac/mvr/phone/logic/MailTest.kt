@@ -39,6 +39,15 @@ class MailTest {
     }
 
     @Test
+    fun aFileInAMessageAlwaysHasANameWithAnEnding() {
+        assertEquals("clip.mp4", mailFileName("clip.mp4", "video/mp4", "mp4"))
+        assertEquals("image001.png", mailFileName("image001", "image/png", "png"))
+        assertEquals("image.jpg", mailFileName(" ", "image/jpeg", "jpg"))
+        assertEquals("file.pdf", mailFileName("", "application/pdf", "pdf"))
+        assertEquals("file", mailFileName("", "application/x-unheard-of", null))
+    }
+
+    @Test
     fun replyAllJoinsTheThreadAndDropsTheSender() {
         val message = MailMessageDetail(
             replyTo = "list@example.org",

@@ -85,7 +85,9 @@ MAIL_REFRESH_TIMEOUT = 120
 MAIL_SIGNAL_TTL = 5
 MAIL_LIST_LIMIT = 50
 MAIL_TEXT_MAX = 20000
-MAIL_IMAGE_MAX = 15 << 20
+MAIL_FILE_MAX = 64 << 20
+# A signature is proof for a mail program, not something to open.
+MAIL_SIGNATURES = ("application/pgp-signature", "application/pkcs7-signature", "application/x-pkcs7-signature")
 MAIL_INBOX = "INBOX"
 MAIL_ADDRESS = re.compile(r"^[^\s@<>-][^\s@<>]*@[^\s@<>]+$")
 mail_lock = threading.Lock()
@@ -124,7 +126,7 @@ PHONE_MEDIA_PHONE_PATHS = ("/api/phone/media/index", "/api/phone/media/jobs", "/
 PHONE_AUDIT_FILE = STATE_DIR / "phone-audit.json"
 PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward", "/api/media/retag": "only the phone edits song tags", "/api/mail/send": "only the phone sends mail as the operator", "/api/mail/refresh": "only the phone asks for new mail", "/api/mail/move": "only the phone moves mail", "/api/mail/read": "only the phone marks mail read"}
 # an extended public key reveals every address the wallet ever used, so only the phone may read them, not every node on the tailnet
-PHONE_ONLY_GETS = {"/api/money/keys": "only the phone reads the wallet keys", "/api/mail": "only the phone reads the operator's mail", "/api/mail/message": "only the phone reads the operator's mail", "/api/mail/image": "only the phone reads the operator's mail"}
+PHONE_ONLY_GETS = {"/api/money/keys": "only the phone reads the wallet keys", "/api/mail": "only the phone reads the operator's mail", "/api/mail/message": "only the phone reads the operator's mail", "/api/mail/image": "only the phone reads the operator's mail", "/api/mail/file": "only the phone reads the operator's mail"}
 NOTIFY_SEND = os.environ.get("PHONE_BRIDGE_NOTIFY_SEND", "notify-send")
 FORWARD_FILE = Path(os.environ.get("PHONE_BRIDGE_FORWARD_FILE") or STATE_DIR / "forward.json")
 FORWARD_CHANGED = ["pkill", "-RTMIN+16", "-x", r"(\.waybar-wrapped|waybar)"]
@@ -1150,40 +1152,53 @@ def mail_text(body) -> str:
     return plain or "\n\n".join(html_to_text(text) for text in _mail_texts(body, "text/html"))
 
 
-def _mail_images(node, out: list | None = None) -> list[dict]:
-    """The image parts carried by the message, inline and attached, with what fetches each one."""
-    if out is None:
-        out = []
+def _mail_parts(node) -> list[dict]:
+    """Every part of the message, those of a forwarded message included."""
     if isinstance(node, list):
-        for part in node:
-            _mail_images(part, out)
-    elif isinstance(node, dict):
-        content_type = str(node.get("content-type") or "").lower()
-        if content_type.startswith("image/"):
-            out.append({
-                "part": str(node.get("id") or ""),
-                "cid": str(node.get("content-id") or "").strip("<>"),
-                "type": content_type,
-                "name": str(node.get("filename") or ""),
-                "disposition": str(node.get("content-disposition") or "inline"),
-            })
-        for key in ("content", "body"):
-            child = node.get(key)
-            if isinstance(child, (list, dict)):
-                _mail_images(child, out)
-    return out
+        return [part for child in node for part in _mail_parts(child)]
+    if not isinstance(node, dict):
+        return []
+    own = [node] if "content-type" in node else []
+    return own + [part for key in ("content", "body") if isinstance(node.get(key), (list, dict)) for part in _mail_parts(node[key])]
 
 
-def mail_image(mid: str, part: str) -> tuple[bytes, str] | None:
-    """The bytes and type of one image part, only when that part is an image of that message."""
-    found = _notmuch_messages("--include-html", 'id:"{}"'.format(mid.replace('"', '""')))
+def _mail_file(node: dict) -> dict:
+    return {
+        "part": str(node.get("id") or ""),
+        "cid": str(node.get("content-id") or "").strip("<>"),
+        "type": str(node.get("content-type") or "").lower(),
+        "name": str(node.get("filename") or ""),
+        "disposition": str(node.get("content-disposition") or "inline"),
+    }
+
+
+def _mail_images(body) -> list[dict]:
+    """The image parts carried by the message, inline and attached, with what fetches each one."""
+    return [file for file in map(_mail_file, _mail_parts(body)) if file["type"].startswith("image/")]
+
+
+def _mail_files(body) -> list[dict]:
+    """Everything else the message carries as a file; a forwarded message is read as text, so only its own files are listed."""
+    return [
+        file for file in map(_mail_file, _mail_parts(body))
+        if (file["name"] or file["disposition"] == "attachment")
+        and not file["type"].startswith(("image/", "multipart/", "message/"))
+        and file["type"] not in MAIL_SIGNATURES
+    ]
+
+
+def mail_file(mid: str, part: str) -> tuple[bytes, str] | None:
+    """The bytes and type of one image or file, only when the message lists that part."""
+    wanted = 'id:"{}"'.format(mid.replace('"', '""'))
+    found = _notmuch_messages("--include-html", wanted)
     if not found:
         return None
-    hit = next((image for image in _mail_images(found[0].get("body")) if image["part"] == part), None)
+    body = found[0].get("body")
+    hit = next((file for file in _mail_images(body) + _mail_files(body) if file["part"] == part), None)
     if hit is None:
         return None
-    raw = _notmuch_bytes("show", "--format=raw", "--part", part, 'id:"{}"'.format(mid.replace('"', '""')))
-    if not raw or len(raw) > MAIL_IMAGE_MAX:
+    raw = _notmuch_bytes("show", "--format=raw", "--part", part, wanted, timeout=60)
+    if not raw or len(raw) > MAIL_FILE_MAX:
         return None
     return raw, hit["type"]
 
@@ -1201,6 +1216,7 @@ def mail_message(mid: str) -> dict | None:
         "self": MAIL_ACCOUNT,
         "text": mail_text(found[0].get("body"))[:MAIL_TEXT_MAX],
         "images": _mail_images(found[0].get("body")),
+        "files": _mail_files(found[0].get("body")),
     }
 
 
@@ -2708,14 +2724,14 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json({"error": "the message is not there"}, 404)
                 else:
                     self.send_json(found)
-            elif url.path == "/api/mail/image":
+            elif url.path in ("/api/mail/file", "/api/mail/image"):  # /image is what an app not updated yet asks for
                 mid = query.get("id") or ""
                 part = query.get("part") or ""
-                found = mail_image(mid, part) if mid and part else None
+                found = mail_file(mid, part) if mid and part else None
                 if not mid or not part:
                     self.send_json({"error": "id and part required"}, 400)
                 elif found is None:
-                    self.send_json({"error": "no such image"}, 404)
+                    self.send_json({"error": "the message has no such file"}, 404)
                 else:
                     self.send_bytes(found[0], found[1])
             elif url.path == "/api/hub":

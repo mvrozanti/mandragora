@@ -40,11 +40,13 @@ data class MailMessageDetail(
     val subject: String = "",
     val date: Double = 0.0,
     val text: String = "",
-    val images: List<MailImage> = emptyList(),
+    val images: List<MailFile> = emptyList(),
+    val files: List<MailFile> = emptyList(),
 )
 
+/** A picture or a file the message itself carries; `part` is what fetches it. */
 @Serializable
-data class MailImage(
+data class MailFile(
     val part: String = "",
     val cid: String = "",
     val type: String = "",

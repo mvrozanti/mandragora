@@ -288,13 +288,11 @@ private fun MailMessageView(store: Store, id: String?, reachable: Boolean, onBac
                 SelectionContainer(modifier = Modifier.padding(top = 10.dp)) {
                     if (message.text.isNotBlank()) {
                         Text(message.text, style = MaterialTheme.typography.bodyLarge)
-                    } else if (message.images.isEmpty()) {
+                    } else if (message.images.isEmpty() && message.files.isEmpty()) {
                         Text("this message has no text", style = MaterialTheme.typography.bodyLarge)
                     }
                 }
-                if (message.images.isNotEmpty()) {
-                    MailImages(store, message.id, message.images)
-                }
+                MailMedia(store, message)
             }
         }
         Row(
