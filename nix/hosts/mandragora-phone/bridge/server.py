@@ -966,7 +966,7 @@ def money_keys() -> tuple[dict, int]:
 
 
 def start_money_refresh() -> dict:
-    subprocess.run(["systemctl", "--user", "start", "--no-block", MONEY_REFRESH_UNIT], check=True, timeout=5)
+    subprocess.run([SYSTEMCTL, "--user", "start", "--no-block", MONEY_REFRESH_UNIT], check=True, timeout=5)
     return {"started": True}
 
 

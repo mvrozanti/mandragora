@@ -39,25 +39,56 @@ let
       "Subscribe"
       "Unsubscribe"
     ]
-    ++ map (method: "--call=${manager}=org.freedesktop.DBus.Properties.${method}@/*") [
+    ++ properties manager "/*" [
       "Get"
       "GetAll"
     ]
     ++ [ "--broadcast=${manager}=*@/*" ];
 
-  busFilter = name: rules: {
-    description = "Filtered session bus for sandboxed services (${name})";
+  properties =
+    name: path: methods:
+    map (method: "--call=${name}=org.freedesktop.DBus.Properties.${method}@${path}") methods;
+
+  login = "org.freedesktop.login1";
+  powerCalls =
+    map (method: "--call=${login}=${login}.Manager.${method}@/org/freedesktop/login1") [
+      "CanReboot"
+      "CanPowerOff"
+      "ListInhibitors"
+      "Reboot"
+      "RebootWithFlags"
+      "PowerOff"
+      "PowerOffWithFlags"
+      "SetWallMessage"
+    ]
+    ++ properties login "/*" [
+      "Get"
+      "GetAll"
+    ];
+
+  busFilter = name: buses: {
+    description = "Filtered message bus for sandboxed services (${name})";
     wantedBy = [ "default.target" ];
     unitConfig.ConditionUser = "m";
     serviceConfig = {
       ExecStart = lib.escapeShellArgs (
-        [
-          "${pkgs.xdg-dbus-proxy}/bin/xdg-dbus-proxy"
-          "unix:path=/run/user/${uid}/bus"
-          "/run/user/${uid}/${name}/bus"
-          "--filter"
-        ]
-        ++ rules
+        [ "${pkgs.xdg-dbus-proxy}/bin/xdg-dbus-proxy" ]
+        ++ lib.optionals (buses ? session) (
+          [
+            "unix:path=/run/user/${uid}/bus"
+            "/run/user/${uid}/${name}/bus"
+            "--filter"
+          ]
+          ++ buses.session
+        )
+        ++ lib.optionals (buses ? system) (
+          [
+            "unix:path=/run/dbus/system_bus_socket"
+            "/run/user/${uid}/${name}/system"
+            "--filter"
+          ]
+          ++ buses.system
+        )
       );
       RuntimeDirectory = name;
       RuntimeDirectoryMode = "0700";
@@ -166,14 +197,21 @@ in
   };
 
   systemd.user.services = {
-    service-bus = busFilter "service-bus" unitCalls;
-    phone-bus = busFilter "phone-bus" (
-      unitCalls
-      ++ [
+    service-bus = busFilter "service-bus" { session = unitCalls; };
+    mpd-bus = busFilter "mpd-bus" { system = [ "--talk=org.freedesktop.Avahi" ]; };
+    phone-bus = busFilter "phone-bus" {
+      session = unitCalls ++ [
         "--talk=org.freedesktop.Notifications"
         "--talk=org.mpris.MediaPlayer2.*"
-      ]
-    );
+      ];
+      system =
+        powerCalls
+        ++ properties "org.bluez" "/org/bluez/*" [
+          "Get"
+          "GetAll"
+          "Set"
+        ];
+    };
 
     clickhouse-docker = {
       description = "Docker filter for the chess backend: its own database container and no other";
@@ -243,5 +281,7 @@ in
     "d %t/mpd 0755 - - -"
     "d %t/rgb-control 0700 - - -"
     "f %t/mandragora-switch.lock 0644 - - -"
+    "d %h/.local/state/emotion-web/uv-cache 0700 - - -"
+    "d %h/.local/state/emotion-web/venv 0755 - - -"
   ];
 }

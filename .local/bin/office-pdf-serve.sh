@@ -16,6 +16,6 @@ cat > "$work/in/$name"
   --proc /proc --dev /dev --tmpfs /tmp --dir /tmp/home \
   --setenv HOME /tmp/home --setenv PATH "$OFFICE_PDF_PATH" --setenv LANG C.UTF-8 \
   --ro-bind "$work/in" /tmp/in --bind "$work/out" /tmp/out \
-  "$OFFICE_PDF_SOFFICE" -env:UserInstallation=file:///tmp/home/profile --headless --norestore --nolockcheck --convert-to pdf --outdir /tmp/out "/tmp/in/$name" >/dev/null 2>&1 </dev/null
+  "$OFFICE_PDF_SOFFICE" -env:UserInstallation=file:///tmp/home/profile --headless --norestore --nolockcheck --convert-to pdf --outdir /tmp/out "/tmp/in/$name" >/dev/null 2>&1 </dev/null || true # its launcher exits 1 after a good conversion
 made="$work/out/${name%.*}.pdf"
 [ -f "$made" ] && [ ! -L "$made" ] && cat -- "$made"

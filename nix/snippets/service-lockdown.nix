@@ -20,6 +20,7 @@ let
     "/run/libvirt"
     "/run/containerd"
     "/run/ydotoold"
+    "/run/dbus/system_bus_socket" # can raise a password prompt on the desktop
     "/dev/uinput"
     "/dev/input"
     "/tmp/.X11-unix"
@@ -29,7 +30,6 @@ let
     ro = [ ];
     rw = [ ];
     hide = [ ];
-    systemBus = false;
     unitControl = false;
     privateTmp = true;
     env = [ ];
@@ -79,11 +79,20 @@ let
     emotion-web = {
       ro = [
         (p ".local/share/uv")
+        (p ".cache/essentia")
+        (p ".cache/huggingface")
+        (p ".cache/laion_clap")
         gpuLock
       ];
-      rw = [ (p "Music") ];
+      # uv rebuilds the environment whenever nixpkgs moves Python, so the jobs get
+      # one of their own over .venv: m runs the original outside the sandbox.
+      rw = [
+        (p "Music")
+        (p ".local/state/emotion-web/uv-cache")
+        "${p ".local/state/emotion-web/venv"}:${p "Music/.emotion/.venv"}"
+      ];
+      env = [ "UV_CACHE_DIR=${p ".local/state/emotion-web/uv-cache"}" ];
       lock = map (f: p "Music/.emotion/${f}") [
-        ".venv"
         "embed.py"
         "map.sh"
         "overnight.sh"
@@ -124,12 +133,14 @@ let
         "${runtime}/pipewire-0"
         "${runtime}/pulse"
         "${runtime}/systemd/notify"
+        "${runtime}/mpd-bus"
       ];
       rw = [
         (p ".local/share/mpd")
         "${runtime}/mpd"
       ];
-      systemBus = true; # announces itself through avahi
+      env = [ "DBUS_SYSTEM_BUS_ADDRESS=unix:path=${runtime}/mpd-bus/system" ];
+      needs = [ "mpd-bus.service" ];
       privateTmp = false; # the visualizer reads /tmp/mpd.fifo
     };
     ofin-ask.ro = [
@@ -160,10 +171,12 @@ let
         "${runtime}/mandragora-switch.lock"
       ];
       lock = [ (p "Music/.emotion") ];
-      env = [ "DBUS_SESSION_BUS_ADDRESS=unix:path=${runtime}/phone-bus/bus" ];
+      env = [
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=${runtime}/phone-bus/bus"
+        "DBUS_SYSTEM_BUS_ADDRESS=unix:path=${runtime}/phone-bus/system"
+      ];
       needs = [ "phone-bus.service" ];
       secrets = true;
-      systemBus = true; # reboot, power-off and bluetooth
     };
     slither-io = {
       ro = [ (p "Projects/slither-io-simulator") ];
@@ -232,6 +245,7 @@ let
         (p "Music")
         (p "Videos")
         (p ".cache/yt-dlp")
+        (p ".local/state/ytdl-web")
       ];
       lock = [ (p "Music/.emotion") ];
     };
@@ -318,7 +332,6 @@ let
           PrivateTmp = if u.privateTmp then "yes" else "no";
           InaccessiblePaths =
             map (r: "-${r}") routesToRoot
-            ++ lib.optional (!u.systemBus) "-/run/dbus/system_bus_socket"
             ++ lib.optional (!u.secrets) "-/run/secrets.d"
             ++ lib.optional u.wholeHome "-/run/user"
             ++ map (h: "-${h}") u.hide;
