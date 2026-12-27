@@ -50,7 +50,7 @@ SYSTEMCTL = shutil.which("systemctl") or "/run/current-system/sw/bin/systemctl"
 OPENRGB_HOST = os.environ.get("OPENRGB_SERVER_HOST", "127.0.0.1")
 OPENRGB_PORT = int(os.environ.get("OPENRGB_SERVER_PORT", "6742"))
 WRITE_LOCK = "/tmp/openrgb-write.lock"
-PAUSE_SENTINEL = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000")) / "rgb-control-paused"
+PAUSE_SENTINEL = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000")) / "rgb-control" / "paused"
 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "rgb-control"
 STATE_FILE = STATE_DIR / "state.json"

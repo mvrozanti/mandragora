@@ -15,7 +15,9 @@ in
   # the desktop itself need them (files.mvr.ac proxy + the LLM bots); drop the
   # phone and kindle before the framework's accepts run. Loopback is unaffected.
   networking.firewall.extraCommands =
-    lib.replaceStrings [ "PHONE_IP" "KINDLE_IP" ] [ tailnet.phone.ip tailnet.kindle.ip ]
+    lib.replaceStrings
+      [ "PHONE_IP" "KINDLE_IP" "VPS_IP" ]
+      [ tailnet.phone.ip tailnet.kindle.ip tailnet.vps.ip ]
       (builtins.readFile ../../snippets/tailnet-restrict.sh);
 
   networking.hosts.${tailnet.vps.ip} = [

@@ -80,7 +80,7 @@ in
     description = "Re-grab the keyboard once rgb-control has released it";
     wantedBy = [ "default.target" ];
     pathConfig = {
-      PathChanged = "%t/rgb-control.stopped";
+      PathChanged = "%t/rgb-control/stopped";
       Unit = "keyleds-recover.service";
     };
   };

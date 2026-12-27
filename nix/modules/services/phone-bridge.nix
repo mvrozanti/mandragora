@@ -22,15 +22,22 @@ let
     name = "office-pdf";
     runtimeInputs = [
       pkgs.coreutils
-      pkgs.systemd
+      pkgs.socat
     ];
-    runtimeEnv = {
-      OFFICE_PDF_BWRAP = "${pkgs.bubblewrap}/bin/bwrap";
-      OFFICE_PDF_SOFFICE = "${pkgs.libreoffice}/bin/soffice";
-      OFFICE_PDF_PATH = "${pkgs.bash}/bin:${pkgs.coreutils}/bin";
-    };
+    runtimeEnv.OFFICE_PDF_SOCKET = "/run/user/1000/office-pdf/socket";
     text = builtins.readFile ../../../.local/bin/office-pdf.sh;
   };
+  # The bridge is sandboxed (service-lockdown.nix): no Wayland socket, which would
+  # let it type into the session, and only a filtered bus.
+  clipboard =
+    direction: how:
+    pkgs.writeShellScript "phone-clipboard-${direction}" ''
+      exec ${pkgs.socat}/bin/socat -t5 ${how} UNIX-CONNECT:/run/user/1000/phone-clipboard/${direction}
+    '';
+  systemctl = pkgs.writeShellScript "phone-bridge-systemctl" ''
+    unset XDG_RUNTIME_DIR
+    exec ${pkgs.systemd}/bin/systemctl "$@"
+  '';
   phoneMedia = pkgs.writeShellApplication {
     name = "phone-media";
     runtimeInputs = [
@@ -91,13 +98,15 @@ in
         pkgs.wireplumber
         pkgs.playerctl
         pkgs.libnotify
-        pkgs.wl-clipboard
         "/run/current-system/sw"
         "/etc/profiles/per-user/m"
       ];
       environment = {
         PHONE_BRIDGE_HOST = "0.0.0.0";
         PHONE_BRIDGE_PORT = "6688";
+        PHONE_BRIDGE_WL_PASTE = "${clipboard "paste" "-"}";
+        PHONE_BRIDGE_WL_COPY = "${clipboard "copy" "-u -"}";
+        PHONE_BRIDGE_SYSTEMCTL = "${systemctl}";
         PHONE_BRIDGE_OFFICE_PDF = "${officePdf}/bin/office-pdf";
         PHONE_BRIDGE_MUSIC_DIR = "/home/m/Music";
         PHONE_BRIDGE_STATE = stateDir;

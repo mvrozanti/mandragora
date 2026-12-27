@@ -936,7 +936,7 @@ def read_money_cache() -> dict | None:
 
 def unit_state(unit: str) -> str:
     try:
-        done = subprocess.run(["systemctl", "--user", "is-active", unit], capture_output=True, text=True, timeout=5)
+        done = subprocess.run([SYSTEMCTL, "--user", "is-active", unit], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         return "unknown"
     return done.stdout.strip() or "unknown"
@@ -1627,9 +1627,10 @@ def kill_unit(body: dict) -> dict:
         raise ValueError("protected unit")
     name, procs = unit_label(cg)
     killfile = cg / "cgroup.kill"
-    if killfile.exists():
+    # The bridge's sandbox sees cgroups read-only, or it could walk out of its slice.
+    try:
         killfile.write_text("1")
-    else:
+    except OSError:
         for pid in (cg / "cgroup.procs").read_text().split():
             try:
                 os.kill(int(pid), signal.SIGKILL)

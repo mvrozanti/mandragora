@@ -35,7 +35,7 @@ in
         User = "m";
         Group = "users";
         ExecStart = "${pyEnv}/bin/python ${src}";
-        ExecStopPost = "-${pkgs.coreutils}/bin/touch /run/user/1000/rgb-control.stopped";
+        ExecStopPost = "-${pkgs.coreutils}/bin/touch /run/user/1000/rgb-control/stopped";
         Restart = "on-failure";
         RestartSec = "5s";
       };

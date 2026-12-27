@@ -4,6 +4,7 @@ import mimetypes
 import os
 import re
 import shutil
+import socket
 import signal
 import subprocess
 import sys
@@ -27,8 +28,7 @@ STATIC_DIR = Path(os.environ.get("YTDL_STATIC_DIR", Path(__file__).resolve().par
 THEME_URL = os.environ.get("YTDL_THEME_URL", "http://127.0.0.1:6684/api/theme?colors=1")
 YT_DLP = os.environ.get("YTDL_YT_DLP", shutil.which("yt-dlp") or "yt-dlp")
 FFMPEG_LOCATION = os.environ.get("YTDL_FFMPEG_LOCATION", "")
-CLAUDE_BIN = os.environ.get("YTDL_CLAUDE", shutil.which("claude") or "claude")
-TAG_MODEL = os.environ.get("YTDL_TAG_MODEL", "haiku")
+TAG_SOCKET = os.environ.get("YTDL_TAG_SOCKET", "")
 DEVICE_FILE_TTL = int(os.environ.get("YTDL_JOB_TTL", "86400"))
 MAX_JOBS = 200
 PERSISTED_LOG_LINES = 20
@@ -54,15 +54,6 @@ PERSISTED = (
     "name", "filename", "filepath", "title", "artist", "exit_code",
 )
 
-TAG_SCHEMA = '{"type":"object","properties":{"is_music":{"type":"boolean"},"title":{"type":"string"},"artist":{"type":"string"}},"required":["is_music","title","artist"]}'
-TAG_PROMPT = (
-    "Extract the song title and performing artist from this YouTube video title. "
-    "Strip junk like '(Official Video)', '[HD]', 'Lyrics', channel names. "
-    "Fill artist only when the title itself names the performer; never guess it or use what you know "
-    "about who recorded a song. If the title names no artist, set artist to an empty string. "
-    "If it is not a song (lecture, talk, podcast, video essay, news), set is_music to false "
-    "and artist to an empty string; never answer with a placeholder such as 'Unknown'. Title: "
-)
 CHANNEL_SUFFIX_RE = re.compile(r"\s*(-\s*topic|vevo)\s*$", re.I)
 PLACEHOLDER_ARTIST_RE = re.compile(r"^\W*(unknown( artist)?|n/?a|none|null|various( artists)?|not a (song|music)\b.*)\W*(\(.*\))?\W*$", re.I)
 
@@ -176,25 +167,31 @@ def channel_artist(channel):
     return real_artist(CHANNEL_SUFFIX_RE.sub("", channel or ""))
 
 
+def ask_tagger(title):
+    with socket.socket(socket.AF_UNIX) as conn:
+        conn.settimeout(120)
+        conn.connect(TAG_SOCKET)
+        conn.sendall(title.encode("utf-8"))
+        conn.shutdown(socket.SHUT_WR)
+        with conn.makefile("r", encoding="utf-8") as reply:
+            return reply.read().strip()
+
+
 def tag_mp3(job):
     path = Path(job.get("filepath") or "")
     if not path.is_file():
         return
     raw = path.stem
     try:
-        proc = subprocess.run(
-            [CLAUDE_BIN, "-p", "--model", TAG_MODEL, "--output-format", "json",
-             "--json-schema", TAG_SCHEMA, TAG_PROMPT + raw],
-            capture_output=True, text=True, timeout=120,
-        )
+        answer = ask_tagger(raw)
     except Exception as exc:
         job["log"].append(f"tag: claude failed: {exc!r}")
         return
-    if proc.returncode != 0:
-        job["log"].append(f"tag: claude exit {proc.returncode}: {proc.stderr.strip()[:200]}")
+    if not answer:
+        job["log"].append("tag: claude gave no answer; see journalctl --user -u 'ytdl-tag@*'")
         return
     try:
-        data = json.loads(proc.stdout)
+        data = json.loads(answer)
         so = data.get("structured_output") or {}
         title = so.get("title")
         artist = real_artist(so.get("artist"))
@@ -203,7 +200,7 @@ def tag_mp3(job):
         job["log"].append(f"tag: parse failed: {exc!r}")
         return
     if not is_music:
-        job["log"].append(f"tag: skipped, not a song: {proc.stdout.strip()[:200]}")
+        job["log"].append(f"tag: skipped, not a song: {answer[:200]}")
         return
     source = "title"
     if not artist:
@@ -212,7 +209,7 @@ def tag_mp3(job):
         job["log"].append("tag: skipped, no artist in the title and no channel name")
         return
     if not title:
-        job["log"].append(f"tag: empty title: {proc.stdout.strip()[:200]}")
+        job["log"].append(f"tag: empty title: {answer[:200]}")
         return
     ffmpeg = os.path.join(FFMPEG_LOCATION, "ffmpeg") if FFMPEG_LOCATION else "ffmpeg"
     tmp = path.with_suffix(".tagged.mp3")

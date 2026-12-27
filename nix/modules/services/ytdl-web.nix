@@ -53,14 +53,12 @@ in
         YTDL_STATIC_DIR = "${staticDir}";
         YTDL_YT_DLP = "${pkgs.yt-dlp}/bin/yt-dlp";
         YTDL_FFMPEG_LOCATION = "${pkgs.ffmpeg}/bin";
-        YTDL_CLAUDE = "${pkgs.claude-code}/bin/claude";
-        YTDL_TAG_MODEL = "haiku";
+        YTDL_TAG_SOCKET = "/run/user/1000/ytdl-tag/socket";
       };
       path = [
         pkgs.yt-dlp
         pkgs.ffmpeg
         pkgs.coreutils
-        pkgs.claude-code
         pkgs.bash
       ];
       serviceConfig = {

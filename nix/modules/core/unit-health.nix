@@ -116,69 +116,78 @@ let
   };
 in
 {
-  environment.systemPackages = [ report ];
-
-  systemd.packages = [ dropins ];
-
-  systemd.tmpfiles.rules = [
-    "d ${systemDir} 0755 root root -"
-  ];
-
-  systemd.services."unit-health-failed@" = handler "failed";
-  systemd.services."unit-health-recovered@" = handler "recovered";
-  systemd.user.services."unit-health-failed@" = userHandler "failed";
-  systemd.user.services."unit-health-recovered@" = userHandler "recovered";
-
-  systemd.services.unit-health-sweep = sweep;
-  systemd.timers.unit-health-sweep = sweepTimer;
-  systemd.user.services.unit-health-sweep = lib.recursiveUpdate sweep {
-    unitConfig.ConditionUser = "m";
-  };
-  systemd.user.timers.unit-health-sweep = sweepTimer;
-
-  systemd.services.user-manager-probe = {
-    description = "Page when the primary user's systemd manager stops answering";
-    serviceConfig = {
-      Type = "oneshot";
-      User = "m";
-      Environment = "XDG_RUNTIME_DIR=/run/user/1000";
-      ExecStart = "${userManagerProbe}/bin/user-manager-probe";
-      TimeoutStartSec = "1min";
-    };
+  options.mandragora.unitHealthStamp = lib.mkOption {
+    type = lib.types.str;
+    readOnly = true;
+    default = "${stamp}/bin/unit-health-stamp";
+    description = "Command a unit runs on stop to record that it was healthy.";
   };
 
-  systemd.timers.user-manager-probe = {
-    description = "Probe the primary user's systemd manager every 5 minutes";
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnBootSec = "5min";
-      OnUnitActiveSec = "5min";
-    };
-  };
+  config = {
+    environment.systemPackages = [ report ];
 
-  systemd.user.services.unit-health-publish = {
-    description = "Publish timer freshness for the watch.mvr.ac dead-man check";
-    unitConfig.ConditionUser = "m";
-    path = [
-      pkgs.rsync
-      pkgs.openssh
-      systemctl
+    systemd.packages = [ dropins ];
+
+    systemd.tmpfiles.rules = [
+      "d ${systemDir} 0755 root root -"
     ];
-    environment.UNIT_HEALTH_SYSTEM_DIR = systemDir;
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = "${report}/bin/unit-health-report";
-      Nice = 19;
-      TimeoutStartSec = "5min";
-    };
-  };
 
-  systemd.user.timers.unit-health-publish = {
-    description = "Publish timer freshness every 15 minutes";
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnBootSec = "3min";
-      OnUnitActiveSec = "15min";
+    systemd.services."unit-health-failed@" = handler "failed";
+    systemd.services."unit-health-recovered@" = handler "recovered";
+    systemd.user.services."unit-health-failed@" = userHandler "failed";
+    systemd.user.services."unit-health-recovered@" = userHandler "recovered";
+
+    systemd.services.unit-health-sweep = sweep;
+    systemd.timers.unit-health-sweep = sweepTimer;
+    systemd.user.services.unit-health-sweep = lib.recursiveUpdate sweep {
+      unitConfig.ConditionUser = "m";
+    };
+    systemd.user.timers.unit-health-sweep = sweepTimer;
+
+    systemd.services.user-manager-probe = {
+      description = "Page when the primary user's systemd manager stops answering";
+      serviceConfig = {
+        Type = "oneshot";
+        User = "m";
+        Environment = "XDG_RUNTIME_DIR=/run/user/1000";
+        ExecStart = "${userManagerProbe}/bin/user-manager-probe";
+        TimeoutStartSec = "1min";
+      };
+    };
+
+    systemd.timers.user-manager-probe = {
+      description = "Probe the primary user's systemd manager every 5 minutes";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "5min";
+        OnUnitActiveSec = "5min";
+      };
+    };
+
+    systemd.user.services.unit-health-publish = {
+      description = "Publish timer freshness for the watch.mvr.ac dead-man check";
+      unitConfig.ConditionUser = "m";
+      path = [
+        pkgs.rsync
+        pkgs.openssh
+        systemctl
+      ];
+      environment.UNIT_HEALTH_SYSTEM_DIR = systemDir;
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${report}/bin/unit-health-report";
+        Nice = 19;
+        TimeoutStartSec = "5min";
+      };
+    };
+
+    systemd.user.timers.unit-health-publish = {
+      description = "Publish timer freshness every 15 minutes";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "3min";
+        OnUnitActiveSec = "15min";
+      };
     };
   };
 }
