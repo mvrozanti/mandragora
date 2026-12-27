@@ -16,6 +16,16 @@ let
       -stdinrpcpass \
       "$@" < ${config.sops.secrets."bitcoin/rpc_password".path}
   '';
+  execLine = argv: lib.replaceStrings [ "$" ] [ "$$" ] (lib.escapeShellArgs argv);
+  bitcoindArgs = [
+    "-datadir=/persistent/bitcoin"
+    "-pid=/persistent/bitcoin/bitcoind.pid"
+    "-prune=550"
+    "-dbcache=4000"
+    "-server"
+    "-par=1"
+    "-rpcauth=${rpcUser}:${rpcPasswordHMAC}"
+  ];
 in
 {
   sops.secrets."bitcoin/jade_xpub" = {
@@ -40,18 +50,29 @@ in
     mode = "0400";
   };
 
-  systemd.services.bitcoind-main.wantedBy = lib.mkForce [ ];
-
+  # btc-wealth-flow reads config.services.bitcoind.main.rpc.users.m.passwordHMAC
+  # for its own scan node's -rpcauth. Keep that option set but enable=false so
+  # no SYSTEM bitcoind unit is created (the user unit above is the real node).
   services.bitcoind.main = {
-    enable = true;
-    dataDir = "/persistent/bitcoin";
-    prune = 550;
-    dbCache = 4000;
+    enable = false;
     rpc.users.${rpcUser}.passwordHMAC = rpcPasswordHMAC;
-    extraCmdlineOptions = [
-      "-server"
-      "-par=1"
-    ];
+  };
+
+  # The brain-wallet scan node is a USER service (no sudo): the btc.mvr.ac core
+  # slider starts/stops it via `systemctl --user`, exactly like the scan itself.
+  # Not auto-started (started by the control server when cores > 0).
+  systemd.user.services.bitcoind-main = {
+    description = "Bitcoin daemon (brain-wallet scan node)";
+    unitConfig.ConditionUser = "m";
+    serviceConfig = {
+      ExecStart = execLine ([ "${pkgs.bitcoind}/bin/bitcoind" ] ++ bitcoindArgs);
+      Restart = "on-failure";
+      RestartSec = "10s";
+      TimeoutStopSec = "10min";
+      MemoryHigh = "4G";
+      MemoryMax = "5G";
+      MemorySwapMax = "0";
+    };
   };
 
   environment.systemPackages = [ bitcoinCli ];
