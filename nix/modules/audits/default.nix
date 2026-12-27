@@ -30,6 +30,19 @@ in
 
   environment.systemPackages = [ strayscli ];
 
+  system.checks = [
+    (pkgs.runCommand "health-check-test"
+      {
+        nativeBuildInputs = [
+          pkgs.python3
+          pkgs.gawk
+          pkgs.util-linux
+        ];
+      }
+      "python3 ${../../snippets/test_health_check.py} ${../../../.local/bin/health-check.sh} && touch $out"
+    )
+  ];
+
   systemd.tmpfiles.rules = [
     "d /persistent/logs/strays 0755 root root -"
   ];

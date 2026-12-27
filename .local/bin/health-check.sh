@@ -35,7 +35,7 @@ done < <(df --output=pcent,target | tail -n +2 | grep -v "^[[:space:]]*$")
 
 dead_mounts=0
 checked_mounts=0
-while IFS=' ' read -r target options source; do
+while IFS=' ' read -r target options fstype source; do
   case "$source" in *\[*) continue ;; esac
   checked_mounts=$((checked_mounts + 1))
   case ",${options}," in
@@ -45,11 +45,15 @@ while IFS=' ' read -r target options source; do
       continue
       ;;
   esac
-  if ! timeout 5 ls -A "$target" >/dev/null 2>&1; then
+  # The first listing after a boot waits for Google: 22 to 69 s measured, once the
+  # cache is warm it is instant. A local disk that needs 5 s is broken.
+  limit=5
+  [ "$fstype" = fuse.rclone ] && limit=180
+  if ! timeout "$limit" ls -A "$target" >/dev/null 2>&1; then
     warn "mount ${target} unreadable"
     dead_mounts=$((dead_mounts + 1))
   fi
-done < <(findmnt -rn -o TARGET,OPTIONS,SOURCE -t ext4,btrfs,xfs,vfat,exfat,ntfs3,fuse.rclone)
+done < <(findmnt -rn -o TARGET,OPTIONS,FSTYPE,SOURCE -t ext4,btrfs,xfs,vfat,exfat,ntfs3,fuse.rclone)
 [ "$dead_mounts" -eq 0 ] && log "OK   all ${checked_mounts} mounts readable"
 
 for dev in /dev/nvme* /dev/sd* /dev/vd*; do
@@ -76,22 +80,32 @@ port_count=$(ss -tlnp 2>/dev/null | tail -n +2 | wc -l)
 log "INFO ${port_count} TCP listening sockets active"
 
 if command -v sensors &>/dev/null; then
+  chip=""
   while IFS= read -r line; do
-    case "$line" in *:*) ;; *) continue ;; esac
+    case "$line" in
+      *:*) ;;
+      "" | [[:space:]]*) continue ;;
+      *) chip="$line"; continue ;;
+    esac
     temp=$(echo "$line" | grep -oE '[0-9]+\.[0-9]+.C' | grep -oE '[0-9]+\.[0-9]+' | head -1 || true)
     label=$(echo "$line" | awk -F: '{print $1}' | xargs)
     [ -z "$temp" ] && continue
     high=$(echo "$line" | grep -oE 'high[[:space:]]*=[[:space:]]*\+?[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+' | head -1 || true)
     [ -n "$high" ] && [ "${high%.*}" -gt 200 ] && continue
     temp_int=${temp%.*}
-    if [ "$temp_int" -ge 90 ]; then
+    # The CPU boosts until it reaches its 95°C limit and holds there by design, so
+    # only a reading past that limit is a fault. The board chip repeats the CPU's.
+    max=90
+    case "$chip" in k10temp-* | gigabyte_wmi-*) max=100 ;; esac
+    label="${chip%%-*} ${label}"
+    if [ "$temp_int" -ge "$max" ]; then
       warn "thermal ${label} at ${temp}°C"
     elif [ "$temp_int" -ge 75 ]; then
       log "INFO thermal ${label} at ${temp}°C (elevated)"
     else
       log "OK   thermal ${label} at ${temp}°C"
     fi
-  done < <(sensors 2>/dev/null | grep -E '[0-9]+\.[0-9]+' || true)
+  done < <(sensors 2>/dev/null || true)
 else
   log "INFO sensors not available"
 fi
