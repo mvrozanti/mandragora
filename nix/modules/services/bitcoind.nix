@@ -59,10 +59,10 @@ in
   };
 
   # Re-own the node datadir to m:users (it was bitcoind-main:bitcoind-main under
-  # the old system service; that user no longer exists). Recursive, one-time.
-  systemd.tmpfiles.rules = [
-    "z /persistent/bitcoin 0770 m users - -"
-  ];
+  # the old system service; that user no longer exists). Recursive chown.
+  system.activationScripts.btcScanDatadir = lib.stringAfter [ "users" ] ''
+    chown -R m:users /persistent/bitcoin
+  '';
 
   # The brain-wallet scan node is a USER service (no sudo): the btc.mvr.ac core
   # slider starts/stops it via `systemctl --user`, exactly like the scan itself.
