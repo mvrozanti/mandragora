@@ -123,8 +123,7 @@ fun MailScreen(store: Store, onCollapse: () -> Unit) {
 }
 
 @Composable
-private fun MailHeader(title: String, reachable: Boolean, onMenu: () -> Unit, onCollapse: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
+private fun MailHeader(title: String, reachable: Boolean, onCollapse: () -> Unit) {
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onCollapse).padding(horizontal = 6.dp, vertical = 6.dp),
@@ -135,7 +134,6 @@ private fun MailHeader(title: String, reachable: Boolean, onMenu: () -> Unit, on
             Text(title, style = MaterialTheme.typography.titleLarge)
         }
         Spacer(Modifier.weight(1f))
-        Icon(Icons.Filled.Menu, "folders", tint = scheme.onSurface, modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onMenu).padding(9.dp))
         Reachability(reachable)
     }
 }
@@ -150,7 +148,7 @@ private fun MailList(store: Store, reachable: Boolean, onCollapse: () -> Unit, o
     val folder = state?.folder ?: MAIL_INBOX
 
     Column(modifier = Modifier.fillMaxSize()) {
-        MailHeader(if (folder == MAIL_INBOX) "mail" else "mail · $folder", reachable, onOpenDrawer, onCollapse)
+        MailHeader(if (folder == MAIL_INBOX) "mail" else "mail · $folder", reachable, onCollapse)
         Banner(reachable)
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -168,7 +166,13 @@ private fun MailList(store: Store, reachable: Boolean, onCollapse: () -> Unit, o
                 items(list, key = { it.id }) { m -> MailRow(m, mailWhen(m.date, day, zone), false, trashing, store, onOpen) }
             }
         }
-        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.End) {
+        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Filled.Menu,
+                "folders",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(56.dp).clip(CircleShape).clickable(onClick = onOpenDrawer).padding(16.dp),
+            )
             FloatingActionButton(
                 onClick = { if (reachable) onCompose() },
                 containerColor = if (reachable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
