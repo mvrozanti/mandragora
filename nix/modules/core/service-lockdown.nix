@@ -156,6 +156,7 @@ let
     9091 # transmission, for its rpc bridge
     11434 # ollama
     18420 # btc-wealth-flow, behind its idle supervisor
+    18430 # btc-scan-status (compute tab scan/backlog)
     18443 # btc-wealth-flow scan node
   ];
 
