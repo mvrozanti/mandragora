@@ -27,8 +27,8 @@ let
     runtimeEnv.OFFICE_PDF_SOCKET = "/run/user/1000/office-pdf/socket";
     text = builtins.readFile ../../../.local/bin/office-pdf.sh;
   };
-  # The bridge is sandboxed (service-lockdown.nix): no Wayland socket, which would
-  # let it type into the session, and only a filtered bus.
+  # The bridge is sandboxed (service-lockdown.nix): no Wayland socket and
+  # only a filtered bus, so these go through helpers.
   clipboard =
     direction: how:
     pkgs.writeShellScript "phone-clipboard-${direction}" ''

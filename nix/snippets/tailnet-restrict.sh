@@ -18,10 +18,9 @@ for port in 8096 11434; do
   ip6tables -w -t raw -A "$chain" -p tcp --dport "$port" -j DROP
 done
 
-# These run commands or drive Claude as m, most without a password of their own:
 # claude-bridge (4097), phone-ask (6689), the plugin slots (6700-6799) and
-# cc-pocket (8877) are for the phone alone. claude-web (7682) serves
-# claude.mvr.ac through the VPS, behind its login.
+# cc-pocket (8877) are for the phone alone; claude-web (7682) serves
+# claude.mvr.ac through the VPS.
 for port in 4097 6689 6700:6799 8877; do
   iptables  -w -t raw -A "$chain" -p tcp --dport "$port" ! -s PHONE_IP -j DROP
   ip6tables -w -t raw -A "$chain" -p tcp --dport "$port" -j DROP

@@ -1,7 +1,5 @@
 # shellcheck shell=bash
-# Loopback for services in locked.slice: only the ports they work with. Anything
-# else on this machine that trusts local clients (the ask screen's shell, the
-# trading terminal's Python bridge) would run commands as m for them.
+# Loopback for services in locked.slice: only the ports they work with.
 # iptables pins the slice by its current cgroup id, so this reruns on a timer.
 chain=service-lockdown
 

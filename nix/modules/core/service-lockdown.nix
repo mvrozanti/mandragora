@@ -27,7 +27,7 @@ let
   );
 
   # A session bus that can start, stop and query existing units and nothing else:
-  # no transient units, no environment changes, both of which run code as m.
+  # no transient units and no environment changes.
   manager = "org.freedesktop.systemd1";
   unitCalls =
     map (method: "--call=${manager}=${manager}.Manager.${method}@/org/freedesktop/systemd1") [

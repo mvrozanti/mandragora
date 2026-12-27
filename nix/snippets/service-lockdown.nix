@@ -1,7 +1,6 @@
-# Allow-lists for services that listen on the network as m. m can become root
-# (docker group, libvirt, passwordless nixos-rebuild, input injection), so a hole
-# in any of these would be a hole in the whole machine. Each unit gets an empty
-# /home, /persistent and /run/user plus only the paths listed here.
+# Allow-lists for services that listen on the network. Each unit gets an empty
+# /home, /persistent and /run/user plus only the paths listed here. A service
+# that fails with "No such file" or "Read-only file system" is missing a path.
 { lib, stamp }:
 
 let
@@ -12,15 +11,14 @@ let
 
   gpuLock = "/persistent/mandragora/.local/share/gpu-lock";
 
-  # NoNewPrivileges stops sudo, not these: each is a socket or device that lets
-  # m act as root or type into the live session.
-  routesToRoot = [
+  # NoNewPrivileges does not cover sockets and devices, so these are named.
+  hostSockets = [
     "/run/docker.sock"
     "/run/podman"
     "/run/libvirt"
     "/run/containerd"
     "/run/ydotoold"
-    "/run/dbus/system_bus_socket" # can raise a password prompt on the desktop
+    "/run/dbus/system_bus_socket" # services that need it get a filtered one
     "/dev/uinput"
     "/dev/input"
     "/tmp/.X11-unix"
@@ -37,7 +35,7 @@ let
     lock = [ ]; # read-only spots inside a writable path: code that m runs outside
     secrets = false;
     wholeHome = false; # read all of m's files except `hide`
-    nixCache = false; # a private cache; writing m's own would let it plant builds
+    nixCache = false; # a private evaluation cache instead of m's
   };
 
   user = {
@@ -253,6 +251,7 @@ let
     # machines and accounts. Its links look into /tmp too.
     filebrowser = {
       wholeHome = true;
+      ro = [ "/persistent/mandragora" ];
       rw = [ "/var/lib/filebrowser" ];
       privateTmp = false;
       hide = map p [
@@ -283,6 +282,7 @@ let
       ro = [
         (p ".config/khal")
         (p ".local/share/calendars")
+        (p ".local/state/vdirsyncer")
       ];
       rw = [
         (p ".local/share/khal")
@@ -321,17 +321,17 @@ let
       }
       // {
         Service = {
-          # Loopback is closed to this slice except for a few ports (see
-          # service-lockdown-net.sh): local agent ports would hand out m's shell.
+          # The slice also decides which loopback ports it reaches (see
+          # service-lockdown-net.sh).
           Slice = "locked.slice";
-          ProtectControlGroups = "yes"; # or it could move itself out of the slice
+          ProtectControlGroups = "yes"; # keeps the unit in its slice
           NoNewPrivileges = "yes";
           PrivateUsers = "yes";
           ProtectHome = if u.wholeHome then "read-only" else "tmpfs";
           TemporaryFileSystem = "/persistent:ro";
           PrivateTmp = if u.privateTmp then "yes" else "no";
           InaccessiblePaths =
-            map (r: "-${r}") routesToRoot
+            map (r: "-${r}") hostSockets
             ++ lib.optional (!u.secrets) "-/run/secrets.d"
             ++ lib.optional u.wholeHome "-/run/user"
             ++ map (h: "-${h}") u.hide;

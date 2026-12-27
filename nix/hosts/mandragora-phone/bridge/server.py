@@ -1627,7 +1627,7 @@ def kill_unit(body: dict) -> dict:
         raise ValueError("protected unit")
     name, procs = unit_label(cg)
     killfile = cg / "cgroup.kill"
-    # The bridge's sandbox sees cgroups read-only, or it could walk out of its slice.
+    # The bridge's sandbox sees cgroups read-only.
     try:
         killfile.write_text("1")
     except OSError:
