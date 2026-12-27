@@ -8,7 +8,8 @@
 let
   repo = "/home/m/Projects/btc-wealth-flow";
   data = "/home/m/.local/share/btc-wealth-flow";
-  scanDir = "/home/m/Projects/btc-math-addresses";
+  scanRepo = "/home/m/Projects/btc-math-addresses";
+  scanPort = 18430;
   rpcUser = "m";
   rpcPort = 18443;
   publicPort = 8420;
@@ -44,8 +45,8 @@ let
     config.sops.secrets."bitcoin/rpc_password".path
     "--node-unit"
     "btc-flow-scan.service"
-    "--scan-dir"
-    scanDir
+    "--scan-url"
+    "http://127.0.0.1:${toString scanPort}"
     "--listen"
     "127.0.0.1:${toString processorPort}"
   ];
@@ -64,6 +65,20 @@ in
       MemoryMax = "5G";
       MemorySwapMax = "0";
       CPUWeight = 20;
+    };
+  };
+
+  systemd.user.services.btc-scan-status = {
+    description = "brain-wallet scan/backlog status + control for the btc.mvr.ac compute tab";
+    unitConfig.ConditionUser = "m";
+    serviceConfig = {
+      ExecStart = execLine [
+        "${pkgs.bash}/bin/bash"
+        "-lc"
+        "python3 ${scanRepo}/scan_backlog.py serve"
+      ];
+      Restart = "on-failure";
+      RestartSec = "5s";
     };
   };
 
