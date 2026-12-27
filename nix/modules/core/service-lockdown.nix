@@ -10,7 +10,7 @@ let
     inherit lib;
     stamp = config.mandragora.unitHealthStamp;
   };
-  uid = toString config.users.users.m.uid;
+  uid = "1000"; # users.users.m sets none, so there is nothing to read it from
 
   dropins = pkgs.linkFarm "service-lockdown-dropins" (
     lib.concatLists (

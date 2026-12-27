@@ -36,6 +36,7 @@ let
     needs = [ ];
     lock = [ ]; # read-only spots inside a writable path: code that m runs outside
     secrets = false;
+    wholeHome = false; # read all of m's files except `hide`
     nixCache = false; # a private cache; writing m's own would let it plant builds
   };
 
@@ -237,6 +238,34 @@ let
   };
 
   system = {
+    # `share` can publish any file, so it reads everything but the keys to other
+    # machines and accounts. Its links look into /tmp too.
+    filebrowser = {
+      wholeHome = true;
+      rw = [ "/var/lib/filebrowser" ];
+      privateTmp = false;
+      hide = map p [
+        ".android"
+        ".claude"
+        ".claude.json"
+        ".config/gh"
+        ".config/mozilla"
+        ".config/ofin-ask"
+        ".config/rclone"
+        ".config/sops"
+        ".docker"
+        ".electrum"
+        ".gemini"
+        ".gnupg"
+        ".local/share/keyrings"
+        ".local/state/claude-bridge"
+        ".local/state/opencode"
+        ".mozilla"
+        ".oci"
+        ".sparrow"
+        ".ssh"
+      ];
+    };
     gpu-status.ro = [ (p ".cache/matugen") ];
     kindle-cam = { };
     mandragora-agenda = {
@@ -255,6 +284,7 @@ let
       rw = [
         (p ".local/state/rgb-control")
         (p ".config/OpenRGB")
+        (p ".config/OpenRGB-rgb-web-hid")
         "${runtime}/rgb-control"
       ];
       unitControl = true;
@@ -283,13 +313,14 @@ let
           ProtectControlGroups = "yes"; # or it could move itself out of the slice
           NoNewPrivileges = "yes";
           PrivateUsers = "yes";
-          ProtectHome = "tmpfs";
+          ProtectHome = if u.wholeHome then "read-only" else "tmpfs";
           TemporaryFileSystem = "/persistent:ro";
           PrivateTmp = if u.privateTmp then "yes" else "no";
           InaccessiblePaths =
             map (r: "-${r}") routesToRoot
             ++ lib.optional (!u.systemBus) "-/run/dbus/system_bus_socket"
             ++ lib.optional (!u.secrets) "-/run/secrets.d"
+            ++ lib.optional u.wholeHome "-/run/user"
             ++ map (h: "-${h}") u.hide;
           BindReadOnlyPaths = map (r: "-${r}") u.ro ++ lib.optional u.unitControl "-${bus}";
           ReadOnlyPaths = map (r: "-${r}") u.lock;
