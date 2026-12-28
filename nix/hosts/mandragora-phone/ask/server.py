@@ -28,13 +28,14 @@ HOST = os.environ.get("PHONE_ASK_HOST", "0.0.0.0")
 PORT = int(os.environ.get("PHONE_ASK_PORT", "6689"))
 STATE_DIR = Path(os.environ.get("PHONE_ASK_STATE", "~/.local/state/phone-ask")).expanduser()
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "gpt-oss:20b")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "muse-glimmer-1.5:30b-iq3")
 AGENTS_MD = os.environ.get("PHONE_ASK_AGENTS_MD", "/etc/nixos/mandragora/AGENTS.md")
 ANTICLAUDE_MD = os.environ.get("PHONE_ASK_ANTICLAUDE_MD", "/etc/nixos/mandragora/ANTICLAUDE.md")
 LOCAL_LLM_MD = os.environ.get("PHONE_ASK_LOCAL_LLM_MD", "/etc/nixos/mandragora/docs/local-llm.md")
 LEGACY_DB = Path(os.environ.get("PHONE_ASK_LEGACY_DB", "~/.local/share/llm-via-telegram/data/bot.db")).expanduser()
 VJ_BASE = os.environ.get("PHONE_ASK_VJ", "http://127.0.0.1:8100").rstrip("/")
 LOCK_NAME = "phone-ask:local"
+THINK_LEVEL = os.environ.get("OLLAMA_THINK_LEVEL", "high")
 
 TIMELINE_FILE = STATE_DIR / "timeline.json"
 REGISTRY_FILE = STATE_DIR / "registry.json"
@@ -42,7 +43,7 @@ TIMELINE_KEEP = 300
 HISTORY_MAX = 20
 MAX_TOOL_TURNS = 12
 NUM_CTX = 32768
-OLLAMA_TIMEOUT = 180
+OLLAMA_TIMEOUT = 300
 TOOL_SHELL_TIMEOUT = 30
 COMMAND_TIMEOUT = 120
 TOOL_RESULT_MAX_CHARS = 8000
@@ -766,8 +767,8 @@ class Ask:
             "messages": messages,
             "tools": TOOLS,
             "stream": False,
-            "keep_alive": 0,
-            "think": self.think,
+            "keep_alive": "2m",
+            "think": THINK_LEVEL if self.think else False,
             "options": {"num_ctx": NUM_CTX},
         }
         parsed = urllib.parse.urlparse(OLLAMA_BASE_URL)
@@ -812,7 +813,7 @@ class Ask:
             calls = message.get("tool_calls") or []
             if not calls:
                 return self.split_thinking(message)
-            messages.append({"role": "assistant", "content": message.get("content", ""), "tool_calls": calls})
+            messages.append({key: message[key] for key in ("role", "content", "thinking", "tool_calls") if message.get(key)})
             for call in calls:
                 if self.stop_flag.is_set():
                     raise Stopped()

@@ -13,8 +13,13 @@ let
       num_ctx = 65536;
     }
     {
-      name = "cc-gptoss";
+      name = "cc-muse";
       from = models.agentic;
+      num_ctx = 65536;
+    }
+    {
+      name = "cc-gptoss";
+      from = models.fallback;
       num_ctx = 65536;
     }
   ];

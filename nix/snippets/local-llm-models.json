@@ -1,9 +1,18 @@
 {
-  "agentic": "gpt-oss:20b",
+  "agentic": "muse-glimmer-1.5:30b-iq3",
+  "fallback": "gpt-oss:20b",
   "meme": "qwen2.5vl:7b",
   "aux": "igorls/gemma-4-12B-it-heretic-GGUF:Q4_K_M",
   "gemma": "gemma4:12b",
   "secondary": "qwen3:14b",
   "embeddings": "nomic-embed-text",
-  "coder": "hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS"
+  "coder": "hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS",
+  "derived": {
+    "muse-glimmer-1.5:30b-iq3": {
+      "from": "hf.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF:IQ3_XXS",
+      "renderer": "glimmer-1.5",
+      "parser": "glimmer",
+      "num_ctx": 65536
+    }
+  }
 }

@@ -53,7 +53,20 @@ let
     serviceConfig = {
       Type = "oneshot";
       TimeoutStartSec = "2h";
-      Environment = "MODEL=${model}";
+      Environment = [
+        "MODEL=${model}"
+      ]
+      ++ lib.optionals (models.derived ? ${model}) (
+        let
+          recipe = models.derived.${model};
+        in
+        [
+          "DERIVE_FROM=${recipe.from}"
+          "DERIVE_RENDERER=${recipe.renderer}"
+          "DERIVE_PARSER=${recipe.parser}"
+          "DERIVE_NUM_CTX=${toString recipe.num_ctx}"
+        ]
+      );
     };
   };
   pullModelTimer = {

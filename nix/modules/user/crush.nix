@@ -6,7 +6,7 @@ let
   roleParams = {
     agentic = {
       label = "agentic";
-      contextWindow = 131072;
+      contextWindow = 65536;
       maxTokens = 16384;
       attachments = false;
       reason = true;

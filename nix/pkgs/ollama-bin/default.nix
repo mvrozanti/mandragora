@@ -10,11 +10,11 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "ollama-bin";
-  version = "0.31.1";
+  version = "0.40.26";
 
   src = fetchurl {
     url = "https://github.com/ollama/ollama/releases/download/v${finalAttrs.version}/ollama-linux-amd64.tar.zst";
-    hash = "sha256-0pc4HvwTZFH2+rud1kSmf3D+UcFoFaDEqV/w4yejr7Q=";
+    hash = "sha256-r00/2RYgkrIGJvzxwokD1F//5LMqWKEDQxIUZxIqgC0=";
   };
 
   sourceRoot = ".";

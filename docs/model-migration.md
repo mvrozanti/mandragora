@@ -14,7 +14,8 @@ Deployed (and imported by consumers) at
 
 ```json
 {
-  "agentic": "gpt-oss:20b",
+  "agentic": "muse-glimmer-1.5:30b-iq3",
+  "fallback": "gpt-oss:20b",
   "meme": "qwen2.5vl:7b",
   "aux": "igorls/gemma-4-12B-it-heretic-GGUF:Q4_K_M",
   "gemma": "gemma4:12b",
@@ -27,7 +28,10 @@ Roles, and who reads each:
 
 - `agentic` — primary agentic model. `mandragora.ai.agentic.model`
   default in `nix/modules/core/ai-local.nix`; the phone's ask screen
-  (`phone-ask`); crush primary (manual, see below).
+  (`phone-ask`); crush primary; `cc-muse` in the phone's code sessions.
+- `fallback` — the previous agentic model, kept pulled so a migration can
+  be undone by swapping two lines. Backs `cc-gptoss`, so phone sessions
+  started on it keep working.
 - `meme` — VLM. `mandragora.ai.meme.model` default in
   `nix/modules/core/ai-local.nix`.
 - `aux` — auxiliary chat model.
@@ -43,6 +47,17 @@ Roles, and who reads each:
 - `secondary` — crush secondary + the watch judge (both manual, see
   below).
 - `embeddings` — thought embeddings (external project).
+
+## Models that are not in Ollama's own library
+
+A tag under `derived` in the JSON is built, not pulled: the pull unit
+fetches `from` and then creates the tag with the given `renderer`,
+`parser` and `num_ctx`. A GGUF from Hugging Face needs this because it
+carries no Ollama renderer or parser, and without them Ollama offers
+neither tool calls nor thinking for it. Take the two names from the
+config blob of the same model in Ollama's library. The tag
+is text-only: the image projector is left out because it does not fit
+in VRAM beside a 64K context.
 
 ## Wired consumers (edit the JSON, nothing else)
 
