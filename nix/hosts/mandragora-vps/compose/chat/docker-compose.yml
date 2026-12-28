@@ -10,6 +10,10 @@ services:
       - WEBUI_AUTH=False
       - ENABLE_SIGNUP=False
       - ENABLE_PERSISTENT_CONFIG=False
+      # A title is a second request to the same model, sent together with a new
+      # chat's first message. The desktop answers one request at a time, so the
+      # message could wait behind its own title. Off: the title is the message.
+      - ENABLE_TITLE_GENERATION=False
       - DEFAULT_MODELS=${CHAT_DEFAULT_MODEL:-gemma4:12b}
       - SCARF_NO_ANALYTICS=True
       - DO_NOT_TRACK=True
