@@ -122,6 +122,7 @@ let
     kindle-sync-trigger.unitControl = true;
     lenia-bridge.ro = [ (p "Projects/lenia-experiments") ];
     meme-web.rw = [
+      (p ".cache/vtag")
       (p ".local/share/meme")
       (p "Documents/PhoneDownloads")
     ];
