@@ -69,8 +69,8 @@ let
       );
     };
   };
-  # A changed model restarts the timer, whose OnBootSec is then in the past, so
-  # the new model is pulled within minutes of a switch and not a day later.
+  # A changed model restarts the timer. OnActiveSec counts from that restart, so
+  # the new model is pulled within minutes; OnBootSec would wait for the next day.
   pullModelTimer = model: {
     restartTriggers = [
       model
@@ -78,9 +78,9 @@ let
     ];
     wantedBy = [ "timers.target" ];
     timerConfig = {
-      OnBootSec = "5min";
+      OnActiveSec = "2min";
       OnUnitActiveSec = "1d";
-      RandomizedDelaySec = "10min";
+      RandomizedDelaySec = "5min";
     };
   };
   sanitizeTag = lib.replaceStrings [ ":" "/" "." "_" ] [ "-" "-" "-" "-" ];
