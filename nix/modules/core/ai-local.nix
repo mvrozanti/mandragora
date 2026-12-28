@@ -83,13 +83,16 @@ let
       RandomizedDelaySec = "5min";
     };
   };
+  # Only names that exist: an allowed name without a unit file is free for a
+  # transient unit, which runs as root.
+  pullUnits =
+    kind: units:
+    map (name: "${name}.${kind}") (lib.filter (lib.hasPrefix "ollama-pull-") (lib.attrNames units));
   manageableUnits = [
     "ollama.service"
   ]
-  ++ lib.concatMap (name: [
-    "${name}.service"
-    "${name}.timer"
-  ]) (lib.filter (lib.hasPrefix "ollama-pull-") (lib.attrNames config.systemd.services));
+  ++ pullUnits "service" config.systemd.services
+  ++ pullUnits "timer" config.systemd.timers;
   sanitizeTag = lib.replaceStrings [ ":" "/" "." "_" ] [ "-" "-" "-" "-" ];
 in
 {
