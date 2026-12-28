@@ -83,6 +83,13 @@ let
       RandomizedDelaySec = "5min";
     };
   };
+  manageableUnits = [
+    "ollama.service"
+  ]
+  ++ lib.concatMap (name: [
+    "${name}.service"
+    "${name}.timer"
+  ]) (lib.filter (lib.hasPrefix "ollama-pull-") (lib.attrNames config.systemd.services));
   sanitizeTag = lib.replaceStrings [ ":" "/" "." "_" ] [ "-" "-" "-" "-" ];
 in
 {
@@ -155,7 +162,9 @@ in
 
       networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 11434 ];
 
-      security.polkit.extraConfig = builtins.readFile ../../../.local/share/polkit-rules/ollama-manage.js;
+      security.polkit.extraConfig =
+        builtins.replaceStrings [ "@OLLAMA_UNITS@" ] [ (builtins.toJSON manageableUnits) ]
+          (builtins.readFile ../../../.local/share/polkit-rules/ollama-manage.js);
 
       systemd.services.ollama = {
         restartIfChanged = false;
