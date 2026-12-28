@@ -69,7 +69,13 @@ let
       );
     };
   };
-  pullModelTimer = {
+  # A changed model restarts the timer, whose OnBootSec is then in the past, so
+  # the new model is pulled within minutes of a switch and not a day later.
+  pullModelTimer = model: {
+    restartTriggers = [
+      model
+      (builtins.toJSON (models.derived.${model} or { }))
+    ];
     wantedBy = [ "timers.target" ];
     timerConfig = {
       OnBootSec = "5min";
@@ -191,7 +197,7 @@ in
         map (m: lib.nameValuePair "ollama-pull-${sanitizeTag m}" (pullModelService m)) cfg.extraModels
       );
       systemd.timers = lib.listToAttrs (
-        map (m: lib.nameValuePair "ollama-pull-${sanitizeTag m}" pullModelTimer) cfg.extraModels
+        map (m: lib.nameValuePair "ollama-pull-${sanitizeTag m}" (pullModelTimer m)) cfg.extraModels
       );
     })
 
@@ -211,7 +217,7 @@ in
       systemd.services.ollama-pull-agentic = pullModelService cfg.agentic.model // {
         description = "Pre-pull primary local model";
       };
-      systemd.timers.ollama-pull-agentic = pullModelTimer;
+      systemd.timers.ollama-pull-agentic = pullModelTimer cfg.agentic.model;
     })
 
     (lib.mkIf cfg.meme.enable {
@@ -234,14 +240,14 @@ in
       systemd.services.ollama-pull-meme = pullModelService cfg.meme.model // {
         description = "Pre-pull meme VLM";
       };
-      systemd.timers.ollama-pull-meme = pullModelTimer;
+      systemd.timers.ollama-pull-meme = pullModelTimer cfg.meme.model;
     })
 
     (lib.mkIf cfg.aux.enable {
       systemd.services.ollama-pull-aux = pullModelService cfg.aux.model // {
         description = "Pre-pull auxiliary chat model";
       };
-      systemd.timers.ollama-pull-aux = pullModelTimer;
+      systemd.timers.ollama-pull-aux = pullModelTimer cfg.aux.model;
     })
   ];
 }

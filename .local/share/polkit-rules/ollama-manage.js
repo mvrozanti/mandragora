@@ -3,7 +3,8 @@ polkit.addRule(function(action, subject) {
         subject.user == "m" &&
         subject.local &&
         subject.active) {
-        if (action.lookup("unit") == "ollama.service") {
+        var unit = action.lookup("unit");
+        if (unit == "ollama.service" || unit.indexOf("ollama-pull-") == 0) {
             return polkit.Result.YES;
         }
     }
