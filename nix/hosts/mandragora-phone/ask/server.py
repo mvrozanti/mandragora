@@ -831,7 +831,7 @@ class Ask:
                 self.add("tool", clip(result, 4000), meta={"name": name, "arg": shown[:300]})
                 last_call = (name, shown[:200])
                 last_result = result
-                messages.append({"role": "tool", "content": result})
+                messages.append({"role": "tool", "tool_name": name, "content": result})
         note = f"(reached the tool call limit after {MAX_TOOL_TURNS} turns)"
         if last_call:
             note += f"\n\nlast: {last_call[0]}({last_call[1]})\n\nlast result: {(last_result or '')[-400:]}"
