@@ -1538,20 +1538,74 @@ def test_mail_message_reads_html_only_mail_without_scripts_or_remote_loads(mailb
     mailbox.index()
     message = server.mail_message(mid)
     assert message is not None
-    assert message["text"] == "Hello there\nbye"
+    assert message["text"] == "Hello there\n\nbye"
 
 
-def test_mail_text_prefers_plain_parts_and_leaves_attachments_out():
+def _versions(plain: str, html: str) -> dict:
+    return {"content-type": "multipart/alternative", "content": [
+        {"content-type": "text/plain", "content": plain},
+        {"content-type": "multipart/related", "content": [{"content-type": "text/html", "content": html}]},
+    ]}
+
+
+def _linked(shown: dict) -> list[tuple[str, str]]:
+    """Each link as the app cuts it: by UTF-16 units."""
+    units = shown["text"].encode("utf-16-le")
+    return [(units[2 * link["start"]:2 * link["end"]].decode("utf-16-le"), link["url"]) for link in shown["links"]]
+
+
+def test_mail_reads_the_html_version_for_its_links_and_leaves_attachments_out():
     body = [{"content-type": "multipart/mixed", "content": [
-        {"content-type": "multipart/alternative", "content": [
-            {"content-type": "text/plain", "content": "the words"},
-            {"content-type": "text/html", "content": "<b>the words</b>"},
-        ]},
+        _versions("View your order (https://click.example/abc?u=1)", '<p>\U0001f389 Hi. <a href="https://click.example/abc?u=1">View your\n order</a>.</p>'),
         {"content-type": "text/plain", "content-disposition": "attachment", "content": "a log file"},
+        {"content-type": "text/plain", "content": "the list's footer"},
     ]}]
-    assert server.mail_text(body) == "the words"
-    blank = [{"content-type": "multipart/alternative", "content": [{"content-type": "text/plain", "content": " \n"}, {"content-type": "text/html", "content": "<p>only here</p>"}]}]
-    assert server.mail_text(blank) == "only here"
+    shown = server.mail_shown(body)
+    assert shown["text"] == "\U0001f389 Hi. View your order.\n\nthe list's footer"
+    assert _linked(shown) == [("View your order", "https://click.example/abc?u=1")]
+
+
+def test_mail_keeps_the_plain_version_when_the_html_says_clearly_less():
+    assert server.mail_shown([_versions("one two three four five", "<p>one two</p>")]) == {"text": "one two three four five", "links": []}
+    assert server.mail_shown([_versions(" \n", "<p>only here</p>")])["text"] == "only here"
+    assert server.mail_shown([_versions("only here", "")])["text"] == "only here"
+    assert server.mail_shown([]) == {"text": "", "links": []}
+
+
+def test_mail_links_on_pictures_take_the_description_or_the_site():
+    shown = server.html_body(
+        '<a href="https://x.example/1"><img alt="Shop\nnow"></a><a href="https://www.site.example/2"><img src="b.png"></a>'
+        '<a href="http://[broken/3"><img></a><a href="https://x.example/4"></a><a name="top">Top</a> <a href="javascript:bad()">run</a> <a href="/there">there</a>'
+        '<a href="mailto:ana@example.org">write<a href="tel:+55 11">call'
+    )
+    assert shown.text == "Shop now site.example link Top run therewritecall"
+    assert _linked(shown._asdict()) == [
+        ("Shop now", "https://x.example/1"), ("site.example", "https://www.site.example/2"), ("link", "http://[broken/3"),
+        ("write", "mailto:ana@example.org"), ("call", "tel:+55%2011"),
+    ]
+
+
+def test_mail_html_keeps_paragraphs_lists_quotes_and_code_apart():
+    html = """<p>One</p><div>Two</div><div><br></div><div>Three<br>Four</div><ul><li>a</li><li>b</li></ul>
+      <table><tr><td>Total</td><td>R$ 10</td></tr></table><pre>def f():\n    pass\n\nend</pre>
+      <p class=MsoNormal>tight</p><p class=MsoNormal>lines</p><p class=MsoNormal>&nbsp;</p><p class=MsoNormal>after</p>
+      <div>Ana wrote:</div><blockquote type="cite"><p>old</p><p>older</p></blockquote><p>end</p>"""
+    assert server.html_body(html).text == (
+        "One\n\nTwo\n\nThree\nFour\n\n• a\n• b\n\nTotal R$ 10\n\ndef f():\n    pass\n\nend\n\n"
+        "tight\nlines\n\nafter\nAna wrote:\n\n> old\n>\n> older\n\nend"
+    )
+
+
+def test_mail_html_leaves_out_what_the_sender_hid_unless_it_never_ends():
+    assert server.html_body('<div style="display: none">peek<div>a</div>boo</div><img hidden><p>shown</p>').text == "shown"
+    assert server.html_body('<div style="display:none">peek<p>shown</p>').text == "peek\n\nshown"
+
+
+def test_mail_links_past_the_size_limit_are_cut_with_the_text(monkeypatch):
+    monkeypatch.setattr(server, "MAIL_TEXT_MAX", 6)
+    shown = server.mail_shown([{"content-type": "text/html", "content": '<a href="https://a.example">one</a> <a href="https://b.example">two</a> <a href="https://c.example">three</a>'}])
+    assert shown["text"] == "one tw"
+    assert _linked(shown) == [("one", "https://a.example"), ("tw", "https://b.example")]
 
 
 @pytest.fixture

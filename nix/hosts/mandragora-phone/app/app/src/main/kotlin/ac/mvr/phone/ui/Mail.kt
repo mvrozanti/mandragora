@@ -291,7 +291,7 @@ private fun MailMessageView(store: Store, id: String?, reachable: Boolean, onBac
                 Label(dayLabel(mailDay(message.date, zone), LocalDate.now(zone)))
                 SelectionContainer(modifier = Modifier.padding(top = 10.dp)) {
                     if (message.text.isNotBlank()) {
-                        Text(message.text, style = MaterialTheme.typography.bodyLarge)
+                        MailText(store, message)
                     } else if (message.images.isEmpty() && message.files.isEmpty()) {
                         Text("this message has no text", style = MaterialTheme.typography.bodyLarge)
                     }

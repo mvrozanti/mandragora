@@ -40,9 +40,14 @@ data class MailMessageDetail(
     val subject: String = "",
     val date: Double = 0.0,
     val text: String = "",
+    val links: List<MailLink> = emptyList(),
     val images: List<MailFile> = emptyList(),
     val files: List<MailFile> = emptyList(),
 )
+
+/** The stretch of the text a tap opens [url] from. */
+@Serializable
+data class MailLink(val start: Int = 0, val end: Int = 0, val url: String = "")
 
 /** A picture or a file the message itself carries; `part` is what fetches it. */
 @Serializable

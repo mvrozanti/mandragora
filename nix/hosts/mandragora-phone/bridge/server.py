@@ -25,6 +25,7 @@ from email.utils import formatdate, getaddresses, make_msgid
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import NamedTuple
 
 HOST = os.environ.get("PHONE_BRIDGE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("PHONE_BRIDGE_PORT", "6688"))
@@ -85,6 +86,7 @@ MAIL_REFRESH_TIMEOUT = 120
 MAIL_SIGNAL_TTL = 5
 MAIL_LIST_LIMIT = 50
 MAIL_TEXT_MAX = 20000
+MAIL_HTML_WORDS = 0.7
 MAIL_FILE_MAX = 64 << 20
 # A signature is proof for a mail program, not something to open.
 MAIL_SIGNATURES = ("application/pgp-signature", "application/pkcs7-signature", "application/x-pkcs7-signature")
@@ -1095,61 +1097,229 @@ def mail_refresh() -> dict:
     return {"started": done.returncode == 0, "needs_auth": mail_needs_auth()}
 
 
-class _TextExtractor(HTMLParser):
-    BLOCKS = ("p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "blockquote")
-    HIDDEN = ("script", "style", "title")
+class MailBody(NamedTuple):
+    """The words of a mail and the links in them; `start` and `end` count characters of `text`."""
 
-    def __init__(self) -> None:
+    text: str
+    links: list[dict]
+
+
+def _site(url: str) -> str:
+    try:
+        return (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
+    except ValueError:
+        return ""
+
+
+class _MailHtml(HTMLParser):
+    """The words of an HTML mail, its paragraphs and quotes kept, and where each link's words sit in them."""
+
+    LINES = ("address", "article", "div", "dd", "dt", "footer", "header", "li", "section", "table", "tr")
+    PARAGRAPHS = ("blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "ol", "p", "pre", "ul")
+    UNREAD = ("script", "style", "title")
+    VOID = ("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr")
+    # Newsletters pad their preview line with invisible characters.
+    INVISIBLE = re.compile(r"[\u00ad\u034f\u200b-\u200f\u2007\u2060\ufeff]")
+    LINK = re.compile(r"https?://|mailto:|tel:", re.IGNORECASE)
+
+    def __init__(self, show_hidden: bool = False) -> None:
         super().__init__(convert_charrefs=True)
+        self.show_hidden = show_hidden
         self.parts: list[str] = []
-        self.skip = 0
+        self.size = 0
+        self.breaks = 0
+        self.space = False
+        self.bullet = False
+        self.paragraph = 2
+        self.pre = 0
+        self.quotes: list[bool] = []
+        self.depth = 0
+        self.hidden: list[str] = []
+        self.links: list[dict] = []
+        self.link: str | None = None
+        self.link_start: int | None = None
+        self.link_picture: str | None = None
+
+    def _put(self, text: str) -> None:
+        self.parts.append(text)
+        self.size += len(text)
+
+    def _write(self, words: str) -> None:
+        depth = sum(self.quotes)
+        if self.breaks or not self.size:
+            blank = "\n" + ("> " * min(depth, self.depth)).rstrip()
+            self._put(blank * (self.breaks - 1) + "\n" if self.size else "")
+            self._put("> " * depth + ("• " if self.bullet else ""))
+            self.depth = depth
+        elif self.space:
+            self._put(" ")
+        self.breaks, self.space, self.bullet = 0, False, False
+        if self.link and self.link_start is None:
+            self.link_start = self.size
+        self._put(words)
+
+    def _break(self, lines: int) -> None:
+        self.breaks = max(self.breaks, lines)
+
+    def _close_link(self) -> None:
+        if self.link and self.link_start is None and self.link_picture is not None:
+            self.space = True
+            self._write(self.link_picture or _site(self.link) or "link")
+            self.space = True
+        if self.link and self.link_start is not None:
+            self.links.append({"start": self.link_start, "end": self.size, "url": self.link})
+        self.link = self.link_start = self.link_picture = None
+
+    def _hides(self, tag: str, attrs: dict) -> bool:
+        if tag in self.UNREAD:
+            return True
+        unseen = "hidden" in attrs or re.search(r"display\s*:\s*none", attrs.get("style") or "", re.IGNORECASE)
+        return bool(unseen) and tag not in self.VOID and not self.show_hidden
+
+    def _start_block(self, tag: str, attrs: dict) -> None:
+        if tag == "br":
+            self.breaks = min(self.breaks + 1, 2)
+        elif tag == "p":
+            # Outlook writes one line per paragraph and leaves an empty one between real paragraphs.
+            tight = "mso" in (attrs.get("class") or "").lower() or re.search(r"margin\s*:\s*0", attrs.get("style") or "")
+            self.paragraph = 1 if tight else 2
+            self._break(self.paragraph)
+        elif tag in self.PARAGRAPHS:
+            self._break(2)
+        elif tag in self.LINES:
+            self._break(1)
+        if tag == "li":
+            self.bullet = True
+        elif tag == "pre":
+            self.pre += 1
+        elif tag == "blockquote":
+            self.quotes.append(attrs.get("type") == "cite" or "quote" in (attrs.get("class") or ""))
 
     def handle_starttag(self, tag, attrs) -> None:
-        _ = attrs
-        if tag in self.HIDDEN:
-            self.skip += 1
-        elif tag in self.BLOCKS:
-            self.parts.append("\n")
+        found = dict(attrs)
+        if self.hidden:
+            if tag == self.hidden[0]:
+                self.hidden.append(tag)
+        elif self._hides(tag, found):
+            self.hidden.append(tag)
+        elif tag == "a":
+            self._close_link()
+            url = re.sub(r"[\r\n\t]", "", found.get("href") or "").strip().replace(" ", "%20")
+            self.link = url if self.LINK.match(url) else None
+        elif tag == "img":
+            if self.link and not self.link_picture:
+                self.link_picture = " ".join(self.INVISIBLE.sub("", found.get("alt") or "").split())
+        else:
+            self._start_block(tag, found)
 
     def handle_endtag(self, tag) -> None:
-        if tag in self.HIDDEN:
-            self.skip = max(0, self.skip - 1)
-        elif tag in self.BLOCKS:
-            self.parts.append("\n")
+        if self.hidden:
+            if tag == self.hidden[0]:
+                self.hidden.pop()
+        elif tag == "a":
+            self._close_link()
+        elif tag in ("td", "th"):
+            self.space = True
+        elif tag == "p":
+            self._break(self.paragraph)
+        elif tag in self.PARAGRAPHS:
+            self._break(2)
+            if tag == "pre":
+                self.pre = max(0, self.pre - 1)
+            elif tag == "blockquote" and self.quotes:
+                self.quotes.pop()
+        elif tag in self.LINES:
+            self._break(1)
 
     def handle_data(self, data) -> None:
-        if self.skip == 0:
-            # In HTML a line break in the source is only a space.
-            self.parts.append(re.sub(r"\s+", " ", data))
+        if self.hidden:
+            return
+        data = self.INVISIBLE.sub("", data)
+        if self.pre:
+            for i, line in enumerate(data.split("\n")):
+                if i:
+                    self.breaks = min(self.breaks + 1, 2)
+                if line.strip():
+                    self._write(line.rstrip())
+            return
+        # In HTML a line break in the source is only a space.
+        words = " ".join(data.split())
+        if not words:
+            self.space = self.space or bool(data)
+            if "\u00a0" in data and self.breaks:
+                self._break(2)
+            return
+        self.space = self.space or data[0].isspace()
+        self._write(words)
+        self.space = data[-1].isspace()
+
+    def close(self) -> None:
+        super().close()
+        self._close_link()
 
 
-def html_to_text(html: str) -> str:
-    parser = _TextExtractor()
+def html_body(html: str) -> MailBody:
+    parser = _MailHtml()
     parser.feed(html)
     parser.close()
-    # Newsletters pad their preview line with invisible characters.
-    text = re.sub(r"[\u00ad\u034f\u200b-\u200f\u2007\u2060\ufeff]", "", "".join(parser.parts))
-    return "\n".join(line.strip() for line in text.splitlines() if line.strip())
+    if parser.hidden:
+        # A hidden block that never closes would take the rest of the mail with it.
+        parser = _MailHtml(show_hidden=True)
+        parser.feed(html)
+        parser.close()
+    return MailBody("".join(parser.parts), parser.links)
 
 
-def _mail_texts(node, kind: str) -> list[str]:
+def _mail_join(bodies: list[MailBody]) -> MailBody:
+    """Parts one below the other, a blank line between them."""
+    text, links = "", []
+    for body in bodies:
+        if body.text:
+            text += "\n\n" if text else ""
+            links += [{**link, "start": link["start"] + len(text), "end": link["end"] + len(text)} for link in body.links]
+            text += body.text
+    return MailBody(text, links)
+
+
+def _mail_words(body: MailBody) -> int:
+    return len(re.findall(r"\w+", re.sub(r"https?://\S+", "", body.text)))
+
+
+def mail_body(node) -> MailBody:
+    """The text of a mail. Of two versions of the same words the HTML one is read, for its links, unless it says clearly less."""
     if isinstance(node, list):
-        return [text for part in node for text in _mail_texts(part, kind)]
+        return _mail_join([mail_body(part) for part in node])
     if not isinstance(node, dict):
-        return []
+        return MailBody("", [])
     content = node.get("content")
+    kind = str(node.get("content-type") or "").lower()
     if isinstance(content, list):
-        return _mail_texts(content, kind)
+        if kind != "multipart/alternative":
+            return mail_body(content)
+        versions = [mail_body(part) for part in content]
+        most = max(map(_mail_words, versions), default=0)
+        # The sender puts the richest version last.
+        return next((body for body in reversed(versions) if body.text and _mail_words(body) >= most * MAIL_HTML_WORDS), MailBody("", []))
     if "body" in node:
-        return _mail_texts(node["body"], kind)
-    if str(node.get("content-type") or "").lower() == kind and node.get("content-disposition") != "attachment":
-        return [str(content or "")]
-    return []
+        return mail_body(node["body"])
+    if node.get("content-disposition") == "attachment":
+        return MailBody("", [])
+    if kind == "text/html":
+        return html_body(str(content or ""))
+    return MailBody(str(content or "").strip() if kind == "text/plain" else "", [])
 
 
-def mail_text(body) -> str:
-    plain = "\n\n".join(text.strip() for text in _mail_texts(body, "text/plain") if text.strip())
-    return plain or "\n\n".join(html_to_text(text) for text in _mail_texts(body, "text/html"))
+def mail_shown(node) -> dict:
+    """What the app draws: the text, cut to size, and its links counted in UTF-16 units, as Kotlin counts them."""
+    text, links = mail_body(node)
+    text = text[:MAIL_TEXT_MAX]
+    units = [0]
+    for char in text:
+        units.append(units[-1] + (2 if ord(char) > 0xFFFF else 1))
+    return {
+        "text": text,
+        "links": [{**link, "start": units[link["start"]], "end": units[min(link["end"], len(text))]} for link in links if link["start"] < len(text)],
+    }
 
 
 def _mail_parts(node) -> list[dict]:
@@ -1214,7 +1384,7 @@ def mail_message(mid: str) -> dict | None:
         "cc": (headers.get("Cc") or "").strip(),
         "reply_to": (headers.get("Reply-To") or headers.get("From") or "").strip(),
         "self": MAIL_ACCOUNT,
-        "text": mail_text(found[0].get("body"))[:MAIL_TEXT_MAX],
+        **mail_shown(found[0].get("body")),
         "images": _mail_images(found[0].get("body")),
         "files": _mail_files(found[0].get("body")),
     }
