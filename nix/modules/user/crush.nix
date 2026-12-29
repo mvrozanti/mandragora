@@ -41,17 +41,22 @@ let
     };
   };
 
+  # Keep to the field names of the packaged Crush (`crush schema`). It converts
+  # an older format when it opens and saves the result over this link, and the
+  # next switch then stops at the file it does not own.
   mkModel = role: p: {
     id = models.${role};
     name = "${p.label} · ${models.${role}}";
-    cost_per_1m_in = 0;
-    cost_per_1m_out = 0;
-    cost_per_1m_in_cached = 0;
-    cost_per_1m_out_cached = 0;
+    pricing = {
+      input = 0;
+      output = 0;
+      cache_create = 0;
+      cache_hit = 0;
+    };
     context_window = p.contextWindow;
     default_max_tokens = p.maxTokens;
-    supports_attachments = p.attachments;
-    can_reason = p.reason;
+    reasoning.thinking = if p.reason then "toggleable" else "never";
+    capabilities.vision = p.attachments;
     options = { };
   };
 
