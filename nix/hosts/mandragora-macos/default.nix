@@ -68,7 +68,10 @@ let
   };
 in
 {
-  imports = [ ../../pkgs/overlays.nix ];
+  imports = [
+    ../../pkgs/overlays.nix
+    ./local-model.nix
+  ];
 
   mandragora.profile = "macos";
 

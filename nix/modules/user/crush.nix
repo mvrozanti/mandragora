@@ -81,6 +81,9 @@ let
     };
     options = {
       tui.transparent = true;
+      # The default of 60 s is about what a cold load of the main model plus
+      # the first prompt takes.
+      request_timeout = 300;
       context_paths = [
         "AGENTS.md"
         "CRUSH.md"

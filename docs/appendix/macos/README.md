@@ -51,6 +51,24 @@ The bootstrap ([`bootstrap.sh`](bootstrap.sh)) is safe to re-run. It logs to
 you want by path), merges `origin/master` into `work`, then runs
 `sudo darwin-rebuild switch --flake /etc/nixos/mandragora#mandragora-macos --impure`.
 
+## Local model
+
+The first `nrs` also starts a background download of about 21 GB into
+`~/.local/share/mandragora-model`: Muse Glimmer 1.5, the desktop's agentic
+model, at five bits instead of three, with a small companion that speeds it up.
+A notification says when it is ready; then run
+`crush` in a project folder. Nothing goes to a cloud provider, and Crush asks
+before it runs a command or changes a file.
+
+- It loads on the first question, takes about 23 GB while in use, and leaves
+  memory after 5 idle minutes.
+- The download resumes after a sleep, a dropped connection or a restart.
+- Log: `~/Library/Logs/mandragora-model.log`. It listens on
+  `127.0.0.1:18181` only.
+- To stop it: `launchctl bootout gui/$(id -u)/org.nixos.mandragora-model`; the
+  next `nrs` that changes it, or the next login, starts it again.
+- Model, size and settings: `nix/hosts/mandragora-macos/local-model.nix`.
+
 ## Design notes
 
 - **No hostname.** MDM owns the computer name; the config never sets
