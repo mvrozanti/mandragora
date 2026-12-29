@@ -53,6 +53,8 @@ class Names(unittest.TestCase):
             (["java", "@/tmp/classpath123txt", "worker.org.gradle.GradleWorkerMain"], "GradleWorkerMain"),
             (["node", "/home/u/claude-hud/0.1.0/dist/index.js"], "claude-hud"),
             (["bash", "/etc/bin/watcher.sh"], "watcher"),
+            (["python3", "/nix/store/zzcd9ni65bkm05gwzf903yqhs032raza-meme-src/server.py"], "meme"),
+            (["python3", "/home/u/lenia-experiments/serve.py", "--port", "1"], "lenia-experiments"),
             (["bash", "-lc", "long command | with pipes"], "bash"),
             (["python3", "-m", "http.server"], "http.server"),
             (["-zsh"], "zsh"),
@@ -64,6 +66,25 @@ class Names(unittest.TestCase):
         ]
         for argv, want in cases:
             self.assertEqual(mtop.program_name(argv, "comm", lambda: "/opt/slack/slack"), want, argv)
+
+    # Three services were one program called "store", and a shell was "gjs".
+    def test_a_script_without_a_name_goes_by_its_service(self):
+        store = "/nix/store/z8pgc2waaqc50xdhxc4jsalw9xfbwgwh-"
+        unnamed = [
+            ["python3", store + "app.py"],
+            ["python3", "-P", store + "source/server.py"],
+            ["node", "server.mjs"],
+            ["gjs", "-m", "/run/user/1000/dmFyIF-ags.js"],
+            ["bash", "-lc", "python3 pipeline.py run"],
+        ]
+        linux = mtop.Linux()
+        for argv in unnamed + [["python3", "/home/u/stt-core/main.py"]]:
+            linux.argv = lambda pid, argv=argv: argv
+            linux.service = lambda pid: "the-service"
+            want = "the-service" if argv in unnamed else "stt-core"
+            self.assertEqual(linux.name("1", "comm"), want, argv)
+            linux.service = lambda pid: None
+            self.assertNotIn(linux.name("1", "comm"), ("store", "source", "the-service"), argv)
 
     def test_a_title_cannot_carry_escape_codes(self):
         name = mtop.program_name(["/bin/evil\033]0;owned\007\033[2J日本"], "x")
@@ -110,6 +131,7 @@ class Map(unittest.TestCase):
             for w, h in self.SIZES:
                 view, seen = mtop.View(table), set()
                 for _ in range(len(table)):
+                    view.key("down", table)
                     text = screen(view, table, w, h)
                     picked = view.picked
                     seen.add(picked)
@@ -118,8 +140,16 @@ class Map(unittest.TestCase):
                     whole = all(part in above for part in re.findall(r"[^-_. ]+", picked))
                     self.assertTrue(whole or all(part in above for part in mtop.list_rows(picked, list_w)),
                                     (w, h, picked))
-                    view.key("down", table)
                 self.assertEqual(seen, set(table), (w, h))
+
+    # 2026-12-29: "it says this at the very bottom. why"
+    def test_nothing_is_picked_until_an_arrow_is_pressed(self):
+        table, view = {"big": row(900), "small": row(100)}, mtop.View({})
+        self.assertNotIn("big", screen(view, table)[-1])
+        view.key("down", table)
+        self.assertRegex(screen(view, table)[-1], "^big +mem 900M")
+        view.key("down", table)
+        self.assertRegex(screen(view, table)[-1], "^small +mem 100M")
 
     def test_a_block_that_cannot_hold_its_name_is_refused(self):
         self.assertIsNone(mtop.block_text("keyboard_scanner", "10G", "", 8, 9))

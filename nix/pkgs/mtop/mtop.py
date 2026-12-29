@@ -2,8 +2,8 @@
 
 The bigger the block, the more the program uses. Programs too small for a
 block are in the list beside the map. + and - are what each program gained or
-gave back since you opened mtop. The bottom line has every number of the
-program you picked: memory, CPU, disk and how long it has been up.
+gave back since you opened mtop. Pick a program with the arrows and the
+bottom line has all its numbers: memory, CPU, disk and how long it has been up.
 
   m c d    size by memory, CPU or disk
   arrows   pick a program, scroll the list
@@ -39,7 +39,7 @@ CPUS = os.cpu_count() or 1
 # ------------------------------------------------------- what to call it
 
 INTERPRETER = re.compile(
-    r"(python[\d.]*|node|bun|deno|java|bash|sh|zsh|dash|perl|ruby|lua)$", re.I
+    r"(python[\d.]*|node|bun|deno|java|bash|sh|zsh|dash|perl|ruby|lua|gjs)$", re.I
 )
 # A Python worker process: "python -c 'from multiprocessing.spawn import ...'".
 # It belongs to the program that started it.
@@ -52,15 +52,27 @@ TAKES_VALUE = {
 # File names that say nothing about the program; the folder above them does.
 VAGUE = {
     "index", "main", "__main__", "cli", "server", "app", "run", "start", "rc",
-    "launcher",
+    "launcher", "serve", "proxy",
 }
-VAGUE_DIRS = {"dist", "src", "bin", "lib", "build", "libs", "target", "out", ""}
+VAGUE_DIRS = {
+    "dist", "src", "bin", "lib", "build", "libs", "target", "out", "source",
+    "store", "nix", "",
+}
+
+
+def says_nothing(name):
+    """A bare interpreter, a vague file name, or an AGS bundle (dmFyIF-ags)."""
+    return bool(
+        name.lower() in VAGUE or INTERPRETER.match(name)
+        or re.fullmatch(r"\w{6}-ags", name)
+    )
 
 
 def tidy(name):
     name = re.sub(r"^[a-z0-9]{32}-", "", name)
     name = re.sub(r"\.(py|js|mjs|cjs|ts|sh|jar|exe|pl|rb|lua)$", "", name, flags=re.I)
     name = re.sub(r"^\.(.+?)-wrapped_*$", r"\1", name)
+    name = re.sub(r"(?<=.)-(src|source)$", "", name)
     return re.sub(r"-\d+([.-].*)?$", "", name) or name
 
 
@@ -77,9 +89,9 @@ def from_path(path):
     parts = re.split(r"[/\\]", path)
     name = tidy(parts.pop())
     while name.lower() in VAGUE and parts:
-        folder = parts.pop()
+        folder = tidy(parts.pop())
         if folder not in VAGUE_DIRS and not re.fullmatch(r"[\d.]+", folder):
-            return tidy(folder)
+            return folder
     return name
 
 
@@ -87,7 +99,8 @@ def script_name(args):
     args = iter(args)
     for arg in args:
         if arg == "-m":
-            return next(args, None)
+            module = next(args, None)
+            return from_path(module) if module and "/" in module else module
         if arg == "-e" or re.fullmatch(r"-[a-z]*c", arg):
             return None
         if arg in TAKES_VALUE:
@@ -140,6 +153,17 @@ class Linux:
         except OSError:
             return []
 
+    @staticmethod
+    def service(pid):
+        """The systemd service a process belongs to, if it is in one."""
+        try:
+            with open(f"/proc/{pid}/cgroup") as f:
+                unit = f.read().strip().rsplit("/", 1)[-1]
+        except OSError:
+            return None
+        unit = re.sub(r"\\x([0-9a-f]{2})", lambda m: chr(int(m[1], 16)), unit)
+        return unit[:-len(".service")] if unit.endswith(".service") else None
+
     def name(self, pid, comm):
         argv = self.argv(pid)
         while any(map(WORKER.match, argv)):
@@ -155,7 +179,8 @@ class Linux:
                 return os.readlink(f"/proc/{pid}/exe")
             except OSError:
                 return ""
-        return program_name(argv, comm, exe)
+        name = program_name(argv, comm, exe)
+        return printable(says_nothing(name) and self.service(pid) or name)
 
     def sample(self):
         now, procs = time.clock_gettime(time.CLOCK_BOOTTIME), {}
@@ -542,15 +567,19 @@ class View:
         if not stops:
             c.put(0, 2, "Nobody is using it.", "d")
             return
-        if self.picked not in stops:
-            self.picked = stops[0]
-        self.picked = stops[(stops.index(self.picked) + self.move) % len(stops)]
+        if self.picked in stops:
+            self.picked = stops[(stops.index(self.picked) + self.move) % len(stops)]
+        else:
+            self.picked = stops[0] if self.move else None
         self.move = 0
 
         for block in placed:
             self.draw_block(c, table, *block)
         at = (map_w + 2, 0) if side else (0, map_h + 1)
         self.draw_list(c, table, changes, small, *at, list_w)
+        if not self.picked:
+            c.put(0, c.h - 1, "arrows pick a program", "d")
+            return
         row = table.get(self.picked)
         numbers = "  ".join(f"{k} {show(k, row)}" for k in row) if row else "stopped"
         # When there is no space for both, the name is highlighted above anyway.
