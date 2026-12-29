@@ -1974,9 +1974,11 @@ def gpu_state() -> dict:
     lock = found.get("lock") or {"holder": None, "unmanaged": None}
     holder_pid = (lock.get("holder") or {}).get("pid")
     outside_pid = (lock.get("unmanaged") or {}).get("pid")
+    # stt-core holds the lock while its model sits in a child process.
+    holder_unit = pid_unit(holder_pid) if holder_pid else ""
     for row in procs:
         pids = row.pop("pids")
-        row["holder"] = holder_pid in pids
+        row["holder"] = holder_pid in pids or (bool(holder_unit) and row["unit"] == holder_unit)
         row["outside"] = outside_pid in pids
     residents = list(found.get("ollama") or [])
     stt = stt_resident(found.get("stt"), procs)

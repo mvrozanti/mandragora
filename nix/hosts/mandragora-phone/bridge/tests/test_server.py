@@ -925,6 +925,14 @@ def test_gpu_state_merges_processes_and_names_who_is_outside_the_lock(bridge, gp
     ]
 
 
+def test_gpu_state_names_the_holder_when_its_model_runs_in_a_child(bridge, gpu_desk, monkeypatch):
+    held = {"holder": {"pid": 4242, "name": "stt-core", "since": 5.0, "expected_seconds": 150}, "unmanaged": None}
+    monkeypatch.setattr(server, "gpu_lock_state", lambda: held)
+    monkeypatch.setattr(server, "pid_unit", lambda pid: "stt-core.service" if pid in (777, 4242) else "")
+    _, body = fetch(f"{bridge}/api/gpu")
+    assert [row["name"] for row in body["procs"] if row["holder"]] == ["python3"]
+
+
 def test_gpu_state_survives_a_desk_without_any_gpu_tool(bridge, tmp_path, monkeypatch):
     monkeypatch.setattr(server, "NVIDIA_SMI", str(tmp_path / "missing"))
     monkeypatch.setattr(server, "GPU_LOCK", str(tmp_path / "missing"))
