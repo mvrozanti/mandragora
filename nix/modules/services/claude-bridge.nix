@@ -6,13 +6,44 @@ let
   checkSrc = ../../../.local/share/claude-bridge;
   gpuLockRoot = ../../../.local/share/gpu-lock;
   models = builtins.fromJSON (builtins.readFile ../../snippets/local-llm-models.json);
-  localModels = [
+  # A request is about 33k tokens before any work and Claude Code compacts 30k short of the end, so 64k left no room.
+  # At 128k the model takes 12 of the card's 16 GB.
+  muse = {
+    name = "cc-muse";
+    from = models.agentic;
+    num_ctx = 131072;
+  };
+  localModels = [ muse ];
+  museTurn = pkgs.writeScript "muse-turn" (
+    "#!${pkgs.python3}/bin/python3 -S\n" + builtins.readFile ../../../.local/bin/muse-turn.py
+  );
+  museHook = [
     {
-      name = "cc-muse";
-      from = models.agentic;
-      num_ctx = 65536;
+      hooks = [
+        {
+          type = "command";
+          command = "${museTurn}";
+          timeout = 150;
+        }
+      ];
     }
   ];
+  museSettings = (pkgs.formats.json { }).generate "muse-settings.json" {
+    hooks = {
+      UserPromptSubmit = museHook;
+      PreCompact = museHook;
+    };
+  };
+  museScript = pkgs.writeShellScript "muse-inner" (builtins.readFile ../../../.local/bin/muse.sh);
+  museBin = pkgs.writeShellApplication {
+    name = "muse";
+    runtimeEnv = {
+      MUSE_MODEL = muse.name;
+      MUSE_CONTEXT = toString muse.num_ctx;
+      MUSE_SETTINGS = "${museSettings}";
+    };
+    text = "exec ${museScript} \"$@\"";
+  };
   pyEnv = pkgs.python3.withPackages (ps: [
     ps.aiohttp
     ps.claude-agent-sdk
@@ -47,7 +78,10 @@ let
   };
 in
 {
-  environment.systemPackages = [ checkBin ];
+  environment.systemPackages = [
+    checkBin
+    museBin
+  ];
 
   # Claude Code can start asking something new with no new version: Anthropic turns features on from its side.
   systemd.user.services.claude-bridge-check = {

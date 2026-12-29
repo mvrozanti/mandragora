@@ -1,8 +1,12 @@
+import asyncio
+import contextlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
@@ -182,6 +186,149 @@ def test_a_session_on_a_retired_local_model_goes_on_with_the_current_one(monkeyp
     bridge.choices = {"s": {"provider": "local", "model": "cc-qwen3.6", "effort": "medium"}}
     assert bridge.choice("s") == {"provider": "local", "model": "cc-muse", "mode": "auto", "effort": "medium"}
     assert app.prompt_model({}, None, None, bridge.choice("s"), None) == ("local", "cc-muse")
+
+
+class FakeLock:
+    """gpu_lock without the GPU: one holder, a list of what happened, and somebody else who may have it."""
+
+    def __init__(self, other=None):
+        self.other, self.held, self.log = other, False, []
+
+    def acquire_async(self, name, expected_seconds=None, on_release=None):
+        @contextlib.asynccontextmanager
+        async def lease():
+            if self.held or self.other:
+                raise app.GpuBusy(self.other or {"pid": os.getpid(), "name": name})
+            self.held = True
+            self.log.append("taken")
+            try:
+                yield
+            finally:
+                await on_release()
+                self.held = False
+                self.log.append("freed")
+        return lease()
+
+    def current_holder(self):
+        return None if (self.other or {}).get("unmanaged") else self.other
+
+
+@pytest.fixture
+def lock(monkeypatch):
+    fake = FakeLock()
+
+    async def evicted(url, model):
+        fake.log.append(f"evicted {model}")
+        if (fake.other or {}).get("unmanaged"):
+            fake.other = None
+
+    async def resident(model):
+        return bool((fake.other or {}).get("unmanaged"))
+
+    monkeypatch.setattr(app, "gpu_lock", fake)
+    monkeypatch.setattr(app, "evict_model", evicted)
+    monkeypatch.setattr(app, "ollama_holds", resident)
+    monkeypatch.setattr(app, "local_desk_model", lambda pid: "cc-qwen3.6" if pid else None)
+    monkeypatch.setattr(app, "TURN_GRACE_SECONDS", 0)
+    monkeypatch.setattr(app, "LOCAL_LINGER_SECONDS", 0)
+    return fake
+
+
+def desk(status, pid=1):
+    return {"pid": pid, "status": status, "cwd": "/d"}
+
+
+def test_a_terminal_on_a_local_model_holds_the_gpu_for_its_turn(lock):
+    async def scenario():
+        bridge = app.Bridge()
+        await bridge.begin_turn("s", "/d", "cc-qwen3.6")
+        await bridge.begin_turn("s", "/d", "cc-qwen3.6")
+        await bridge.tend_turns({"s": desk("busy")})
+        await bridge.tend_turns({"s": desk("waiting")})
+        assert lock.log == ["taken"]
+        with pytest.raises(app.GpuBusy) as refused:
+            await bridge.begin_turn("other", "/d", "cc-qwen3.6")
+        assert app.busy_text(refused.value) == "the GPU is busy: another local session is working"
+        await bridge.tend_turns({"s": desk("idle")})
+        await asyncio.sleep(0.05)
+        assert lock.log == ["taken", "evicted cc-qwen3.6", "freed"]
+    asyncio.run(scenario())
+
+
+def test_a_second_local_terminal_takes_over_from_one_that_only_lingers(lock, monkeypatch):
+    monkeypatch.setattr(app, "LOCAL_LINGER_SECONDS", 60)
+
+    async def scenario():
+        bridge = app.Bridge()
+        await bridge.begin_turn("s", "/d", "cc-qwen3.6")
+        await bridge.tend_turns({"s": desk("idle")})
+        await bridge.begin_turn("other", "/d", "cc-qwen3.6")
+        assert lock.log == ["taken", "evicted cc-qwen3.6", "freed", "taken"]
+        assert bridge.turns["s"].lease is None
+    asyncio.run(scenario())
+
+
+def test_a_terminal_that_closes_mid_turn_gives_the_gpu_back(lock):
+    async def scenario():
+        bridge = app.Bridge()
+        await bridge.begin_turn("s", "/d", "cc-qwen3.6", pid=2 ** 22 + 1)
+        await bridge.tend_turns({})
+        await asyncio.sleep(0.05)
+        assert lock.log[-1] == "freed" and bridge.turns == {}
+        # `muse -p` is not in the index, so its own process is what says it still runs.
+        await bridge.begin_turn("p", "/d", "cc-qwen3.6", pid=os.getpid())
+        await bridge.tend_turns({})
+        await asyncio.sleep(0.05)
+        assert lock.held and list(bridge.turns) == ["p"]
+        # The same process under another id: the conversation was cleared or copied.
+        await bridge.tend_turns({"q": desk("idle", os.getpid())})
+        await asyncio.sleep(0.05)
+        assert not lock.held
+    asyncio.run(scenario())
+
+
+def test_a_turn_nobody_typed_takes_the_gpu_when_it_is_free(lock, capsys):
+    async def scenario():
+        bridge = app.Bridge()
+        await bridge.tend_turns({"s": desk("idle"), "claude": desk("busy", None)})
+        assert lock.log == []
+        await bridge.tend_turns({"s": desk("busy")})
+        assert lock.log == ["taken"]
+        lock.held, lock.other, bridge.turns = False, {"pid": 9, "name": "game"}, {}
+        await bridge.tend_turns({"s": desk("busy")})
+        assert "without the GPU lock" in capsys.readouterr().out
+        asked = bridge.turns["s"].asked
+        await bridge.tend_turns({"s": desk("busy")})
+        assert bridge.turns["s"].asked == asked, "it asked again at once"
+    asyncio.run(scenario())
+
+
+def test_the_model_left_loaded_between_turns_does_not_lock_its_own_session_out(lock):
+    async def scenario():
+        bridge = app.Bridge()
+        lock.other = {"pid": 9, "name": "ollama (unmanaged)", "unmanaged": True}
+        with pytest.raises(app.GpuBusy):
+            await bridge.begin_turn("s", "/d", "cc-qwen3.6", reclaim=False)
+        await bridge.begin_turn("s", "/d", "cc-qwen3.6")
+        assert lock.log == ["evicted cc-qwen3.6", "taken"]
+    asyncio.run(scenario())
+
+
+def test_a_process_that_ended_unnoticed_does_not_count_as_running():
+    with subprocess.Popen(["true"]) as child:
+        time.sleep(0.2)
+        assert Path(f"/proc/{child.pid}").exists() and not app.still_runs(child.pid)
+    assert app.still_runs(os.getpid()) and not app.still_runs(2 ** 22 + 1)
+
+
+def test_only_a_claude_pointed_at_ollama_is_a_local_terminal():
+    env = {"ANTHROPIC_BASE_URL": app.OLLAMA_URL, "ANTHROPIC_MODEL": "cc-qwen3.6"}
+    for given, expected in ((env, "cc-qwen3.6"), (env | {"ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic"}, None), ({}, None)):
+        with subprocess.Popen(["sleep", "5"], env=given | {"PATH": os.environ["PATH"]}) as child:
+            time.sleep(0.05)
+            assert app.local_desk_model(child.pid) == expected
+            child.kill()
+    assert app.local_desk_model(None) is None
 
 
 def test_a_prompt_without_a_model_keeps_the_session_s_own():

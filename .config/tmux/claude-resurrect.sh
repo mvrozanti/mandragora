@@ -28,10 +28,11 @@ save() {
       [ -f "$transcript" ] || continue
       model="$(grep -oE '"model":"[^"]*"' "$transcript" | grep -v '<synthetic>' | tail -n1 | cut -d'"' -f4)"
       effort="$(grep -oE '"effort":"[^"]*"' "$transcript" | tail -n1 | cut -d'"' -f4)"
-      backend=claude
-      if tr '\0' '\n' <"/proc/${p}/environ" 2>/dev/null | grep -q '^ANTHROPIC_BASE_URL=https://api\.deepseek\.com'; then
-        backend=deepseek
-      fi
+      case "$(tr '\0' '\n' <"/proc/${p}/environ" 2>/dev/null | sed -n 's/^ANTHROPIC_BASE_URL=//p')" in
+        https://api.deepseek.com*) backend=deepseek ;;
+        http://127.0.0.1:11434*) backend=muse ;;
+        *) backend=claude ;;
+      esac
       printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sess" "$win" "$idx" "$cwd" "$sid" "$backend" "$model" "$effort" >> "$state_file"
       break
     done
@@ -42,11 +43,11 @@ restore() {
   [ -f "$state_file" ] || return 0
   while IFS=$'\t' read -r sess win idx cwd sid backend model effort; do
     [ -n "${sess}${sid}" ] || continue
-    if [ "$backend" = deepseek ]; then
-      launcher=claude-deepseek
-    else
-      launcher=claude
-    fi
+    case "$backend" in
+      deepseek) launcher=claude-deepseek ;;
+      muse) launcher=muse ;;
+      *) launcher=claude ;;
+    esac
     cmd="exec $launcher --resume '$sid'"
     [ "$backend" = claude ] && [ -n "$model" ] && cmd="$cmd --model '$model'"
     [ -n "$effort" ] && cmd="$cmd --effort '$effort'"

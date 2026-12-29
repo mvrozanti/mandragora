@@ -80,6 +80,10 @@ OLLAMA_URL = os.environ.get("CLAUDE_BRIDGE_OLLAMA_URL", "http://127.0.0.1:11434"
 LOCAL_MODELS = {spec["name"]: spec for spec in json.loads(os.environ.get("CLAUDE_BRIDGE_LOCAL_MODELS") or "[]")}
 LOCAL_LINGER_SECONDS = int(os.environ.get("CLAUDE_BRIDGE_LOCAL_LINGER", "60"))
 LOCAL_TURN_SECONDS = 600
+# How long a terminal may take to show as working after its prompt was let through, and how often a turn that began
+# without asking tries for the GPU again.
+TURN_GRACE_SECONDS = 5
+TURN_RETRY_SECONDS = 15
 GPU_HOLDER = "claude-bridge"
 PROVIDERS = {
     "claude": {"name": "Claude Code", "default": "default", "models": ["default", "fable", "opus", "sonnet", "haiku"]},
@@ -137,7 +141,7 @@ SCREEN_RAW_HINT = re.compile(r"\b(esc|enter) to ([a-z][a-z']*(?: [a-z][a-z']*){0
 SCREEN_EDGE = re.compile(r"^\s*[─━]{12,}")
 SCREEN_EFFORT = re.compile(r"[○◐●◉◈]\s+(low|medium|high|xhigh|max) · /effort")
 SCREEN_PICKED_EFFORT = re.compile(r"[○◐●◉◈]\s+(\w+) effort( \(default\))?\s+←/→")
-SCREEN_MODEL = re.compile(r"\[(deepseek-v4-pro|deepseek-v4-flash|Opus|Sonnet|Haiku|Fable)\b[^\]]*\]")
+SCREEN_MODEL = re.compile(r"\[(deepseek-v4-pro|deepseek-v4-flash|cc-[\w.-]+|Opus|Sonnet|Haiku|Fable)\b[^\]]*\]")
 SCREEN_MODES = (("auto mode on", "auto"), ("manual mode on", "default"), ("accept edits on", "acceptEdits"), ("plan mode on", "plan"))
 SCREEN_PICKER = "Select model"
 SCREEN_TAIL_BYTES = 262144
@@ -145,7 +149,7 @@ SCREEN_MISSES = 2
 SCREEN_PIECES = re.compile(r" · |, |\s{2,}")
 SCREEN_BACKGROUND = re.compile(r"^\d+ [a-z][a-z ]*[a-z]$")
 BACKGROUND_SECONDS = 3
-DESK_COMMANDS = {"claude": "claude", "deepseek": "deepseek"}
+DESK_COMMANDS = {"claude": "claude", "deepseek": "deepseek", "local": "muse"}
 DESK_MODES = {"default": "manual"}
 DESK_READY_SECONDS = 45
 # A dialog before the session starts (a folder's trust, since Claude Code 2.1.353 no longer lets the home folder's
@@ -259,6 +263,30 @@ def summarize(tool: str, data: dict) -> str:
 def local_name(model: str | None) -> str | None:
     name = (model or "").removesuffix(":latest")
     return name if name in LOCAL_MODELS else None
+
+
+def still_runs(pid: int) -> bool:
+    """Whether a process is there and not only waiting for its parent to notice that it ended."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text(errors="replace").rpartition(") ")[2][:1] not in ("Z", "X", "")
+    except OSError:
+        return False
+
+
+def local_desk_model(pid) -> str | None:
+    try:
+        env = dict(pair.partition("=")[::2] for pair in Path(f"/proc/{int(pid)}/environ").read_text(errors="replace").split("\0"))
+    except (OSError, ValueError, TypeError):
+        return None
+    return local_name(env.get("ANTHROPIC_MODEL")) if env.get("ANTHROPIC_BASE_URL") == OLLAMA_URL else None
+
+
+async def ollama_holds(model: str) -> bool:
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=5)) as http, http.get(f"{OLLAMA_URL}/api/ps") as got:
+            return any(str(held.get("name", "")).removesuffix(":latest") == model for held in (await got.json()).get("models") or [])
+    except (ClientError, ValueError, asyncio.TimeoutError):
+        return False
 
 
 def configured_model() -> str:
@@ -730,6 +758,8 @@ class Run:
     started: int = field(default_factory=now_ms)
     lease: AsyncExitStack | None = None
     linger: asyncio.TimerHandle | None = None
+    asked: float = 0.0
+    pid: int | None = None
 
 
 @dataclass
@@ -753,6 +783,9 @@ class Bridge:
         self.projects_cache: tuple[float, list[dict]] = (0.0, [])
         self.made: set[str] = set()
         self.releasing: set[asyncio.Task] = set()
+        self.turns: dict[str, Run] = {}
+        self.taking = asyncio.Lock()
+        self.desk_models: dict[tuple, str | None] = {}
         self.opening: dict[str, asyncio.Task] = {}
         self.starting: dict[str, str] = {}
         self.carrying: set[str] = set()
@@ -979,7 +1012,7 @@ class Bridge:
                 view = desk_view(pane_lines(pane))
         except (RuntimeError, OSError, subprocess.SubprocessError, ValueError):
             pass
-        model = view["model"] or stored.get("model")
+        model = view["model"] or self.desk_model(live) or stored.get("model")
         if model is None:
             seen = last_model(sid)
             model = model_alias(provider_of(seen), seen)
@@ -1031,15 +1064,24 @@ class Bridge:
                     raise RuntimeError(f"ollama could not make {model} from {spec['from']}: {(await made.text())[:160]}")
         self.made.add(model)
 
-    async def take_gpu(self, run: Run) -> None:
-        for other in list(self.runs.values()):
+    async def take_gpu(self, run: Run, reclaim: bool = True) -> None:
+        for other in [*self.runs.values(), *self.turns.values()]:
             if other is not run and other.lease is not None and not other.busy:
                 self.free_gpu(other)
         if self.releasing:
             await asyncio.gather(*self.releasing, return_exceptions=True)
         model = run.model
         lease = AsyncExitStack()
-        await lease.enter_async_context(gpu_lock.acquire_async(GPU_HOLDER, LOCAL_TURN_SECONDS, on_release=lambda: evict_model(OLLAMA_URL, model)))
+        hold = lambda: lease.enter_async_context(gpu_lock.acquire_async(GPU_HOLDER, LOCAL_TURN_SECONDS, on_release=lambda: evict_model(OLLAMA_URL, model)))  # noqa: E731
+        try:
+            await hold()
+        except GpuBusy:
+            # Claude Code can ask for a title or a suggestion between turns, which loads the model with nobody holding the lock.
+            if not reclaim or gpu_lock.current_holder() is not None or not await ollama_holds(model):
+                raise
+            await evict_model(OLLAMA_URL, model)
+            await asyncio.sleep(0.5)
+            await hold()
         run.lease = lease
 
     def free_gpu(self, run: Run) -> None:
@@ -1059,6 +1101,62 @@ class Bridge:
         if run.linger:
             run.linger.cancel()
         run.linger = asyncio.get_running_loop().call_later(LOCAL_LINGER_SECONDS, lambda: None if run.busy else self.free_gpu(run))
+
+    def desk_model(self, live: dict) -> str | None:
+        """The local model a terminal's claude was started on, from its environment; None for the other providers."""
+        key = (live.get("pid"), live.get("procStart"))
+        if key not in self.desk_models:
+            if len(self.desk_models) > 500:
+                self.desk_models.clear()
+            self.desk_models[key] = local_desk_model(live.get("pid"))
+        return self.desk_models[key]
+
+    async def begin_turn(self, sid: str, directory: str, model: str, pid: int | None = None, reclaim: bool = True) -> None:
+        """Hold the GPU for a turn a terminal runs itself. Raises GpuBusy when somebody else has it."""
+        turn = self.turns.setdefault(sid, Run(sid=sid, directory=directory, provider="local", model=model))
+        turn.asked, turn.pid = time.monotonic(), pid or turn.pid
+        async with self.taking:
+            if turn.linger:
+                turn.linger.cancel()
+                turn.linger = None
+            if turn.lease is None:
+                await self.take_gpu(turn, reclaim)
+            turn.busy = True
+
+    async def tend_turns(self, live: dict[str, dict]) -> None:
+        """Follow the terminals on a local model: hold the GPU while one works, let it go a while after it stops.
+
+        The end of a turn is read from the session index and not from a Stop hook, which an interrupted turn never runs.
+        """
+        for sid, info in live.items():
+            model = self.desk_model(info)
+            if model is None:
+                continue
+            turn, since = self.turns.get(sid), time.monotonic()
+            if info.get("status") in ("busy", "waiting"):
+                if turn is not None and turn.lease is not None:
+                    turn.busy = True
+                    if turn.linger:
+                        turn.linger.cancel()
+                        turn.linger = None
+                elif turn is None or since - turn.asked > TURN_RETRY_SECONDS:
+                    # Nobody typed: a background task ended and Claude Code went on by itself, or this bridge restarted mid-turn.
+                    try:
+                        await self.begin_turn(sid, info.get("cwd") or str(HOME), model, reclaim=False)
+                    except GpuBusy as busy:
+                        print(f"claude-bridge: {sid} runs on {model} without the GPU lock: {busy}", flush=True)
+            elif turn is not None and turn.busy and since - turn.asked > TURN_GRACE_SECONDS:
+                turn.busy = False
+                self.settle_gpu(turn)
+        shown = {info.get("pid") for info in live.values()}
+        for sid, turn in list(self.turns.items()):
+            if sid in live or sid in self.opening or time.monotonic() - turn.asked < TURN_GRACE_SECONDS:
+                continue
+            # `muse -p` never shows in the index: its turn lasts as long as its process.
+            if turn.pid is not None and turn.pid not in shown and still_runs(turn.pid):
+                continue
+            self.turns.pop(sid)
+            self.free_gpu(turn)
 
     async def ensure_run(self, sid: str, directory: str, provider: str, model: str) -> Run:
         run = self.runs.get(sid)
@@ -2049,6 +2147,9 @@ async def submit(bridge: Bridge, sid: str, body: dict, asked_directory: str | No
             return json_error(f"running on the desktop as {name}, and tmux could not be reached: {str(err)[:120]}", 409)
         if pane is None:
             return json_error(f"running on the desktop as {name} outside tmux; send from there", 409)
+        local = bridge.desk_model(live)
+        if local is not None and (refused := await reserve_gpu(bridge, sid, live.get("cwd") or str(HOME), local)) is not None:
+            return refused
         try:
             await asyncio.to_thread(type_into, pane, text)
         except (RuntimeError, OSError, subprocess.SubprocessError) as err:
@@ -2074,6 +2175,13 @@ async def submit(bridge: Bridge, sid: str, body: dict, asked_directory: str | No
             if run.busy:
                 return json_error("still working on the last turn; stop it or let it finish, then switch", 409)
             await bridge.stop_run(run)
+        if provider == "local" and sid not in bridge.opening:
+            refused = await reserve_gpu(bridge, sid, directory, chosen)
+            if refused is not None:
+                return refused
+            # Only kept for the usual while: the window can stop at a dialog, and its own prompt asks again anyway.
+            bridge.turns[sid].busy = False
+            bridge.settle_gpu(bridge.turns[sid])
         opened = bridge.open_on_desk(sid, directory, provider, chosen)
         bridge.deliver(sid, opened, text)
         bridge.bus.emit("session.status", {"sessionID": sid, "status": {"type": "busy", "message": "busy"}})
@@ -2109,6 +2217,38 @@ async def submit(bridge: Bridge, sid: str, body: dict, asked_directory: str | No
         bridge.free_gpu(run)
         raise
     return web.Response(status=204)
+
+
+def busy_text(busy: GpuBusy) -> str:
+    if (busy.holder or {}).get("pid") == os.getpid():
+        return "the GPU is busy: another local session is working"
+    return f"the GPU is busy: {busy}"
+
+
+async def reserve_gpu(bridge: Bridge, sid: str, directory: str, model: str, pid: int | None = None) -> web.Response | None:
+    try:
+        await bridge.make_local(model)
+        await bridge.begin_turn(sid, directory, model, pid)
+    except GpuBusy as busy:
+        return json_error(busy_text(busy), 409)
+    except (ClientError, RuntimeError, OSError, asyncio.TimeoutError) as err:
+        return json_error(f"the local model is not ready: {str(err)[:200]}", 503)
+    return None
+
+
+async def begin_turn(request: web.Request) -> web.Response:
+    """`muse` asks here before a prompt reaches the model; anything but 204 refuses the prompt."""
+    bridge = bridge_of(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    body = body if isinstance(body, dict) else {}
+    model, pid = local_name(body.get("model")), body.get("pid")
+    if model is None:
+        return json_error("not a local model", 400)
+    refused = await reserve_gpu(bridge, request.match_info["sid"], str(body.get("directory") or HOME), model, pid if isinstance(pid, int) else None)
+    return refused or web.Response(status=204)
 
 
 async def rewind(request: web.Request) -> web.Response:
@@ -2732,7 +2872,7 @@ def desk_view(lines: list[str]) -> dict:
     seen = next((found.group(1) for line in below if (found := SCREEN_MODEL.search(line))), None)
     near = lines[max(edges[-2] - 1, 0):edges[-2] + 1] if len(edges) >= 2 else []
     effort = next((found.group(1) for line in near if (found := SCREEN_EFFORT.search(line))), None)
-    model = seen if seen is None or seen.startswith("deepseek") else seen.lower()
+    model = seen if seen is None or seen.startswith(("deepseek", "cc-")) else seen.lower()
     return {"mode": desk_mode(lines), "effort": effort, "model": model}
 
 
@@ -3467,6 +3607,7 @@ async def watch_outside(bridge) -> None:
             if now - looked > BACKGROUND_SECONDS:
                 await bridge.sync_background(live)
                 looked = now
+            await bridge.tend_turns(live)
             for sid, info in live.items():
                 state = live_status(info)
                 mark = f"{state['type']}:{state.get('message') or ''}"
@@ -3530,6 +3671,7 @@ def make_app() -> web.Application:
     app.router.add_get("/session/status", session_status)
     app.router.add_get("/session/{sid}/message", messages)
     app.router.add_post("/session/{sid}/prompt_async", prompt)
+    app.router.add_post("/session/{sid}/turn", begin_turn)
     app.router.add_post("/session/{sid}/rewind", rewind)
     app.router.add_post("/session/{sid}/abort", abort)
     app.router.add_post("/session/{sid}/close", close_session)
