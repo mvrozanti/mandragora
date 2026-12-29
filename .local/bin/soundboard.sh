@@ -3,20 +3,24 @@ set -euo pipefail
 
 SB_DIR="${SOUNDBOARD_DIR:-$HOME/.local/share/soundboard}"
 PIDFILE="${XDG_RUNTIME_DIR:-/tmp}/soundboard.pids"
-TARGET="Soundboard"
+MIC_BUS="VirtualMicBus"
 PTT="${SOUNDBOARD_PTT:-1}"
 PTT_KEY="${SOUNDBOARD_PTT_KEY:-100}"
 
 ptt_play() {
-  local f="$1" vol="${2:-100}" mpv_pid=""
+  local f="$1" vol="${2:-100}" pids=()
+  local mpv_args=(--no-terminal --no-config --vid=no --vo=null --force-window=no
+    --keep-open=no --idle=no --really-quiet --volume="$vol")
   release_ptt() { [[ "$PTT" == 1 ]] && ydotool key "${PTT_KEY}:0" 2>/dev/null || true; }
-  trap 'kill "$mpv_pid" 2>/dev/null || true; release_ptt; exit 0' TERM INT
+  trap 'kill "${pids[@]}" 2>/dev/null || true; release_ptt; exit 0' TERM INT
   [[ "$PTT" == 1 ]] && ydotool key "${PTT_KEY}:1" 2>/dev/null || true
-  mpv --no-terminal --no-config --vid=no --vo=null --force-window=no \
-      --keep-open=no --idle=no --really-quiet --volume="$vol" \
-      --audio-device="pipewire/$TARGET" "$f" &
-  mpv_pid=$!
-  wait "$mpv_pid" 2>/dev/null || true
+  # One player per listener: a sink shared by both would put the speakers and
+  # the mic input in one graph, and the mic would clock the speakers.
+  mpv "${mpv_args[@]}" "$f" &
+  pids+=($!)
+  mpv "${mpv_args[@]}" --audio-device="pipewire/$MIC_BUS" "$f" &
+  pids+=($!)
+  wait "${pids[@]}" 2>/dev/null || true
   release_ptt
 }
 

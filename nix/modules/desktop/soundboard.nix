@@ -40,19 +40,6 @@ in
         factory = "adapter";
         args = {
           "factory.name" = "support.null-audio-sink";
-          "node.name" = "Soundboard";
-          "node.description" = "Soundboard";
-          "media.class" = "Audio/Sink";
-          "audio.position" = [
-            "FL"
-            "FR"
-          ];
-        };
-      }
-      {
-        factory = "adapter";
-        args = {
-          "factory.name" = "support.null-audio-sink";
           "node.name" = "VirtualMicBus";
           "node.description" = "Virtual Mic Bus";
           "media.class" = "Audio/Sink";
@@ -86,24 +73,6 @@ in
       {
         name = "libpipewire-module-loopback";
         args = {
-          "node.description" = "Soundboard to VirtualMic";
-          "capture.props" = {
-            "node.passive" = true;
-            "node.name" = "capture.sb_to_virtmic";
-            "target.object" = "Soundboard";
-            "stream.capture.sink" = true;
-          };
-          "playback.props" = {
-            "node.passive" = true;
-            "node.name" = "playback.sb_to_virtmic";
-            "media.class" = "Stream/Output/Audio";
-            "target.object" = "VirtualMicBus";
-          };
-        };
-      }
-      {
-        name = "libpipewire-module-loopback";
-        args = {
           "node.description" = "VirtualMic source";
           "capture.props" = {
             "node.passive" = true;
@@ -120,23 +89,6 @@ in
               "FL"
               "FR"
             ];
-          };
-        };
-      }
-      {
-        name = "libpipewire-module-loopback";
-        args = {
-          "node.description" = "Soundboard to Speakers";
-          "capture.props" = {
-            "node.passive" = true;
-            "node.name" = "capture.sb_to_speakers";
-            "target.object" = "Soundboard";
-            "stream.capture.sink" = true;
-          };
-          "playback.props" = {
-            "node.passive" = true;
-            "node.name" = "playback.sb_to_speakers";
-            "media.class" = "Stream/Output/Audio";
           };
         };
       }
