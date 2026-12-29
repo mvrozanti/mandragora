@@ -1,5 +1,6 @@
 import fcntl
 import importlib.util
+import multiprocessing
 import os
 import pathlib
 import pty
@@ -89,6 +90,16 @@ class Totals(unittest.TestCase):
     def test_this_very_process_is_found(self):
         self.assertIn("test_mtop", mtop.Machine().table())
 
+    @unittest.skipUnless(sys.platform == "linux", "reads /proc")
+    def test_a_worker_process_counts_as_the_program_that_started_it(self):
+        worker = multiprocessing.get_context("spawn").Process(target=time.sleep, args=(60,))
+        worker.start()
+        try:
+            self.assertEqual(mtop.Linux().name(str(worker.pid), "python3"), "test_mtop")
+        finally:
+            worker.kill()
+            worker.join()
+
 
 class Map(unittest.TestCase):
     SIZES = ((40, 10), (60, 24), (84, 20), (100, 30), (160, 45), (296, 70))
@@ -166,12 +177,14 @@ class OnAMac(unittest.TestCase):
             "  502 256000   0:09.00       00:31 /Applications/Google Chrome.app/Contents/Frameworks/G.framework/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper",
             "  503 100000   0:01.00       00:30 /nix/store/x/Python.app/Contents/MacOS/Python",
             "  504   4096   0:00.10       00:30 -zsh",
+            "  505  50000   0:01.00       00:20 /nix/store/x/Python.app/Contents/MacOS/Python",
             "garbage",
         ],
-        ("pid", "args"): [
-            "    1 /sbin/launchd",
-            "  503 /nix/store/x/Python.app/Contents/MacOS/Python /Users/u/scan_all.py --fast",
-            "  504 -zsh",
+        ("pid", "ppid", "args"): [
+            "    1     0 /sbin/launchd",
+            "  503     1 /nix/store/x/Python.app/Contents/MacOS/Python /Users/u/scan_all.py --fast",
+            "  504     1 -zsh",
+            "  505   503 /nix/store/x/Python.app/Contents/MacOS/Python -c from multiprocessing.spawn import spawn_main; spawn_main(pipe_handle=7)",
         ],
     }
 
@@ -185,12 +198,13 @@ class OnAMac(unittest.TestCase):
         table = self.table(lambda pid: None)
         self.assertEqual(set(table), {"launchd", "Google Chrome", "scan_all", "zsh"})
         self.assertEqual(table["Google Chrome"]["mem"], 768000 * 1024)
+        self.assertEqual(table["scan_all"]["mem"], 150000 * 1024)
         self.assertEqual(mtop.show("up", table["Google Chrome"]), "1h")
         self.assertEqual(mtop.show("disk", table["launchd"]), "?")
 
     def test_libproc_numbers_win_over_ps(self):
-        table = self.table(lambda pid: (7 * MIB, 0) if pid == "503" else None)
-        self.assertEqual(table["scan_all"]["mem"], 7 * MIB)
+        table = self.table(lambda pid: (7 * MIB, 0) if pid in ("503", "505") else None)
+        self.assertEqual(table["scan_all"]["mem"], 14 * MIB)
         self.assertEqual(mtop.show("disk", table["scan_all"]), "-")
 
     def test_clocks(self):

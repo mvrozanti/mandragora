@@ -41,6 +41,9 @@ CPUS = os.cpu_count() or 1
 INTERPRETER = re.compile(
     r"(python[\d.]*|node|bun|deno|java|bash|sh|zsh|dash|perl|ruby|lua)$", re.I
 )
+# A Python worker process: "python -c 'from multiprocessing.spawn import ...'".
+# It belongs to the program that started it.
+WORKER = re.compile(r"from multiprocessing\.\w+ import ")
 TAKES_VALUE = {
     "-W", "-X", "-r", "--require", "-cp", "-classpath", "--class-path", "-o",
     "-O", "--add-opens", "--add-exports", "--add-modules", "--add-reads",
@@ -122,12 +125,30 @@ class Linux:
     def __init__(self):
         self.names = {}
 
-    def name(self, pid, comm):
+    @staticmethod
+    def stat(pid):
+        """(comm, the fields after it) from /proc/<pid>/stat."""
+        with open(f"/proc/{pid}/stat", errors="replace") as f:
+            head, tail = f.read().rsplit(")", 1)
+        return head.split("(", 1)[1], tail.split()
+
+    @staticmethod
+    def argv(pid):
         try:
             with open(f"/proc/{pid}/cmdline", "rb") as f:
-                argv = f.read().rstrip(b"\0").decode(errors="replace").split("\0")
+                return f.read().rstrip(b"\0").decode(errors="replace").split("\0")
         except OSError:
-            argv = []
+            return []
+
+    def name(self, pid, comm):
+        argv = self.argv(pid)
+        while any(map(WORKER.match, argv)):
+            try:
+                pid = self.stat(pid)[1][1]
+                comm = self.stat(pid)[0]
+            except (OSError, ValueError):
+                break
+            argv = self.argv(pid)
 
         def exe():
             try:
@@ -140,14 +161,12 @@ class Linux:
         now, procs = time.clock_gettime(time.CLOCK_BOOTTIME), {}
         for pid in filter(str.isdigit, os.listdir("/proc")):
             try:
-                with open(f"/proc/{pid}/stat", errors="replace") as f:
-                    head, tail = f.read().rsplit(")", 1)
+                comm, stat = self.stat(pid)
                 with open(f"/proc/{pid}/statm") as f:
                     _, resident, shared = map(int, f.read().split()[:3])
             except (OSError, ValueError):
                 continue
-            stat = tail.split()
-            comm, started = head.split("(", 1)[1], int(stat[19])
+            started = int(stat[19])
             key = (pid, started, comm)
             if int(stat[6]) & PF_KTHREAD:
                 self.names[key] = "(kernel)"
@@ -218,10 +237,11 @@ class Mac:
         if not INTERPRETER.match(name):
             return printable(name or "?")
         if self.args is None:
-            self.args = dict(
-                line.split(None, 1) for line in self.ps("pid", "args") if " " in line.strip()
-            )
-        line = self.args.get(pid, "")
+            rows = (line.split(None, 2) for line in self.ps("pid", "ppid", "args"))
+            self.args = {row[0]: row[1:] for row in rows if len(row) == 3}
+        parent, line = self.args.get(pid, ("", ""))
+        while WORKER.search(line):
+            parent, line = self.args.get(parent, ("", ""))
         line = line[len(comm):] if line.startswith(comm) else line.partition(" ")[2]
         return printable(script_name(line.split()) or name)
 
