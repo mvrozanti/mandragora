@@ -8,6 +8,7 @@
 let
   cfg = config.mandragora.memeWeb;
   memePkgs = pkgs.callPackage ../../pkgs/meme-cli.nix { };
+  supervisor = import ../../pkgs/idle-socket-supervisor.nix { inherit pkgs; };
   stateDir = "/home/m/.local/share/meme";
   sidecarRoots = lib.concatMapStringsSep ":" toString cfg.sidecarRoots;
   libraryRoots = lib.concatMapStringsSep ":" toString cfg.roots;
@@ -96,25 +97,39 @@ in
       };
     };
 
+    # It holds the whole search index in memory, for a few minutes of use a day.
+    systemd.user.sockets.meme-web = {
+      description = "meme.mvr.ac socket: holds :8093 while the server is stopped";
+      wantedBy = [ "sockets.target" ];
+      listenStreams = [ "${cfg.listenHost}:8093" ];
+      unitConfig.ConditionUser = "m";
+      socketConfig.FreeBind = true; # tailscale may come up later
+    };
+
     mandragora.hub.services.meme-web = {
       maxRuntime = "12h";
       port = 8093;
       userService = true;
       systemd = {
-        description = "meme.mvr.ac — meme search and tagging runner";
-        wantedBy = [ "default.target" ];
-        after = [ "default.target" ];
+        description = "meme.mvr.ac — meme search and tagging runner: woken by its socket, stops after 15 idle minutes unless it is tagging or reindexing";
+        requires = [ "meme-web.socket" ];
+        after = [ "meme-web.socket" ];
         environment = {
           VTAG_STATE_DIR = stateDir;
           VTAG_SIDECAR_ROOTS = sidecarRoots;
           VTAG_SEARCH_ROOTS = libraryRoots;
-          VTAG_HUB_LISTEN_HOST = cfg.listenHost;
-          VTAG_HUB_LISTEN_PORT = "8093";
+          VTAG_HUB_LISTEN_HOST = "127.0.0.1";
+          VTAG_HUB_LISTEN_PORT = "18093";
           VTAG_HUB_VTAG_BIN = "${memePkgs.meme}/bin/meme";
+          UPSTREAM_ADDR = "127.0.0.1";
+          UPSTREAM_PORT = "18093";
+          IDLE_TIMEOUT = "900";
+          STARTUP_TIMEOUT = "60";
+          BUSY_CHECK = "${pkgs.procps}/bin/pgrep -f '^[^ ]+ [^ ]+-meme-src/(cli|find)[.]py'";
         };
         serviceConfig = {
-          ExecStart = "${memePkgs.meme-server}/bin/meme-server";
-          Restart = "always";
+          ExecStart = "${supervisor}/bin/idle-socket-supervisor ${memePkgs.meme-server}/bin/meme-server";
+          Restart = "on-failure";
           RestartSec = "5s";
           ProtectHome = false;
           PrivateTmp = true;
