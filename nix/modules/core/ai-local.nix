@@ -159,10 +159,7 @@ in
         environmentVariables = {
           OLLAMA_CONTEXT_LENGTH = "16384";
           OLLAMA_MAX_LOADED_MODELS = "1";
-          # Two agents on the main model answer side by side instead of queueing,
-          # and each keeps its own prompt cache. Every model reserves its context
-          # twice, so check `ollama ps` for CPU offload before raising this.
-          OLLAMA_NUM_PARALLEL = "2";
+          OLLAMA_NUM_PARALLEL = "1";
         };
       };
 
