@@ -254,6 +254,7 @@
           hyprland-config = guards.hyprlandConfigGuard;
           usb-install-bats = guards.usbInstallBatsGuard;
           tmux-cmdpick = (nixpkgs.legacyPackages.${system}.callPackage ./nix/pkgs/tmux-cmdpick { }).tests;
+          mtop = (nixpkgs.legacyPackages.${system}.callPackage ./nix/pkgs/mtop { }).tests;
           tmux-dirpick = (nixpkgs.legacyPackages.${system}.callPackage ./nix/pkgs/tmux-dirpick { }).tests;
         };
 

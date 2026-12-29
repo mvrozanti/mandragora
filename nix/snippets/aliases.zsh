@@ -211,7 +211,7 @@ alias fuck='sudo '
 alias pk='pkill'
 alias xkill='hyprctl kill'
 alias scan4sd='echo 1 | sudo tee /sys/bus/pci/rescan'
-alias top='btop'
+alias top='mtop'
 
 wpa() { watch "ps aux | grep \"$@\" | head -n -1" }
 

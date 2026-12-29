@@ -1,7 +1,11 @@
 { lib, pkgs, ... }:
 
 {
-  environment.shellAliases.neofetch = "fastfetch";
+  # nix-darwin gives these to bash only; zsh on the Mac needs aliases.zsh.
+  environment.shellAliases = {
+    neofetch = "fastfetch";
+    top = "mtop";
+  };
 
   environment.systemPackages =
     with pkgs;
@@ -37,5 +41,6 @@
     ++ [
       swi-prolog
       (callPackage ../../pkgs/aescrypt.nix { })
+      (callPackage ../../pkgs/mtop { })
     ];
 }

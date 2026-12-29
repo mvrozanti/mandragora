@@ -28,6 +28,7 @@
     cursor-cli
     swi-prolog
     (callPackage ../../pkgs/aescrypt.nix { })
+    (callPackage ../../pkgs/mtop { })
   ];
 
   programs.home-manager.enable = true;
@@ -46,6 +47,7 @@
       tsstat = "tailscale status";
       tsip = "tailscale ip -4";
       neofetch = "fastfetch";
+      top = "mtop";
     };
     initContent =
       builtins.readFile ../../snippets/vps-zsh-path.zsh
