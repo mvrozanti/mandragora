@@ -149,6 +149,7 @@ let
     6684 # gpu-status
     6742 # openrgb
     7070 # axon, for its web front
+    7891 # speech-core, for stt-core
     8091 # stt-core
     8123 # chess: clickhouse
     8428 # victoriametrics
