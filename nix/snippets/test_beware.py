@@ -42,7 +42,8 @@ class Beware(unittest.TestCase):
         self.git(folder, "commit", "-qm", message)
 
     def session(self, sid, name, start=None):
-        real = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
+        stat = Path("/proc/self/stat")
+        real = stat.read_text().rsplit(")", 1)[1].split()[19] if stat.exists() else "unknown"
         (self.home / f".claude/sessions/{sid}.json").write_text(json.dumps(
             {"pid": os.getpid(), "procStart": start or real, "sessionId": sid, "name": name, "status": "busy", "statusUpdatedAt": time.time() * 1000}))
         self.write(sid, {"type": "ai-title", "aiTitle": name})
@@ -125,6 +126,7 @@ class Beware(unittest.TestCase):
 
     def test_reused_pid_is_not_alive(self):
         self.session(PEER, "wallet scanner", start="1")
+        os.utime(self.home / f".claude/sessions/{PEER}.json", (0, 0))
         self.assertIn("no other live session", self.beware())
         self.assertIn("ended", self.beware("wallet scanner"))
 

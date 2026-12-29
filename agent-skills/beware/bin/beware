@@ -6,7 +6,7 @@
   beware -           read WORDS from stdin
 
 No model is involved: prompts are quoted, files and commits come from git, and
-liveness from /proc. It never guesses between two sessions; it lists them.
+liveness from /proc (from ps on macOS). It never guesses between two sessions; it lists them.
 """
 import json
 import os
@@ -96,7 +96,20 @@ def human_text(rec):
 
 # ---------------------------------------------------------------- sessions
 
-def alive(reg):
+def started(pid):
+    """When a process began, from its elapsed time ([[dd-]hh:]mm:ss), or None. For macOS, which has no /proc."""
+    try:
+        text = subprocess.run(["/bin/ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True, timeout=5).stdout
+        days, _, rest = text.strip().rpartition("-")
+        seconds = 0
+        for part in rest.split(":"):
+            seconds = seconds * 60 + int(part)
+        return time.time() - seconds - int(days or 0) * 86400
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def alive(reg, written):
     stat = Path(f"/proc/{reg['pid']}/stat")
     if stat.parent.parent.joinpath("self").exists():
         try:
@@ -105,9 +118,11 @@ def alive(reg):
             return False
     try:
         os.kill(reg["pid"], 0)
-        return True
     except OSError:
         return False
+    # A process younger than the record about it is another one that got the same pid.
+    began = started(reg["pid"])
+    return began is None or began <= written + 2
 
 
 def transcript(sid):
@@ -119,9 +134,10 @@ def live_sessions():
     for path in (CLAUDE / "sessions").glob("*.json"):
         try:
             reg = json.loads(path.read_text())
+            written = path.stat().st_mtime
         except (OSError, ValueError):
             continue
-        if reg.get("sessionId") and reg.get("pid") and alive(reg):
+        if reg.get("sessionId") and reg.get("pid") and alive(reg, written):
             found.append({"sid": reg["sessionId"], "pid": reg["pid"], "name": reg.get("name") or reg["sessionId"][:8],
                           "status": reg.get("status") or "?", "live": True, "since": reg.get("statusUpdatedAt", 0) / 1000,
                           "path": transcript(reg["sessionId"])})
@@ -252,7 +268,7 @@ _roots = {}
 def root_of(path):
     """(checkout, main repo) holding path, or None. Read from disk, no subprocess."""
     path = Path(os.path.realpath(os.path.expanduser(str(path))))
-    if str(path).startswith(("/nix/", "/proc/", "/dev/", "/sys/", "/tmp/claude-")):
+    if str(path).startswith(("/nix/store/", "/proc/", "/dev/", "/sys/", "/tmp/claude-", "/private/tmp/claude-")):
         return None
     seen, found = [], None
     for folder in (path, *path.parents):
