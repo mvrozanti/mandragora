@@ -1,4 +1,5 @@
 import { Gdk, Gtk } from "ags/gtk4"
+import GdkPixbuf from "gi://GdkPixbuf"
 import Gio from "gi://Gio"
 import Notifd from "gi://AstalNotifd"
 import GLib from "gi://GLib"
@@ -19,7 +20,15 @@ function markup(text: string): string {
   }
 }
 
-function AppIcon({ n }: { n: Notifd.Notification }) {
+// Logos, avatars and covers are about square and belong in the icon slot;
+// screenshots and other wide or tall pictures get the preview under the text.
+function isSquare(file: string): boolean {
+  const [format, w, h] = GdkPixbuf.Pixbuf.get_file_info(file)
+  return !!format && w <= h * 1.25 && h <= w * 1.25
+}
+
+function AppIcon({ n, picture }: { n: Notifd.Notification; picture: string }) {
+  if (picture) return <Gtk.Image class="app-icon" file={picture} pixelSize={40} valign={Gtk.Align.START} />
   const theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default()!)
   const name = [n.appIcon, n.desktopEntry, n.appName.toLowerCase()].find(
     (i) => i && !isFile(i) && theme.has_icon(i),
@@ -43,6 +52,8 @@ export default function NotificationCard(props: {
   const { n } = props
   const critical = n.urgency === Notifd.Urgency.CRITICAL
   const buttons = n.actions.filter((a) => a.id !== "default")
+  const image = isFile(n.image) && n.image !== n.appIcon ? path(n.image) : ""
+  const square = image !== "" && isSquare(image)
   return (
     <box
       class={`notification${critical ? " critical" : ""}${props.toast ? " toast" : ""}`}
@@ -56,7 +67,7 @@ export default function NotificationCard(props: {
         self.add_controller(click)
       }}
     >
-      <AppIcon n={n} />
+      <AppIcon n={n} picture={square ? image : ""} />
       <box orientation={Gtk.Orientation.VERTICAL} hexpand spacing={2}>
         <box spacing={6}>
           <label class="n-app" xalign={0} ellipsize={3} label={n.appName || "Notification"} />
@@ -86,15 +97,15 @@ export default function NotificationCard(props: {
             label={markup(n.body)}
           />
         )}
-        {isFile(n.image) && n.image !== n.appIcon && (
-          <Gtk.Picture
-            class="n-image"
-            file={Gio.File.new_for_path(path(n.image))}
-            contentFit={Gtk.ContentFit.COVER}
-            canShrink
-            heightRequest={140}
-            overflow={Gtk.Overflow.HIDDEN}
-          />
+        {image !== "" && !square && (
+          <overlay class="n-image" heightRequest={140} overflow={Gtk.Overflow.HIDDEN}>
+            <Gtk.Picture
+              $type="overlay"
+              file={Gio.File.new_for_path(image)}
+              contentFit={Gtk.ContentFit.COVER}
+              canShrink
+            />
+          </overlay>
         )}
         {buttons.length > 0 && (
           <box class="n-actions" spacing={6} homogeneous>
