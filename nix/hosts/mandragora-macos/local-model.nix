@@ -54,18 +54,27 @@ let
     }
   );
 
-  serve = pkgs.writeShellApplication {
-    name = "mandragora-macos-model";
+  crush = pkgs.writeShellApplication {
+    name = "crush";
     runtimeInputs = [
       pkgs.coreutils
+      pkgs.flock
       pkgs.gawk
-      pkgs.llama-cpp
-      # launchd starts this without the user's profile on PATH.
-      (pkgs.writeShellScriptBin "notify-send" (
-        builtins.readFile ../../../.local/bin/macos-notify-send.sh
-      ))
     ];
-    text = builtins.readFile ../../../.local/bin/mandragora-macos-model.sh;
+    runtimeEnv = {
+      # Its tests start real processes and are fragile in the macOS build sandbox.
+      CRUSH_BIN = lib.getExe (pkgs.crush.overrideAttrs { doCheck = false; });
+      LLAMA_SERVER = lib.getExe' pkgs.llama-cpp "llama-server";
+      MODEL_DIR = modelDir;
+      MODEL_URL = "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a";
+      MODEL_FILES = lib.concatMapStringsSep "\n" (f: "${f.name} ${toString f.size} ${f.sha256}") (
+        lib.attrValues files
+      );
+      MODEL_PRESET = toString preset;
+      MODEL_PORT = toString port;
+      MODEL_LOG = "${home}/Library/Logs/mandragora-model.log";
+    };
+    text = builtins.readFile ../../../.local/bin/crush-macos.sh;
   };
 
   crushConfig = {
@@ -121,28 +130,8 @@ let
   };
 in
 {
-  launchd.user.agents.mandragora-model = {
-    environment = {
-      MODEL_DIR = modelDir;
-      MODEL_URL = "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a";
-      MODEL_FILES = lib.concatMapStringsSep "\n" (f: "${f.name} ${toString f.size} ${f.sha256}") (
-        lib.attrValues files
-      );
-      MODEL_PRESET = toString preset;
-      MODEL_PORT = toString port;
-    };
-    serviceConfig = {
-      ProgramArguments = [ (lib.getExe serve) ];
-      RunAtLoad = true;
-      KeepAlive = true;
-      StandardOutPath = "${home}/Library/Logs/mandragora-model.log";
-      StandardErrorPath = "${home}/Library/Logs/mandragora-model.log";
-    };
-  };
-
   home-manager.users.${user} = {
-    # Its tests start real processes and are fragile in the macOS build sandbox.
-    home.packages = [ (pkgs.crush.overrideAttrs { doCheck = false; }) ];
+    home.packages = [ crush ];
     home.file.".config/crush/crush.json".source = pkgs.writeText "crush.json" (
       builtins.toJSON crushConfig
     );

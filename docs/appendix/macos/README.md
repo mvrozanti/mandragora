@@ -53,20 +53,18 @@ you want by path), merges `origin/master` into `work`, then runs
 
 ## Local model
 
-The first `nrs` also starts a background download of about 21 GB into
-`~/.local/share/mandragora-model`: Muse Glimmer 1.5, the desktop's agentic
-model, at five bits instead of three, with a small companion that speeds it up.
-A notification says when it is ready; then run
-`crush` in a project folder. Nothing goes to a cloud provider, and Crush asks
-before it runs a command or changes a file.
+`nrs` installs Crush and llama.cpp but no model. The first time `crush` opens
+it asks before downloading one: Muse Glimmer 1.5, the desktop's agentic model,
+at five bits instead of three, with a small companion that speeds it up (21 GB,
+into `~/.local/share/mandragora-model`). If the download stops, open `crush`
+again and it continues. Nothing goes to a cloud provider, and Crush asks before
+it runs a command or changes a file.
 
-- It loads on the first question, takes about 23 GB while in use, and leaves
-  memory after 5 idle minutes.
-- The download resumes after a sleep, a dropped connection or a restart.
-- Log: `~/Library/Logs/mandragora-model.log`. It listens on
-  `127.0.0.1:18181` only.
-- To stop it: `launchctl bootout gui/$(id -u)/org.nixos.mandragora-model`; the
-  next `nrs` that changes it, or the next login, starts it again.
+- Opening `crush` also starts the model's server, on `127.0.0.1:18181` only.
+  It loads the model on the first question, takes about 23 GB while in use, and
+  gives that back after 5 idle minutes.
+- Log: `~/Library/Logs/mandragora-model.log`.
+- To get the disk space back, delete `~/.local/share/mandragora-model`.
 - Model, size and settings: `nix/hosts/mandragora-macos/local-model.nix`.
 
 ## Design notes
