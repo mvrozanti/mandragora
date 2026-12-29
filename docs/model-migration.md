@@ -30,8 +30,7 @@ Roles, and who reads each:
   default in `nix/modules/core/ai-local.nix`; the phone's ask screen
   (`phone-ask`); crush primary; `cc-muse` in the phone's code sessions.
 - `fallback` — the previous agentic model, kept pulled so a migration can
-  be undone by swapping two lines. Backs `cc-gptoss`, so phone sessions
-  started on it keep working.
+  be undone. No longer offered in the phone's code sessions.
 - `meme` — VLM. `mandragora.ai.meme.model` default in
   `nix/modules/core/ai-local.nix`.
 - `aux` — auxiliary chat model.

@@ -123,7 +123,6 @@ in
     models.gemma
     models.secondary
     models.embeddings
-    models.coder
     models.fallback
   ];
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 6682 ];

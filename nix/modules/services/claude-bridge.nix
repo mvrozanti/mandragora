@@ -8,18 +8,8 @@ let
   models = builtins.fromJSON (builtins.readFile ../../snippets/local-llm-models.json);
   localModels = [
     {
-      name = "cc-qwen3.6";
-      from = models.coder;
-      num_ctx = 65536;
-    }
-    {
       name = "cc-muse";
       from = models.agentic;
-      num_ctx = 65536;
-    }
-    {
-      name = "cc-gptoss";
-      from = models.fallback;
       num_ctx = 65536;
     }
   ];

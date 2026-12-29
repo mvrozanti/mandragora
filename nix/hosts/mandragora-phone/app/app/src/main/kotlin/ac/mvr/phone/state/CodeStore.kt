@@ -517,7 +517,9 @@ class CodeStore(private val store: Store) {
     }
 
     suspend fun enter() {
+        // The desktop's model list changes while the app stays in memory.
         if (providersFlow.value.isEmpty()) runCatching { loadProviders() }
+        else store.scope.launch { attempt { loadProviders() } }
         if (currentFlow.value != null || newIn.value != null) return
         runCatching { refresh() }
         // He may have opened one himself while the list was slow to come.
@@ -533,7 +535,7 @@ class CodeStore(private val store: Store) {
                 async { runCatching { client.id to client.providers() }.getOrNull() }
             }.awaitAll().filterNotNull().toMap()
         }
-        if (loaded.isNotEmpty()) providersFlow.value = loaded
+        if (loaded.isNotEmpty()) providersFlow.value += loaded
         val tuned = currentFlow.value?.backend == "claude"
         if (!tuned && (modelFlow.value == null || choices().none { it == modelFlow.value })) modelFlow.value = choices().firstOrNull()
         currentFlow.value?.let { followModel(it, entriesFlow.value) }

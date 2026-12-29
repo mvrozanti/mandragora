@@ -173,6 +173,17 @@ def test_models_map_to_providers_and_aliases():
     assert app.model_alias("local", "cc-gptoss:latest") == "cc-gptoss"
 
 
+def test_a_session_on_a_retired_local_model_goes_on_with_the_current_one(monkeypatch):
+    monkeypatch.setattr(app, "LOCAL_MODELS", {"cc-muse": {"name": "cc-muse"}})
+    monkeypatch.setitem(app.PROVIDERS, "local", {"name": "Local", "default": "cc-muse", "models": ["cc-muse"]})
+    assert app.provider_of("cc-gptoss") == "local"
+    assert app.model_alias("local", "cc-gptoss") == "cc-muse"
+    bridge = app.Bridge()
+    bridge.choices = {"s": {"provider": "local", "model": "cc-qwen3.6", "effort": "medium"}}
+    assert bridge.choice("s") == {"provider": "local", "model": "cc-muse", "mode": "auto", "effort": "medium"}
+    assert app.prompt_model({}, None, None, bridge.choice("s"), None) == ("local", "cc-muse")
+
+
 def test_a_prompt_without_a_model_keeps_the_session_s_own():
     run = app.Run(sid="s", directory="/d", provider="deepseek", model="deepseek-v4-flash")
     assert app.prompt_model({}, None, run, {}, None) == ("deepseek", "deepseek-v4-flash")

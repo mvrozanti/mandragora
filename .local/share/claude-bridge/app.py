@@ -270,7 +270,8 @@ def configured_model() -> str:
 
 
 def provider_of(model: str | None) -> str:
-    if local_name(model):
+    # A local model that was retired still names the sessions it answered.
+    if local_name(model) or (LOCAL_MODELS and model and model.startswith("cc-")):
         return "local"
     return "deepseek" if model and model.startswith("deepseek") else "claude"
 
@@ -953,7 +954,10 @@ class Bridge:
         return model or PROVIDERS[provider]["default"]
 
     def choice(self, sid: str) -> dict:
-        return {"mode": "auto", "effort": None} | self.choices.get(sid, {})
+        kept = {"mode": "auto", "effort": None} | self.choices.get(sid, {})
+        if kept.get("provider") == "local" and "local" in PROVIDERS:
+            kept["model"] = model_alias("local", kept.get("model"))
+        return kept
 
     def choose(self, sid: str, **changes) -> dict:
         now = self.choice(sid) | changes
