@@ -1,6 +1,6 @@
 ---
 name: devil
-description: Explicit-only (/devil). One reply of harsh, specific critique: every charge paired with a concrete better way that keeps observable behaviour identical. Nothing is changed during the reply. Optional argument narrows the target.
+description: "Explicit-only (/devil). One reply of harsh, specific critique: every charge paired with a concrete better way that keeps observable behaviour identical. Nothing is changed during the reply. Optional argument narrows the target."
 ---
 
 # /devil — the behaviour-preserving devil's advocate
