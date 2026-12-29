@@ -6,8 +6,9 @@
   beware -           read WORDS from stdin
 
 No model is involved: prompts are quoted, files and commits come from git, and
-liveness from /proc (from ps on macOS). It never guesses between two sessions; it lists them.
+liveness from /proc (from the kernel on macOS). It never guesses between two sessions; it lists them.
 """
+import ctypes
 import json
 import os
 import re
@@ -97,16 +98,18 @@ def human_text(rec):
 # ---------------------------------------------------------------- sessions
 
 def started(pid):
-    """When a process began, from its elapsed time ([[dd-]hh:]mm:ss), or None. For macOS, which has no /proc."""
+    """When a process began, asked of the macOS kernel, or None.
+
+    macOS has no /proc, and its ps is setuid, which nothing inside a Nix build may run.
+    """
+    query = (ctypes.c_int * 4)(1, 14, 1, pid)  # CTL_KERN, KERN_PROC, KERN_PROC_PID
+    record = (ctypes.c_int64 * 256)()  # a struct kinfo_proc, whose first field is the start time in seconds
+    size = ctypes.c_size_t(ctypes.sizeof(record))
     try:
-        text = subprocess.run(["/bin/ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True, timeout=5).stdout
-        days, _, rest = text.strip().rpartition("-")
-        seconds = 0
-        for part in rest.split(":"):
-            seconds = seconds * 60 + int(part)
-        return time.time() - seconds - int(days or 0) * 86400
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+        failed = ctypes.CDLL(None).sysctl(query, 4, record, ctypes.byref(size), None, ctypes.c_size_t(0))
+    except (OSError, AttributeError):
         return None
+    return None if failed or not size.value else record[0]
 
 
 def alive(reg, written):
