@@ -15,13 +15,17 @@ ptt_play() {
   trap 'kill "${pids[@]}" 2>/dev/null || true; release_ptt; exit 0' TERM INT
   [[ "$PTT" == 1 ]] && ydotool key "${PTT_KEY}:1" 2>/dev/null || true
   # One player per listener: a sink shared by both would put the speakers and
-  # the mic input in one graph, and the mic would clock the speakers.
-  mpv "${mpv_args[@]}" "$f" &
+  # the mic input in one graph, and the mic would clock the speakers. Each has
+  # its own client name because WirePlumber saves volume and mute per client.
+  mpv "${mpv_args[@]}" --audio-client-name=soundboard-mic \
+    --audio-device="pipewire/$MIC_BUS" "$f" &
   pids+=($!)
-  mpv "${mpv_args[@]}" --audio-device="pipewire/$MIC_BUS" "$f" &
+  mpv "${mpv_args[@]}" --audio-client-name=soundboard-speakers "$f" &
   pids+=($!)
-  wait "${pids[@]}" 2>/dev/null || true
+  # Push-to-talk follows the copy the game hears; the speakers may start late.
+  wait "${pids[0]}" 2>/dev/null || true
   release_ptt
+  wait "${pids[1]}" 2>/dev/null || true
 }
 
 play() {
