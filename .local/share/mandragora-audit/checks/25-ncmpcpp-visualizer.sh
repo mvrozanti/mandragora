@@ -59,10 +59,27 @@ if ! git grep -qE 'ncmpcpp\.override \{[^}]*visualizerSupport = true' -- '*.nix'
   fail "no .nix file installs ncmpcpp with visualizerSupport = true"
 fi
 
+# ncmpcpp refuses to start on an option or action it does not know, so whatever
+# the patches add may only be used while a .nix file applies them.
+PATCH_DIR=nix/pkgs/ncmpcpp/patches
+mapfile -t patch_only < <(
+  git grep -hoE '^(visualizer_song_types|visualizer_ramp_color)|^[[:space:]]+previous_visualization_type' \
+    -- "$NC_CONF" .config/ncmpcpp/bindings | tr -d '[:blank:]' | sort -u
+)
+if [ "${#patch_only[@]}" -gt 0 ]; then
+  mapfile -t patches < <(git ls-files -- "$PATCH_DIR/*.patch")
+  [ "${#patches[@]}" -gt 0 ] || fail "$PATCH_DIR is empty, but .config/ncmpcpp uses ${patch_only[*]}"
+  for patch in "${patches[@]}"; do
+    git grep -qF -- "ncmpcpp/patches/${patch##*/}" -- '*.nix' ||
+      fail "no .nix file applies $patch, but .config/ncmpcpp uses ${patch_only[*]}: ncmpcpp would not start"
+  done
+fi
+
 if [ "$violations" -eq 0 ]; then
   audit_pass "$CHECK" "ncmpcpp has its own mpd fifo and a visualizer build"
   exit 0
 fi
+echo "    ncmpcpp exits on options it does not know: apply the patches or drop the options." >&2
 echo "    A fifo gives each byte to one reader: a second reader blanks the visualizer." >&2
 echo "    Give every reader its own audio_output { type \"fifo\" } in $MPD_CONF." >&2
 exit 1

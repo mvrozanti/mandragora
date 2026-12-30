@@ -151,7 +151,11 @@ in
     zoxide
     gnupg
 
-    (ncmpcpp.override { visualizerSupport = true; })
+    ((ncmpcpp.override { visualizerSupport = true; }).overrideAttrs (oldAttrs: {
+      patches = (oldAttrs.patches or [ ]) ++ [
+        ../../pkgs/ncmpcpp/patches/0001-Add-seven-visualizations-and-pick-a-new-one-for-each.patch
+      ];
+    }))
 
     gdb
     cargo

@@ -1,0 +1,1708 @@
+From 402f0a554c8b93e2e3cdf96a9f3bfa2cf5968034 Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Tue, 29 Dec 2026 21:39:27 -0300
+Subject: [PATCH] Add seven visualizations and pick a new one for each song
+
+Add automaton, ridges, waterfall, fire, sparks, tunnel and scope, drawn with
+braille dots. They share an analyser with a window of 4096 samples, because
+the one of the frequency spectrum is too long to follow beats.
+
+Add the action previous_visualization_type and the options
+visualizer_song_types and visualizer_ramp_color.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UEMsvhzcRrttpMgovHV3Z4
+---
+ doc/config                        |   14 +-
+ doc/ncmpcpp.1                     |    2 +-
+ src/Makefile.am                   |    2 +
+ src/actions.cpp                   |   17 +
+ src/actions.h                     |   11 +
+ src/enums.cpp                     |   35 +
+ src/enums.h                       |    7 +
+ src/screens/help.cpp              |    1 +
+ src/screens/visualizer.cpp        |  114 +++-
+ src/screens/visualizer.h          |   17 +
+ src/screens/visualizer_scenes.cpp | 1003 +++++++++++++++++++++++++++++
+ src/screens/visualizer_scenes.h   |  157 +++++
+ src/settings.cpp                  |    7 +
+ src/settings.h                    |    2 +
+ src/status.cpp                    |    1 +
+ 15 files changed, 1366 insertions(+), 24 deletions(-)
+ create mode 100644 src/screens/visualizer_scenes.cpp
+ create mode 100644 src/screens/visualizer_scenes.h
+
+diff --git a/doc/config b/doc/config
+index 791f2084..45f05c5a 100644
+--- a/doc/config
++++ b/doc/config
+@@ -98,10 +98,17 @@
+ ## with fftw3 support.
+ ##
+ #
+-## Available values: spectrum, wave, wave_filled, ellipse.
++## Available values: spectrum, wave, wave_filled, ellipse, automaton, ridges,
++## waterfall, fire, sparks, tunnel, scope.
+ ##
+ #visualizer_type = spectrum
+ #
++##
++## Visualizations to choose from when a new song starts. All of them are used in
++## random order before any comes back. Leave empty to keep the current one.
++##
++#visualizer_song_types = ""
++#
+ #visualizer_fps = 60
+ #
+ #visualizer_autoscale = no
+@@ -114,6 +121,11 @@
+ ##
+ #visualizer_color = 47, 83, 119, 155, 191, 227, 221, 215, 209, 203, 197, 161
+ #
++## Colors from the darkest to the brightest, used by automaton, ridges, waterfall,
++## fire, sparks, tunnel and scope.
++##
++#visualizer_ramp_color = cyan, blue, red, yellow, green
++#
+ ##
+ ## Note: The next few visualization options apply to the spectrum visualizer.
+ ##
+diff --git a/doc/ncmpcpp.1 b/doc/ncmpcpp.1
+index 075f68ae..9fcf22f9 100644
+--- a/doc/ncmpcpp.1
++++ b/doc/ncmpcpp.1
+@@ -96,7 +96,7 @@ Name of output that provides data for visualizer. Needed to keep sound and visua
+ .B visualizer_in_stereo = yes/no
+ Should be set to 'yes', if fifo output's format was set to 44100:16:2.
+ .TP
+-.B visualizer_type = spectrum/wave/wave_filled/ellipse
++.B visualizer_type = spectrum/wave/wave_filled/ellipse/automaton/ridges/waterfall/fire/sparks/tunnel/scope
+ Defines default visualizer type (spectrum is available only if ncmpcpp was compiled with fftw support).
+ .TP
+ .B visualizer_look = STRING
+diff --git a/src/Makefile.am b/src/Makefile.am
+index 02675227..7c0735d8 100644
+--- a/src/Makefile.am
++++ b/src/Makefile.am
+@@ -22,6 +22,7 @@ ncmpcpp_SOURCES = \
+ 	screens/tag_editor.cpp \
+ 	screens/tiny_tag_editor.cpp \
+ 	screens/visualizer.cpp \
++	screens/visualizer_scenes.cpp \
+ 	utility/comparators.cpp \
+ 	utility/html.cpp \
+ 	utility/option_parser.cpp \
+@@ -84,6 +85,7 @@ noinst_HEADERS = \
+ 	screens/tag_editor.h \
+ 	screens/tiny_tag_editor.h \
+ 	screens/visualizer.h \
++	screens/visualizer_scenes.h \
+ 	utility/comparators.h \
+ 	utility/const.h \
+ 	utility/conversion.h \
+diff --git a/src/actions.cpp b/src/actions.cpp
+index eaf75feb..f02a7f0d 100644
+--- a/src/actions.cpp
++++ b/src/actions.cpp
+@@ -2438,6 +2438,22 @@ void ToggleVisualizationType::run()
+ #	endif // ENABLE_VISUALIZER
+ }
+ 
++bool PreviousVisualizationType::canBeRun()
++{
++#	ifdef ENABLE_VISUALIZER
++	return myScreen == myVisualizer;
++#	else
++	return false;
++#	endif // ENABLE_VISUALIZER
++}
++
++void PreviousVisualizationType::run()
++{
++#	ifdef ENABLE_VISUALIZER
++	myVisualizer->PreviousVisualizationType();
++#	endif // ENABLE_VISUALIZER
++}
++
+ void ShowSongInfo::run()
+ {
+ 	mySongInfo->switchTo();
+@@ -2866,6 +2882,7 @@ void populateActions()
+ 	insert_action(new Actions::SetSelectedItemsPriority());
+ 	insert_action(new Actions::ToggleOutput());
+ 	insert_action(new Actions::ToggleVisualizationType());
++	insert_action(new Actions::PreviousVisualizationType());
+ 	insert_action(new Actions::ShowSongInfo());
+ 	insert_action(new Actions::ShowArtistInfo());
+ 	insert_action(new Actions::ShowLyrics());
+diff --git a/src/actions.h b/src/actions.h
+index 8fba1890..5e1b40c9 100644
+--- a/src/actions.h
++++ b/src/actions.h
+@@ -144,6 +144,7 @@ enum class Type
+ 	SetSelectedItemsPriority,
+ 	ToggleOutput,
+ 	ToggleVisualizationType,
++	PreviousVisualizationType,
+ 	ShowSongInfo,
+ 	ShowArtistInfo,
+ 	ShowLyrics,
+@@ -1244,6 +1245,16 @@ private:
+ 	virtual void run() override;
+ };
+ 
++struct PreviousVisualizationType: BaseAction
++{
++	PreviousVisualizationType()
++	: BaseAction(Type::PreviousVisualizationType, "previous_visualization_type") { }
++
++private:
++	virtual bool canBeRun() override;
++	virtual void run() override;
++};
++
+ struct ShowSongInfo: BaseAction
+ {
+ 	ShowSongInfo(): BaseAction(Type::ShowSongInfo, "show_song_info") { }
+diff --git a/src/enums.cpp b/src/enums.cpp
+index 5ff08031..9709ccaa 100644
+--- a/src/enums.cpp
++++ b/src/enums.cpp
+@@ -184,6 +184,27 @@ std::ostream &operator<<(std::ostream& os, VisualizerType vt)
+ 		case VisualizerType::Spectrum:
+ 			os << "frequency spectrum";
+ 			break;
++		case VisualizerType::Automaton:
++			os << "cellular automaton";
++			break;
++		case VisualizerType::Ridges:
++			os << "ridges";
++			break;
++		case VisualizerType::Waterfall:
++			os << "waterfall";
++			break;
++		case VisualizerType::Fire:
++			os << "fire";
++			break;
++		case VisualizerType::Sparks:
++			os << "sparks";
++			break;
++		case VisualizerType::Tunnel:
++			os << "tunnel";
++			break;
++		case VisualizerType::Scope:
++			os << "stereo scope";
++			break;
+ #		endif // HAVE_FFTW3_H
+ 		case VisualizerType::Ellipse:
+ 			os << "sound ellipse";
+@@ -203,6 +224,20 @@ std::istream &operator>>(std::istream& is, VisualizerType &vt)
+ #	ifdef HAVE_FFTW3_H
+ 	else if (svt == "spectrum")
+ 		vt = VisualizerType::Spectrum;
++	else if (svt == "automaton")
++		vt = VisualizerType::Automaton;
++	else if (svt == "ridges")
++		vt = VisualizerType::Ridges;
++	else if (svt == "waterfall")
++		vt = VisualizerType::Waterfall;
++	else if (svt == "fire")
++		vt = VisualizerType::Fire;
++	else if (svt == "sparks")
++		vt = VisualizerType::Sparks;
++	else if (svt == "tunnel")
++		vt = VisualizerType::Tunnel;
++	else if (svt == "scope")
++		vt = VisualizerType::Scope;
+ #	endif // HAVE_FFTW3_H
+ 	else if (svt == "ellipse")
+ 		vt = VisualizerType::Ellipse;
+diff --git a/src/enums.h b/src/enums.h
+index 0c3245ed..b5976c5b 100644
+--- a/src/enums.h
++++ b/src/enums.h
+@@ -49,6 +49,13 @@ enum class VisualizerType {
+ 	WaveFilled,
+ #	ifdef HAVE_FFTW3_H
+ 	Spectrum,
++	Automaton,
++	Ridges,
++	Waterfall,
++	Fire,
++	Sparks,
++	Tunnel,
++	Scope,
+ #	endif // HAVE_FFTW3_H
+ 	Ellipse
+ };
+diff --git a/src/screens/help.cpp b/src/screens/help.cpp
+index 574ac5fb..f596bc7c 100644
+--- a/src/screens/help.cpp
++++ b/src/screens/help.cpp
+@@ -343,6 +343,7 @@ void write_bindings(NC::Scrollpad &w)
+ #	if defined(ENABLE_VISUALIZER) && defined(HAVE_FFTW3_H)
+ 	key_section(w, "Music visualizer");
+ 	key(w, Type::ToggleVisualizationType, "Toggle visualization type");
++	key(w, Type::PreviousVisualizationType, "Previous visualization type");
+ #	endif // ENABLE_VISUALIZER && HAVE_FFTW3_H
+ 
+ 	mouse_section(w, "Global");
+diff --git a/src/screens/visualizer.cpp b/src/screens/visualizer.cpp
+index 66fc546d..343c9bc6 100644
+--- a/src/screens/visualizer.cpp
++++ b/src/screens/visualizer.cpp
+@@ -59,7 +59,8 @@ namespace {
+ const NC::FormattedColor &toColor(size_t number, size_t max, bool wrap)
+ {
+ 	const auto colors_size = Config.visualizer_colors.size();
+-	const auto index = (number * colors_size) / max;
++	// A window that is one line high leaves no room for the wave.
++	const auto index = (number * colors_size) / std::max<size_t>(max, 1);
+ 	return Config.visualizer_colors[
+ 		wrap ? index % colors_size : std::min(index, colors_size-1)
+ 	];
+@@ -75,6 +76,10 @@ Visualizer::Visualizer()
+ , m_sample_consumption_rate(5)
+ , m_sample_consumption_rate_up_ctr(0)
+ , m_sample_consumption_rate_dn_ctr(0)
++, m_auto_scale_multiplier(1)
++, m_new_samples(0)
++, m_song_id(-1)
++, m_random(std::random_device{}())
+ #	ifdef HAVE_FFTW3_H
+ 	,
+   DFT_NONZERO_SIZE(2048 * (2*Config.visualizer_spectrum_dft_size + 4)),
+@@ -194,6 +199,7 @@ void Visualizer::update()
+ 	size_t new_samples = m_buffered_samples.get(requested_samples, m_rendered_samples);
+ 	if (new_samples == 0)
+ 		return;
++	m_new_samples = Config.visualizer_in_stereo ? new_samples/2 : new_samples;
+ 
+ 	// A crude way to adjust the amount of samples consumed from the buffer
+ 	// depending on how fast the rendering is.
+@@ -697,6 +703,18 @@ void Visualizer::GenFreqSpace()
+ 		GenLinspace();
+ 	}
+ }
++
++/**********************************************************************/
++
++void Visualizer::DrawScene(const int16_t *buf, ssize_t samples, size_t, size_t)
++{
++	m_scenes.draw(w, Config.visualizer_ramp_colors, buf, buf, samples, m_new_samples);
++}
++
++void Visualizer::DrawSceneStereo(const int16_t *buf_left, const int16_t *buf_right, ssize_t samples, size_t)
++{
++	m_scenes.draw(w, Config.visualizer_ramp_colors, buf_left, buf_right, samples, m_new_samples);
++}
+ #endif // HAVE_FFTW3_H
+ 
+ void Visualizer::InitDataSource()
+@@ -754,6 +772,20 @@ void Visualizer::InitVisualization()
+ 		draw = &Visualizer::DrawSoundEllipse;
+ 		drawStereo = &Visualizer::DrawSoundEllipseStereo;
+ 		break;
++#	ifdef HAVE_FFTW3_H
++	case VisualizerType::Automaton:
++	case VisualizerType::Ridges:
++	case VisualizerType::Waterfall:
++	case VisualizerType::Fire:
++	case VisualizerType::Sparks:
++	case VisualizerType::Tunnel:
++	case VisualizerType::Scope:
++		rendered_samples = Scenes::WINDOW_SIZE;
++		draw = &Visualizer::DrawScene;
++		drawStereo = &Visualizer::DrawSceneStereo;
++		m_scenes.select(Config.visualizer_type);
++		break;
++#	endif // HAVE_FFTW3_H
+ 	}
+ 	if (Config.visualizer_in_stereo)
+ 		rendered_samples *= 2;
+@@ -786,33 +818,71 @@ void Visualizer::Clear()
+ 
+ }
+ 
+-void Visualizer::ToggleVisualizationType()
++void Visualizer::SetVisualizationType(VisualizerType type)
+ {
+-	switch (Config.visualizer_type)
+-	{
+-		case VisualizerType::Wave:
+-			Config.visualizer_type = VisualizerType::WaveFilled;
+-			break;
+-		case VisualizerType::WaveFilled:
+-#			ifdef HAVE_FFTW3_H
+-			Config.visualizer_type = VisualizerType::Spectrum;
+-#			else
+-			Config.visualizer_type = VisualizerType::Ellipse;
+-#			endif // HAVE_FFTW3_H
+-			break;
++	Config.visualizer_type = type;
++	InitVisualization();
++}
++
++void Visualizer::StepVisualizationType(int step)
++{
++	static const std::vector<VisualizerType> types = {
++		VisualizerType::Wave,
++		VisualizerType::WaveFilled,
+ #		ifdef HAVE_FFTW3_H
+-		case VisualizerType::Spectrum:
+-			Config.visualizer_type = VisualizerType::Ellipse;
+-			break;
++		VisualizerType::Spectrum,
+ #		endif // HAVE_FFTW3_H
+-		case VisualizerType::Ellipse:
+-			Config.visualizer_type = VisualizerType::Wave;
+-			break;
+-	}
+-	InitVisualization();
++		VisualizerType::Ellipse,
++#		ifdef HAVE_FFTW3_H
++		VisualizerType::Automaton,
++		VisualizerType::Ridges,
++		VisualizerType::Waterfall,
++		VisualizerType::Fire,
++		VisualizerType::Sparks,
++		VisualizerType::Tunnel,
++		VisualizerType::Scope,
++#		endif // HAVE_FFTW3_H
++	};
++	const int current = std::find(types.begin(), types.end(), Config.visualizer_type) - types.begin();
++	const int size = types.size();
++	SetVisualizationType(types[(current + step + size) % size]);
+ 	Statusbar::printf("Visualization type: %1%", Config.visualizer_type);
+ }
+ 
++void Visualizer::ToggleVisualizationType()
++{
++	StepVisualizationType(1);
++}
++
++void Visualizer::PreviousVisualizationType()
++{
++	StepVisualizationType(-1);
++}
++
++// Pick a different visualization for each song. All the configured ones are used
++// in random order before any of them comes back.
++void Visualizer::SongChanged(int song_id)
++{
++	// The same song is reported again after a stop or a reconnection.
++	if (song_id < 0 || song_id == m_song_id)
++		return;
++	m_song_id = song_id;
++
++	if (Config.visualizer_song_types.empty())
++		return;
++	if (m_upcoming_types.empty())
++	{
++		m_upcoming_types = Config.visualizer_song_types;
++		std::shuffle(m_upcoming_types.begin(), m_upcoming_types.end(), m_random);
++	}
++	// Next one is at the back. Don't show what is already on the screen.
++	if (m_upcoming_types.back() == Config.visualizer_type)
++		std::swap(m_upcoming_types.front(), m_upcoming_types.back());
++	const auto type = m_upcoming_types.back();
++	m_upcoming_types.pop_back();
++	SetVisualizationType(type);
++}
++
+ void Visualizer::OpenDataSource()
+ {
+ 	if (m_source_fd >= 0)
+diff --git a/src/screens/visualizer.h b/src/screens/visualizer.h
+index 3a7a65ba..0dfbf037 100644
+--- a/src/screens/visualizer.h
++++ b/src/screens/visualizer.h
+@@ -26,13 +26,17 @@
+ #ifdef ENABLE_VISUALIZER
+ 
+ #include <boost/date_time/posix_time/posix_time_types.hpp>
++#include <random>
++#include <vector>
+ #include "curses/window.h"
++#include "enums.h"
+ #include "interfaces.h"
+ #include "screens/screen.h"
+ #include "utility/sample_buffer.h"
+ 
+ #ifdef HAVE_FFTW3_H
+ # include <fftw3.h>
++# include "screens/visualizer_scenes.h"
+ #endif
+ 
+ 
+@@ -61,6 +65,8 @@ struct Visualizer: Screen<NC::Window>, Tabbable
+ 	void CloseDataSource();
+ 
+ 	void ToggleVisualizationType();
++	void PreviousVisualizationType();
++	void SongChanged(int song_id);
+ 	void FindOutputID();
+ 	void ResetAutoScaleMultiplier();
+ 
+@@ -81,10 +87,14 @@ private:
+ 	double Bin2Hz(size_t);
+ 	double InterpolateCubic(size_t, size_t);
+ 	double InterpolateLinear(size_t, size_t);
++	void DrawScene(const int16_t *, ssize_t, size_t, size_t);
++	void DrawSceneStereo(const int16_t *, const int16_t *, ssize_t, size_t);
+ #	endif // HAVE_FFTW3_H
+ 
+ 	void InitDataSource();
+ 	void InitVisualization();
++	void SetVisualizationType(VisualizerType type);
++	void StepVisualizationType(int step);
+ 
+ 	void (Visualizer::*draw)(const int16_t *, ssize_t, size_t, size_t);
+ 	void (Visualizer::*drawStereo)(const int16_t *, const int16_t *, ssize_t, size_t);
+@@ -104,6 +114,11 @@ private:
+ 	size_t m_sample_consumption_rate_dn_ctr;
+ 
+ 	double m_auto_scale_multiplier;
++	size_t m_new_samples;
++
++	int m_song_id;
++	std::vector<VisualizerType> m_upcoming_types;
++	std::mt19937 m_random;
+ #	ifdef HAVE_FFTW3_H
+ 	size_t m_fftw_results;
+ 	double *m_fftw_input;
+@@ -121,6 +136,8 @@ private:
+ 	std::vector<std::pair<size_t, double>> m_bar_heights;
+ 
+ 	std::vector<double> m_freq_magnitudes;
++
++	Scenes::Player m_scenes;
+ #	endif // HAVE_FFTW3_H
+ };
+ 
+diff --git a/src/screens/visualizer_scenes.cpp b/src/screens/visualizer_scenes.cpp
+new file mode 100644
+index 00000000..f11c517a
+--- /dev/null
++++ b/src/screens/visualizer_scenes.cpp
+@@ -0,0 +1,1003 @@
++/***************************************************************************
++ *   Copyright (C) 2008-2021 by Andrzej Rybczak                            *
++ *   andrzej@rybczak.net                                                   *
++ *                                                                         *
++ *   This program is free software; you can redistribute it and/or modify  *
++ *   it under the terms of the GNU General Public License as published by  *
++ *   the Free Software Foundation; either version 2 of the License, or     *
++ *   (at your option) any later version.                                   *
++ *                                                                         *
++ *   This program is distributed in the hope that it will be useful,       *
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
++ *   GNU General Public License for more details.                          *
++ *                                                                         *
++ *   You should have received a copy of the GNU General Public License     *
++ *   along with this program; if not, write to the                         *
++ *   Free Software Foundation, Inc.,                                       *
++ *   51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA.              *
++ ***************************************************************************/
++
++#include "screens/visualizer_scenes.h"
++
++#if defined(ENABLE_VISUALIZER) && defined(HAVE_FFTW3_H)
++
++#include <algorithm>
++#include <cmath>
++#include <cstdlib>
++#include <cstring>
++#include <deque>
++
++namespace {
++
++constexpr float PI = 3.14159265358979f;
++constexpr float SAMPLE_RATE = 44100;
++constexpr float HZ_MIN = 40;
++constexpr float HZ_MAX = 14000;
++// Difference in dB between the loudest thing on the screen and black.
++constexpr float DYNAMIC_RANGE = 42;
++
++float clamp(float value, float low, float high)
++{
++	return value < low ? low : value > high ? high : value;
++}
++
++float mix(float a, float b, float t)
++{
++	return a + (b - a) * t;
++}
++
++// Fraction of the way to go towards a target in dt seconds.
++float approach(float speed, float dt)
++{
++	return 1 - std::exp(-speed * dt);
++}
++
++float bandAt(const Scenes::Analyser::Bands &bands, float position)
++{
++	const float at = clamp(position, 0, 1) * (bands.size() - 1);
++	const size_t low = at;
++	const size_t high = std::min(low + 1, bands.size() - 1);
++	const float t = at - low;
++	return mix(bands[low], bands[high], t*t*(3 - 2*t));
++}
++
++struct Random
++{
++	Random() : m_engine(std::random_device{}()) { }
++
++	float operator()(float low, float high)
++	{
++		return std::uniform_real_distribution<float>(low, high)(m_engine);
++	}
++
++	// Integer from 0 to n-1.
++	int below(int n)
++	{
++		return n > 0 ? std::uniform_int_distribution<int>(0, n-1)(m_engine) : 0;
++	}
++
++private:
++	std::mt19937 m_engine;
++};
++
++// Dots that glow and go out slowly.
++struct Glow
++{
++	void resize(int width, int height)
++	{
++		m_width = width;
++		m_height = height;
++		m_levels.assign(size_t(width) * height, 0);
++	}
++
++	void fade(float factor)
++	{
++		for (auto &level : m_levels)
++			level = level < 0.02f ? 0 : level * factor;
++	}
++
++	void light(int x, int y, float level)
++	{
++		if (x < 0 || y < 0 || x >= m_width || y >= m_height)
++			return;
++		auto &current = m_levels[size_t(y) * m_width + x];
++		current = std::max(current, level);
++	}
++
++	void line(float x0, float y0, float x1, float y1, float level)
++	{
++		const float length = std::max(std::fabs(x1 - x0), std::fabs(y1 - y0));
++		const int steps = clamp(std::ceil(length), 1, 4096);
++		for (int i = 0; i <= steps; ++i)
++		{
++			const float t = float(i) / steps;
++			light(std::lround(mix(x0, x1, t)), std::lround(mix(y0, y1, t)), level);
++		}
++	}
++
++	void draw(Scenes::Canvas &canvas) const
++	{
++		for (int y = 0; y < m_height; ++y)
++			for (int x = 0; x < m_width; ++x)
++			{
++				const float level = m_levels[size_t(y) * m_width + x];
++				if (level > 0)
++					canvas.shade(x, y, level);
++			}
++	}
++
++private:
++	int m_width = 0;
++	int m_height = 0;
++	std::vector<float> m_levels;
++};
++
++/**********************************************************************/
++
++// Every row is the next generation of a one-dimensional cellular automaton. The
++// three rules live side by side in territories that drift sideways; beats plant new
++// ones along with stray cells, so regular stripes keep running into chaos.
++struct Automaton : Scenes::Scene
++{
++	void reset(const Scenes::Canvas &canvas) override
++	{
++		m_width = canvas.width();
++		m_rows.clear();
++		m_hashes.clear();
++		m_rules.assign(m_width, 0);
++		m_cells.assign(m_width, 0);
++		m_pending = 0;
++		m_generation = 0;
++		m_direction = 1;
++		m_since_claim = 0;
++		seed();
++		claimTerritory(m_width / 3);
++		claimTerritory(m_width / 3);
++	}
++
++	void draw(Scenes::Canvas &canvas, const Scenes::Input &in) override
++	{
++		m_since_claim += in.dt;
++		if (in.sound.beat > 0)
++		{
++			claimTerritory(m_width * m_random(0.08, 0.15 + 0.35*in.sound.beat));
++			disturb(2 + 10*in.sound.beat);
++			if (in.sound.beat > 0.6f)
++				m_direction = -m_direction;
++		}
++		// Calm songs have few beats, but the picture must not settle down.
++		else if (m_since_claim > 1.5f)
++			claimTerritory(m_width * m_random(0.08, 0.3));
++
++		m_pending += in.dt * mix(18, 70, in.sound.loudness);
++		for (; m_pending >= 1; m_pending -= 1)
++		{
++			if (m_random(0, 1) < 0.08f + 0.5f * in.sound.bass * in.sound.bass)
++				disturb(1);
++			step(in.sound);
++			while (m_rows.size() > size_t(canvas.height()))
++				m_rows.pop_front();
++		}
++
++		int y = canvas.height() - m_rows.size();
++		for (const auto &row : m_rows)
++		{
++			for (int x = 0; x < m_width; ++x)
++				if (row[x] > 0)
++					canvas.dot(x, y, row[x] / 255.0f);
++			++y;
++		}
++	}
++
++private:
++	void seed()
++	{
++		for (auto &cell : m_cells)
++			cell = m_random.below(2);
++	}
++
++	void disturb(int count)
++	{
++		for (int i = 0; i < count; ++i)
++			m_cells[m_random.below(m_width)] ^= 1;
++	}
++
++	void claimTerritory(int size)
++	{
++		// Rule 73 builds walls that nothing gets through, so it gets less land.
++		static const uint8_t rules[] = { 110, 110, 110, 54, 54, 73 };
++		const uint8_t rule = rules[m_random.below(6)];
++		if (rule == 73)
++			size /= 2;
++		m_since_claim = 0;
++		const int from = m_random.below(m_width);
++		for (int i = 0; i < std::min(size, m_width); ++i)
++			m_rules[(from + i) % m_width] = rule;
++	}
++
++	void step(const Scenes::Analyser &sound)
++	{
++		std::vector<uint8_t> next(m_width), row(m_width);
++		uint64_t hash = 14695981039346656037ull;
++		for (int x = 0; x < m_width; ++x)
++		{
++			const int pattern = m_cells[x > 0 ? x-1 : m_width-1] << 2
++				| m_cells[x] << 1
++				| m_cells[x < m_width-1 ? x+1 : 0];
++			const uint8_t rule = m_rules[x] ? m_rules[x] : 110;
++			next[x] = (rule >> pattern) & 1;
++			hash = (hash ^ next[x]) * 1099511628211ull;
++			if (next[x])
++				row[x] = 1 + 254 * clamp(0.12f + 0.95f * bandAt(sound.both, float(x) / m_width), 0, 1);
++		}
++		m_cells.swap(next);
++		m_rows.push_back(std::move(row));
++		if (++m_generation % 2 == 0)
++			std::rotate(m_rules.begin(), m_rules.begin() + (m_direction > 0 ? 1 : m_width-1), m_rules.end());
++
++		// Dead or going around in circles: start over.
++		if (std::find(m_hashes.begin(), m_hashes.end(), hash) != m_hashes.end())
++		{
++			seed();
++			m_hashes.clear();
++		}
++		m_hashes.push_back(hash);
++		if (m_hashes.size() > 64)
++			m_hashes.pop_front();
++	}
++
++	Random m_random;
++	int m_width = 0;
++	float m_pending = 0;
++	float m_since_claim = 0;
++	unsigned m_generation = 0;
++	int m_direction = 1;
++	std::vector<uint8_t> m_rules;
++	std::vector<uint8_t> m_cells;
++	std::deque<std::vector<uint8_t>> m_rows;
++	std::deque<uint64_t> m_hashes;
++};
++
++/**********************************************************************/
++
++// Mountain ranges, one per moment, drifting away into the distance. Left channel
++// is on the left, right channel is on the right and the bass is in the middle.
++struct Ridges : Scenes::Scene
++{
++	void reset(const Scenes::Canvas &canvas) override
++	{
++		m_lines.clear();
++		m_width = canvas.width();
++		m_live.assign(m_width, 0);
++		m_drift = 0;
++	}
++
++	void draw(Scenes::Canvas &canvas, const Scenes::Input &in) override
++	{
++		const int height = canvas.height();
++		const float spacing = clamp(height / 26.0f, 4, 12);
++		const float peak = std::min(height * 0.30f, spacing * 7);
++
++		const float speed = approach(14, in.dt);
++		for (int x = 0; x < m_width; ++x)
++			m_live[x] += (profile(in, x) - m_live[x]) * speed;
++
++		m_drift += in.dt * 11;
++		while (m_drift >= 1)
++		{
++			m_drift -= 1;
++			m_lines.push_front(m_live);
++			if (m_lines.size() > size_t(height / spacing) + 2)
++				m_lines.pop_back();
++		}
++
++		// From the nearest to the farthest; whatever is below the skyline of the
++		// lines already drawn is hidden behind them.
++		std::vector<float> skyline(m_width, height);
++		drawLine(canvas, m_live, height - 2, peak, 0, skyline);
++		for (size_t i = 0; i < m_lines.size(); ++i)
++			drawLine(canvas, m_lines[i], height - 2 - (i + m_drift) * spacing, peak,
++			         float(i + 1) / (m_lines.size() + 1), skyline);
++	}
++
++private:
++	float profile(const Scenes::Input &in, int x) const
++	{
++		const float side = 2.0f * x / std::max(1, m_width-1) - 1;
++		const float distance = std::fabs(side);
++		const auto &bands = side < 0 ? in.sound.left : in.sound.right;
++		// Flat edges and a rough surface.
++		const float envelope = std::exp(-3.2f * distance * distance) * (1 - std::pow(distance, 8.0f));
++		const float level = bandAt(bands, distance * 0.92f);
++		const auto *samples = side < 0 ? in.left : in.right;
++		const size_t offset = std::min(in.samples-1, size_t(distance * in.samples * 0.25f));
++		const float grain = std::fabs(samples[offset] / 32768.0f);
++		return envelope * (level * level * 0.95f + grain * 0.25f) + grain * 0.03f;
++	}
++
++	void drawLine(Scenes::Canvas &canvas, const std::vector<float> &line, float base,
++	              float peak, float age, std::vector<float> &skyline) const
++	{
++		float previous = base - line[0] * peak;
++		for (int x = 0; x < m_width; ++x)
++		{
++			const float y = base - line[x] * peak;
++			const int from = std::lround(std::min(y, previous));
++			const int to = std::lround(std::max(y, previous));
++			const float level = clamp((0.30f + 1.1f * line[x]) * (1 - 0.55f * age), 0.05f, 1);
++			for (int i = from; i <= std::max(from, to - 1); ++i)
++				if (i < skyline[x])
++					canvas.dot(x, i, level);
++			skyline[x] = std::min(skyline[x], y);
++			previous = y;
++		}
++	}
++
++	int m_width = 0;
++	float m_drift = 0;
++	std::vector<float> m_live;
++	std::deque<std::vector<float>> m_lines;
++};
++
++/**********************************************************************/
++
++// Spectrogram: low notes on the left, high notes on the right, now at the bottom.
++struct Waterfall : Scenes::Scene
++{
++	void reset(const Scenes::Canvas &) override
++	{
++		m_rows.clear();
++		m_pending = 0;
++	}
++
++	void draw(Scenes::Canvas &canvas, const Scenes::Input &in) override
++	{
++		const int width = canvas.width();
++		m_pending += in.dt * 45;
++		for (; m_pending >= 1; m_pending -= 1)
++		{
++			std::vector<float> row(width);
++			for (int x = 0; x < width; ++x)
++			{
++				const float level = in.sound.at(float(x) / width, float(x+1) / width);
++				row[x] = clamp(std::pow(level, 1.8f) * 1.15f, 0, 1);
++			}
++			m_rows.push_back(std::move(row));
++			while (m_rows.size() > size_t(canvas.height()))
++				m_rows.pop_front();
++		}
++
++		int y = canvas.height() - m_rows.size();
++		for (const auto &row : m_rows)
++		{
++			for (int x = 0; x < width; ++x)
++				canvas.shade(x, y, row[x]);
++			++y;
++		}
++	}
++
++private:
++	float m_pending = 0;
++	std::deque<std::vector<float>> m_rows;
++};
++
++/**********************************************************************/
++
++// Every column burns as high as its band is loud.
++struct Fire : Scenes::Scene
++{
++	void reset(const Scenes::Canvas &canvas) override
++	{
++		// One cell of fire is 2x2 dots.
++		m_width = (canvas.width() + 1) / 2;
++		m_height = (canvas.height() + 1) / 2;
++		m_heat.assign(size_t(m_width) * (m_height + 1), 0);
++		m_pending = 0;
++		m_wind = 0;
++		m_rise = 0;
++
++		// Patches of cold air that travel up with the flames and tear them into
++		// tongues.
++		m_cold.assign(size_t(m_width) * m_height, 0);
++		for (auto &cold : m_cold)
++			cold = m_random(0, 1) < 0.045f ? 1 : 0;
++		std::vector<float> blurred(m_cold.size());
++		for (int pass = 0; pass < 10; ++pass)
++		{
++			for (int y = 0; y < m_height; ++y)
++				for (int x = 0; x < m_width; ++x)
++					blurred[at(x, y)] = (coldAt(x-1, y) + coldAt(x+1, y) + coldAt(x, y-1)
++						+ coldAt(x, y+1) + coldAt(x, y)) / 5;
++			m_cold.swap(blurred);
++		}
++		const float coldest = *std::max_element(m_cold.begin(), m_cold.end());
++		for (auto &cold : m_cold)
++			cold /= std::max(coldest, 1e-6f);
++	}
++
++	void draw(Scenes::Canvas &canvas, const Scenes::Input &in) override
++	{
++		m_wind += (m_random(-1, 1) * 2.5f - m_wind) * approach(1.5, in.dt);
++		m_pending = std::min(m_pending + in.dt * 1.1f * m_height, 0.25f * m_height + 2);
++		for (; m_pending >= 1; m_pending -= 1)
++			burn(in.sound);
++
++		for (int y = 0; y < canvas.height(); ++y)
++			for (int x = 0; x < canvas.width(); ++x)
++			{
++				const float heat = m_heat[size_t(y/2) * m_width + x/2];
++				if (heat > 0.03f)
++					canvas.shade(x, y, heat);
++			}
++	}
++
++private:
++	size_t at(int x, int y) const { return size_t(y) * m_width + x; }
++
++	float coldAt(int x, int y) const
++	{
++		return m_cold[at((x + m_width) % m_width, (y + m_height) % m_height)];
++	}
++
++	void burn(const Scenes::Analyser &sound)
++	{
++		for (int x = 0; x < m_width; ++x)
++		{
++			const float level = bandAt(sound.both, float(x) / m_width);
++			const float fuel = std::pow(level, 1.4f) * (0.95f + 0.35f * sound.bass) + 0.3f * sound.beat;
++			auto &ember = m_heat[at(x, m_height)];
++			ember = mix(ember, clamp(fuel * m_random(0.6, 1.3), 0, 1.2), 0.5);
++		}
++		m_rise = (m_rise + 1) % m_height;
++		const float cooling = 1.6f / m_height;
++		for (int y = 0; y < m_height; ++y)
++		{
++			// Higher parts of the flames bend more.
++			const float lean = 0.5f * m_wind * (1 - float(y) / m_height)
++				+ 0.35f * std::sin((y + m_rise) * 0.13f);
++			for (int x = 0; x < m_width; ++x)
++			{
++				const int from = clamp(x + std::lround(lean + m_random(-0.6, 0.6)), 0, m_width-1);
++				const float heat = (m_heat[at(std::max(from-1, 0), y+1)]
++					+ 2*m_heat[at(from, y+1)]
++					+ m_heat[at(std::min(from+1, m_width-1), y+1)]) / 4;
++				m_heat[at(x, y)] = std::max(0.0f, heat - cooling * (0.15f + 1.5f * coldAt(x, y + m_rise)));
++			}
++		}
++	}
++
++	Random m_random;
++	int m_width = 0;
++	int m_height = 0;
++	float m_pending = 0;
++	float m_wind = 0;
++	int m_rise = 0;
++	std::vector<float> m_heat;
++	std::vector<float> m_cold;
++};
++
++/**********************************************************************/
++
++// Beats burst in the air, and every band that gets louder throws sparks up from
++// its place on the ground.
++struct Sparks : Scenes::Scene
++{
++	void reset(const Scenes::Canvas &canvas) override
++	{
++		m_glow.resize(canvas.width(), canvas.height());
++		m_sparks.clear();
++	}
++
++	void draw(Scenes::Canvas &canvas, const Scenes::Input &in) override
++	{
++		const float width = canvas.width();
++		const float height = canvas.height();
++		const float gravity = height * 0.9f;
++
++		if (in.sound.beat > 0)
++			burst(width * m_random(0.12, 0.88), height * m_random(0.15, 0.55),
++			      height * mix(0.35, 0.85, in.sound.beat), 90 + 260 * in.sound.beat);
++		for (size_t i = 0; i < in.sound.rise.size(); ++i)
++		{
++			const float push = in.sound.rise[i] * in.sound.both[i];
++			if (push < 0.02f || m_random(0, 1) > push * 9)
++				continue;
++			const float x = width * (i + m_random(0, 1)) / in.sound.rise.size();
++			const float speed = height * mix(0.55, 1.25, in.sound.both[i]);
++			for (int j = 0; j < 4; ++j)
++				add(x, height, m_random(-0.12, 0.12) * height, -speed * m_random(0.8, 1), m_random(0.9, 1.7));
++		}
++
++		m_glow.fade(std::exp(-in.dt * 5.5f));
++		for (auto &spark : m_sparks)
++		{
++			const float x = spark.x, y = spark.y;
++			spark.vy += gravity * in.dt;
++			spark.vx *= std::exp(-in.dt * 0.9f);
++			spark.vy *= std::exp(-in.dt * 0.5f);
++			spark.x += spark.vx * in.dt;
++			spark.y += spark.vy * in.dt;
++			spark.age += in.dt;
++			m_glow.line(x, y, spark.x, spark.y, clamp(1.1f - spark.age / spark.life, 0, 1));
++		}
++		m_sparks.erase(std::remove_if(m_sparks.begin(), m_sparks.end(), [height](const Spark &spark) {
++			return spark.age >= spark.life || spark.y > height + 4;
++		}), m_sparks.end());
++
++		m_glow.draw(canvas);
++	}
++
++private:
++	struct Spark
++	{
++		float x, y, vx, vy, age, life;
++	};
++
++	void add(float x, float y, float vx, float vy, float life)
++	{
++		if (m_sparks.size() < 6000)
++			m_sparks.push_back({x, y, vx, vy, 0, life});
++	}
++
++	void burst(float x, float y, float speed, int count)
++	{
++		for (int i = 0; i < count; ++i)
++		{
++			const float angle = m_random(0, 2*PI);
++			// Most of the sparks form a shell, the rest fill it.
++			const float v = speed * (i % 4 ? m_random(0.85, 1) : m_random(0.1, 0.85));
++			add(x, y, v * std::cos(angle), v * std::sin(angle), m_random(0.7, 1.6));
++		}
++	}
++
++	Random m_random;
++	Glow m_glow;
++	std::vector<Spark> m_sparks;
++};
++
++/**********************************************************************/
++
++// Rings that were shaped by the spectrum when they were born, flying past.
++struct Tunnel : Scenes::Scene
++{
++	void reset(const Scenes::Canvas &) override
++	{
++		m_rings.clear();
++		m_since_ring = 1;
++		m_turn = 0;
++		m_time = 0;
++	}
++
++	void draw(Scenes::Canvas &canvas, const Scenes::Input &in) override
++	{
++		const float width = canvas.width();
++		const float height = canvas.height();
++		const float reach = std::hypot(width, height) / 2;
++
++		m_time += in.dt;
++		m_turn += in.dt * (0.25f + 0.9f * in.sound.bass);
++		m_since_ring += in.dt;
++		if (m_since_ring > 0.11f || (in.sound.beat > 0 && m_since_ring > 0.03f))
++		{
++			m_since_ring = 0;
++			m_rings.push_back({0.035f, m_turn, clamp(0.35f + 0.4f * in.sound.loudness + in.sound.beat, 0, 1), in.sound.both});
++		}
++
++		// The far end wanders around the middle of the screen.
++		const float eye_x = width * (0.5f + 0.10f * std::sin(m_time * 0.41f));
++		const float eye_y = height * (0.5f + 0.14f * std::sin(m_time * 0.57f + 1));
++		const float speed = 0.75f + 0.9f * in.sound.loudness;
++		for (auto &ring : m_rings)
++		{
++			ring.radius *= std::exp(speed * in.dt);
++			const float near = clamp(ring.radius, 0, 1);
++			const float center_x = mix(eye_x, width/2, near);
++			const float center_y = mix(eye_y, height/2, near);
++			const int points = clamp(ring.radius * reach * 2, 48, 720);
++			float last_x = 0, last_y = 0;
++			for (int i = 0; i <= points; ++i)
++			{
++				const float around = float(i) / points;
++				// Mirrored, so that the ends of the spectrum meet.
++				const float band = std::fabs(2*std::fmod(around * 3, 1.0f) - 1);
++				const float bend = bandAt(ring.bands, band * 0.85f);
++				const float radius = ring.radius * reach * (0.62f + 0.75f * bend * bend);
++				const float angle = 2*PI*around + ring.turn;
++				const float x = center_x + radius * std::cos(angle);
++				const float y = center_y + radius * std::sin(angle);
++				if (i > 0)
++					canvas.line(last_x, last_y, x, y, ring.level * mix(0.25, 1, std::sqrt(near)));
++				last_x = x;
++				last_y = y;
++			}
++		}
++		m_rings.erase(std::remove_if(m_rings.begin(), m_rings.end(), [](const Ring &ring) {
++			return ring.radius > 1.9f;
++		}), m_rings.end());
++	}
++
++private:
++	struct Ring
++	{
++		float radius;
++		float turn;
++		float level;
++		Scenes::Analyser::Bands bands;
++	};
++
++	std::vector<Ring> m_rings;
++	float m_since_ring = 1;
++	float m_turn = 0;
++	float m_time = 0;
++};
++
++/**********************************************************************/
++
++// Oscilloscope in X-Y mode: what both channels share goes up and down, the
++// difference between them goes sideways.
++struct Scope : Scenes::Scene
++{
++	void reset(const Scenes::Canvas &canvas) override
++	{
++		m_glow.resize(canvas.width(), canvas.height());
++		m_mid = m_side = 0.1f;
++		m_drawing = false;
++	}
++
++	void draw(Scenes::Canvas &canvas, const Scenes::Input &in) override
++	{
++		const size_t count = std::min(in.samples, in.fresh_samples);
++		const size_t first = in.samples - count;
++
++		// Treble only scribbles over the loops drawn by lower notes.
++		float mid = 0.01f, side = 0.01f;
++		m_trace.clear();
++		for (size_t i = first; i < in.samples; ++i)
++		{
++			m_smooth_mid += ((in.left[i] + in.right[i]) / 65536.0f - m_smooth_mid) * 0.12f;
++			m_smooth_side += ((in.left[i] - in.right[i]) / 65536.0f - m_smooth_side) * 0.12f;
++			m_trace.emplace_back(m_smooth_side, m_smooth_mid);
++			mid = std::max(mid, std::fabs(m_smooth_mid));
++			side = std::max(side, std::fabs(m_smooth_side));
++		}
++		// Most songs are nearly mono; without its own gain the picture would be a
++		// vertical line.
++		m_mid = std::max(mid, mix(m_mid, mid, approach(0.7, in.dt)));
++		m_side = std::max(side, mix(m_side, side, approach(0.7, in.dt)));
++
++		m_glow.fade(std::exp(-in.dt * 13));
++		const float half_width = canvas.width() / 2.0f;
++		const float half_height = canvas.height() / 2.0f;
++		const float reach_x = std::min(half_width * 0.95f, half_height * 1.6f);
++		for (const auto &point : m_trace)
++		{
++			const float x = half_width + point.first / std::max(m_side, m_mid * 0.12f) * reach_x;
++			const float y = half_height - point.second / m_mid * half_height * 0.95f;
++			if (m_drawing)
++			{
++				// A beam that moves fast leaves less light behind.
++				const float distance = std::hypot(x - m_x, y - m_y);
++				m_glow.line(m_x, m_y, x, y, clamp(1.1f - distance / (half_height * 0.10f), 0.18f, 1));
++			}
++			m_x = x;
++			m_y = y;
++			m_drawing = true;
++		}
++		m_glow.draw(canvas);
++	}
++
++private:
++	Glow m_glow;
++	float m_mid = 0.1f;
++	float m_side = 0.1f;
++	float m_smooth_mid = 0;
++	float m_smooth_side = 0;
++	float m_x = 0;
++	float m_y = 0;
++	bool m_drawing = false;
++	std::vector<std::pair<float, float>> m_trace;
++};
++
++}
++
++/**********************************************************************/
++
++namespace Scenes {
++
++void Canvas::resize(size_t columns, size_t rows)
++{
++	m_columns = columns;
++	m_rows = rows;
++	m_dots.assign(columns * rows, 0);
++	m_levels.assign(columns * rows, 0);
++}
++
++void Canvas::clear()
++{
++	std::fill(m_dots.begin(), m_dots.end(), 0);
++	std::fill(m_levels.begin(), m_levels.end(), 0);
++}
++
++void Canvas::dot(int x, int y, float level)
++{
++	// https://en.wikipedia.org/wiki/Braille_Patterns#Identifying,_naming_and_ordering
++	static const uint8_t bits[4][2] = {
++		{ 0x01, 0x08 }, { 0x02, 0x10 }, { 0x04, 0x20 }, { 0x40, 0x80 }
++	};
++	if (x < 0 || y < 0 || x >= width() || y >= height())
++		return;
++	const size_t cell = size_t(y/4) * m_columns + x/2;
++	m_dots[cell] |= bits[y%4][x%2];
++	m_levels[cell] = std::max(m_levels[cell], level);
++}
++
++void Canvas::shade(int x, int y, float level)
++{
++	static const uint8_t thresholds[8][8] = {
++		{  0, 32,  8, 40,  2, 34, 10, 42 },
++		{ 48, 16, 56, 24, 50, 18, 58, 26 },
++		{ 12, 44,  4, 36, 14, 46,  6, 38 },
++		{ 60, 28, 52, 20, 62, 30, 54, 22 },
++		{  3, 35, 11, 43,  1, 33,  9, 41 },
++		{ 51, 19, 59, 27, 49, 17, 57, 25 },
++		{ 15, 47,  7, 39, 13, 45,  5, 37 },
++		{ 63, 31, 55, 23, 61, 29, 53, 21 },
++	};
++	if (level * 64 > thresholds[y & 7][x & 7] + 0.5f)
++		dot(x, y, level);
++}
++
++void Canvas::line(float x0, float y0, float x1, float y1, float level)
++{
++	const float length = std::max(std::fabs(x1 - x0), std::fabs(y1 - y0));
++	const int steps = clamp(std::ceil(length), 1, 4096);
++	for (int i = 0; i <= steps; ++i)
++	{
++		const float t = float(i) / steps;
++		dot(std::lround(mix(x0, x1, t)), std::lround(mix(y0, y1, t)), level);
++	}
++}
++
++void Canvas::draw(NC::Window &w, const std::vector<NC::FormattedColor> &ramp) const
++{
++	std::wstring run;
++	for (size_t row = 0; row < m_rows; ++row)
++	{
++		size_t column = 0;
++		while (column < m_columns)
++		{
++			const size_t cell = row * m_columns + column;
++			if (!m_dots[cell])
++			{
++				++column;
++				continue;
++			}
++			const auto colorOf = [&](size_t i) {
++				return std::min(size_t(clamp(m_levels[i], 0, 1) * ramp.size()), ramp.size()-1);
++			};
++			const size_t color = colorOf(cell);
++			const size_t start = column;
++			run.clear();
++			for (; column < m_columns; ++column)
++			{
++				const size_t i = row * m_columns + column;
++				if (!m_dots[i] || colorOf(i) != color)
++					break;
++				run += wchar_t(0x2800 + m_dots[i]);
++			}
++			w << NC::XY(start, row)
++			  << ramp[color]
++			  << run
++			  << NC::FormattedColor::End<>(ramp[color]);
++		}
++	}
++}
++
++/**********************************************************************/
++
++Analyser::Analyser()
++	: bass(0)
++	, loudness(0)
++	, beat(0)
++	, m_window(WINDOW_SIZE)
++	, m_left_magnitudes(WINDOW_SIZE/2 + 1)
++	, m_right_magnitudes(WINDOW_SIZE/2 + 1)
++	, m_peak(-20)
++	, m_flux_mean(0)
++	, m_flux_deviation(0)
++	, m_since_beat(1)
++{
++	left.fill(0);
++	right.fill(0);
++	both.fill(0);
++	rise.fill(0);
++	m_previous.fill(0);
++	for (size_t i = 0; i < WINDOW_SIZE; ++i)
++		m_window[i] = 0.5 - 0.5*std::cos(2*PI*i/(WINDOW_SIZE-1));
++	m_input = static_cast<double *>(fftw_malloc(sizeof(double) * WINDOW_SIZE));
++	m_output = static_cast<fftw_complex *>(fftw_malloc(sizeof(fftw_complex) * (WINDOW_SIZE/2 + 1)));
++	m_plan = fftw_plan_dft_r2c_1d(WINDOW_SIZE, m_input, m_output, FFTW_ESTIMATE);
++}
++
++Analyser::~Analyser()
++{
++	fftw_destroy_plan(m_plan);
++	fftw_free(m_input);
++	fftw_free(m_output);
++}
++
++void Analyser::transform(const int16_t *samples, size_t count, std::vector<float> &magnitudes)
++{
++	for (size_t i = 0; i < WINDOW_SIZE; ++i)
++		m_input[i] = i < count ? m_window[i] * samples[i] / 32768.0 : 0;
++	fftw_execute(m_plan);
++	for (size_t i = 0; i < magnitudes.size(); ++i)
++		magnitudes[i] = std::hypot(m_output[i][0], m_output[i][1]) * 4 / WINDOW_SIZE;
++}
++
++float Analyser::normalize(float magnitude, float hz) const
++{
++	// Music gets quieter by about 4dB per octave as the pitch goes up.
++	const float db = 20 * std::log10(magnitude + 1e-7f) + 4 * std::log2(hz / 200);
++	return clamp((db - m_peak) / DYNAMIC_RANGE + 1, 0, 1);
++}
++
++float Analyser::at(float from, float to) const
++{
++	const float low = HZ_MIN * std::pow(HZ_MAX/HZ_MIN, from);
++	const float high = HZ_MIN * std::pow(HZ_MAX/HZ_MIN, to);
++	const float first = low * WINDOW_SIZE / SAMPLE_RATE;
++	const float last = high * WINDOW_SIZE / SAMPLE_RATE;
++
++	const auto magnitude = [this](size_t bin) {
++		bin = std::min(bin, m_left_magnitudes.size() - 1);
++		return (m_left_magnitudes[bin] + m_right_magnitudes[bin]) / 2;
++	};
++	float result = 0;
++	if (last - first < 1)
++	{
++		const float middle = (first + last) / 2;
++		const size_t bin = middle;
++		result = mix(magnitude(bin), magnitude(bin+1), middle - bin);
++	}
++	else
++	{
++		for (size_t bin = std::ceil(first); bin < last; ++bin)
++			result = std::max(result, magnitude(bin));
++	}
++	return normalize(result, low);
++}
++
++void Analyser::bandsOf(const std::vector<float> &magnitudes, Bands &bands, float dt)
++{
++	for (size_t i = 0; i < BANDS; ++i)
++	{
++		const float low = HZ_MIN * std::pow(HZ_MAX/HZ_MIN, float(i) / BANDS);
++		const float high = HZ_MIN * std::pow(HZ_MAX/HZ_MIN, float(i+1) / BANDS);
++		const float first = low * WINDOW_SIZE / SAMPLE_RATE;
++		const float last = high * WINDOW_SIZE / SAMPLE_RATE;
++		const size_t bin = first;
++		float magnitude = mix(magnitudes[bin], magnitudes[bin+1], first - bin);
++		for (size_t j = bin+1; j < last; ++j)
++			magnitude = std::max(magnitude, magnitudes[j]);
++		const float level = normalize(magnitude, low);
++		bands[i] += (level - bands[i]) * approach(level > bands[i] ? 45 : 9, dt);
++	}
++}
++
++void Analyser::update(const int16_t *left_samples, const int16_t *right_samples, size_t samples, float dt)
++{
++	transform(left_samples, samples, m_left_magnitudes);
++	transform(right_samples, samples, m_right_magnitudes);
++
++	// Follow the loudness of the song, so that quiet ones fill the screen too.
++	// Anything below the lower limit is silence and has to stay dark.
++	float peak = -100;
++	for (size_t bin = 4; bin < m_left_magnitudes.size(); ++bin)
++	{
++		const float hz = bin * SAMPLE_RATE / WINDOW_SIZE;
++		if (hz > HZ_MAX)
++			break;
++		const float magnitude = std::max(m_left_magnitudes[bin], m_right_magnitudes[bin]);
++		peak = std::max(peak, 20 * std::log10(magnitude + 1e-7f) + 4 * std::log2(hz / 200));
++	}
++	peak = std::max(peak, -48.0f);
++	m_peak += (peak - m_peak) * approach(peak > m_peak ? 12 : 0.25, dt);
++
++	bandsOf(m_left_magnitudes, left, dt);
++	bandsOf(m_right_magnitudes, right, dt);
++
++	float flux = 0, sum = 0, low = 0;
++	const size_t low_bands = 16;
++	for (size_t i = 0; i < BANDS; ++i)
++	{
++		both[i] = std::max(left[i], right[i]);
++		rise[i] = std::max(0.0f, both[i] - m_previous[i]);
++		m_previous[i] = both[i];
++		sum += both[i];
++		if (i < low_bands)
++			low += both[i];
++		flux += rise[i] * (i < low_bands ? 2 : 1);
++	}
++	bass += (low / low_bands - bass) * approach(20, dt);
++	loudness += (sum / BANDS - loudness) * approach(6, dt);
++
++	// Flux grows with the length of the frame.
++	flux /= std::max(dt * 60, 0.25f);
++	m_since_beat += dt;
++	const float excess = flux - m_flux_mean;
++	beat = 0;
++	if (m_since_beat > 0.20f && excess > 1.6f * m_flux_deviation + 0.6f)
++	{
++		beat = clamp(excess / (5 * m_flux_deviation + 2), 0.25f, 1);
++		m_since_beat = 0;
++	}
++	const float memory = approach(0.9, dt);
++	m_flux_mean += excess * memory;
++	m_flux_deviation += (std::fabs(excess) - m_flux_deviation) * memory;
++}
++
++/**********************************************************************/
++
++void Player::select(VisualizerType type)
++{
++	m_scene.reset();
++	switch (type)
++	{
++		case VisualizerType::Automaton:
++			m_scene.reset(new Automaton);
++			break;
++		case VisualizerType::Ridges:
++			m_scene.reset(new Ridges);
++			break;
++		case VisualizerType::Waterfall:
++			m_scene.reset(new Waterfall);
++			break;
++		case VisualizerType::Fire:
++			m_scene.reset(new Fire);
++			break;
++		case VisualizerType::Sparks:
++			m_scene.reset(new Sparks);
++			break;
++		case VisualizerType::Tunnel:
++			m_scene.reset(new Tunnel);
++			break;
++		case VisualizerType::Scope:
++			m_scene.reset(new Scope);
++			break;
++		default:
++			break;
++	}
++	// Makes the next frame reset the scene.
++	m_canvas.resize(0, 0);
++}
++
++void Player::draw(NC::Window &w, const std::vector<NC::FormattedColor> &ramp,
++                  const int16_t *left, const int16_t *right, size_t samples, size_t fresh_samples)
++{
++	const size_t columns = w.getWidth(), rows = w.getHeight();
++	if (!m_scene || samples == 0 || columns == 0 || rows == 0)
++		return;
++
++	const auto now = Clock::now();
++	const float dt = clamp(std::chrono::duration<float>(now - m_last_frame).count(), 0.001f, 0.1f);
++	m_last_frame = now;
++
++	if (size_t(m_canvas.width()) != columns*2 || size_t(m_canvas.height()) != rows*4)
++	{
++		m_canvas.resize(columns, rows);
++		m_scene->reset(m_canvas);
++	}
++
++	m_analyser.update(left, right, samples, dt);
++	m_canvas.clear();
++	m_scene->draw(m_canvas, Input{m_analyser, left, right, samples, fresh_samples, dt});
++	m_canvas.draw(w, ramp);
++}
++
++}
++
++#endif // ENABLE_VISUALIZER && HAVE_FFTW3_H
++
++/* vim: set tabstop=4 softtabstop=4 shiftwidth=4 noexpandtab : */
+diff --git a/src/screens/visualizer_scenes.h b/src/screens/visualizer_scenes.h
+new file mode 100644
+index 00000000..a1ed5f10
+--- /dev/null
++++ b/src/screens/visualizer_scenes.h
+@@ -0,0 +1,157 @@
++/***************************************************************************
++ *   Copyright (C) 2008-2021 by Andrzej Rybczak                            *
++ *   andrzej@rybczak.net                                                   *
++ *                                                                         *
++ *   This program is free software; you can redistribute it and/or modify  *
++ *   it under the terms of the GNU General Public License as published by  *
++ *   the Free Software Foundation; either version 2 of the License, or     *
++ *   (at your option) any later version.                                   *
++ *                                                                         *
++ *   This program is distributed in the hope that it will be useful,       *
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
++ *   GNU General Public License for more details.                          *
++ *                                                                         *
++ *   You should have received a copy of the GNU General Public License     *
++ *   along with this program; if not, write to the                         *
++ *   Free Software Foundation, Inc.,                                       *
++ *   51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA.              *
++ ***************************************************************************/
++
++#ifndef NCMPCPP_VISUALIZER_SCENES_H
++#define NCMPCPP_VISUALIZER_SCENES_H
++
++#include "config.h"
++
++#if defined(ENABLE_VISUALIZER) && defined(HAVE_FFTW3_H)
++
++#include <array>
++#include <chrono>
++#include <cstdint>
++#include <memory>
++#include <random>
++#include <vector>
++#include <fftw3.h>
++
++#include "curses/formatted_color.h"
++#include "curses/window.h"
++#include "enums.h"
++
++namespace Scenes {
++
++// Samples per channel that a scene looks at (93ms at 44100Hz). Short enough for
++// a beat to land on time, long enough to tell bass notes apart.
++constexpr size_t WINDOW_SIZE = 4096;
++constexpr size_t BANDS = 64;
++
++// Grid of dots made of braille characters, 2x4 dots each. A character can have
++// only one color, so the brightest dot in it wins.
++struct Canvas
++{
++	void resize(size_t columns, size_t rows);
++	void clear();
++
++	int width() const { return m_columns*2; }
++	int height() const { return m_rows*4; }
++
++	// Light a dot. Both arguments may be out of bounds. Level is 0 to 1.
++	void dot(int x, int y, float level);
++	// Light a dot with probability equal to its level, in a fixed pattern, so
++	// that areas get denser as they get brighter.
++	void shade(int x, int y, float level);
++	void line(float x0, float y0, float x1, float y1, float level);
++
++	void draw(NC::Window &w, const std::vector<NC::FormattedColor> &ramp) const;
++
++private:
++	size_t m_columns = 0;
++	size_t m_rows = 0;
++	std::vector<uint8_t> m_dots;
++	std::vector<float> m_levels;
++};
++
++// Turns raw samples into things that scenes react to.
++struct Analyser
++{
++	typedef std::array<float, BANDS> Bands;
++
++	Analyser();
++	~Analyser();
++	Analyser(const Analyser &) = delete;
++	Analyser &operator=(const Analyser &) = delete;
++
++	void update(const int16_t *left, const int16_t *right, size_t samples, float dt);
++
++	// Loudness of the frequency range [from, to), given as positions on the
++	// logarithmic scale where 0 is the lowest band and 1 is the highest.
++	float at(float from, float to) const;
++
++	Bands left;
++	Bands right;
++	Bands both;
++	// How much each band has grown since the last frame.
++	Bands rise;
++	float bass;
++	float loudness;
++	// Strength of the beat that starts in this frame, 0 if there is none.
++	float beat;
++
++private:
++	void transform(const int16_t *samples, size_t count, std::vector<float> &magnitudes);
++	float normalize(float magnitude, float hz) const;
++	void bandsOf(const std::vector<float> &magnitudes, Bands &bands, float dt);
++
++	std::vector<double> m_window;
++	std::vector<float> m_left_magnitudes;
++	std::vector<float> m_right_magnitudes;
++	double *m_input;
++	fftw_complex *m_output;
++	fftw_plan m_plan;
++
++	float m_peak;
++	Bands m_previous;
++	float m_flux_mean;
++	float m_flux_deviation;
++	float m_since_beat;
++};
++
++struct Input
++{
++	const Analyser &sound;
++	const int16_t *left;
++	const int16_t *right;
++	size_t samples;
++	size_t fresh_samples;
++	float dt;
++};
++
++struct Scene
++{
++	virtual ~Scene() { }
++	// Called before the first frame and whenever the canvas changes its size.
++	virtual void reset(const Canvas &canvas) = 0;
++	virtual void draw(Canvas &canvas, const Input &in) = 0;
++};
++
++struct Player
++{
++	void select(VisualizerType type);
++	void draw(NC::Window &w, const std::vector<NC::FormattedColor> &ramp,
++	          const int16_t *left, const int16_t *right, size_t samples, size_t fresh_samples);
++
++private:
++	typedef std::chrono::steady_clock Clock;
++
++	Canvas m_canvas;
++	Analyser m_analyser;
++	std::unique_ptr<Scene> m_scene;
++	Clock::time_point m_last_frame;
++};
++
++}
++
++#endif // ENABLE_VISUALIZER && HAVE_FFTW3_H
++
++#endif // NCMPCPP_VISUALIZER_SCENES_H
++
++/* vim: set tabstop=4 softtabstop=4 shiftwidth=4 noexpandtab : */
+diff --git a/src/settings.cpp b/src/settings.cpp
+index ddde73e0..a6c6ae8a 100644
+--- a/src/settings.cpp
++++ b/src/settings.cpp
+@@ -240,6 +240,11 @@ bool Configuration::read(const std::vector<std::string> &config_paths, bool igno
+ 	      "ellipse"
+ #endif
+ 		);
++	p.add("visualizer_song_types", &visualizer_song_types, "", [](std::string s) {
++			if (s.empty())
++				return std::vector<VisualizerType>();
++			return list_of<VisualizerType>(s);
++	});
+ 	p.add("visualizer_look", &visualizer_chars, "●▮", [](std::string s) {
+ 			auto result = ToWString(std::move(s));
+ 			boundsCheck<std::wstring::size_type>(result.size(), 2, 2);
+@@ -282,6 +287,8 @@ bool Configuration::read(const std::vector<std::string> &config_paths, bool igno
+ 	p.add("visualizer_spectrum_log_scale_y", &visualizer_spectrum_log_scale_y, "yes", yes_no);
+ 	p.add("visualizer_color", &visualizer_colors,
+ 	      "blue, cyan, green, yellow, magenta, red", list_of<NC::FormattedColor>);
++	p.add("visualizer_ramp_color", &visualizer_ramp_colors,
++	      "cyan, blue, red, yellow, green", list_of<NC::FormattedColor>);
+ 	p.add("system_encoding", &system_encoding, "", [](std::string encoding) {
+ #ifdef HAVE_LANGINFO_H
+ 			// try to autodetect system encoding
+diff --git a/src/settings.h b/src/settings.h
+index e9a8af08..f9d5f984 100644
+--- a/src/settings.h
++++ b/src/settings.h
+@@ -135,7 +135,9 @@ struct Configuration
+ 	NC::FormattedColor alternative_ui_separator_color;
+ 
+ 	std::vector<NC::FormattedColor> visualizer_colors;
++	std::vector<NC::FormattedColor> visualizer_ramp_colors;
+ 	VisualizerType visualizer_type;
++	std::vector<VisualizerType> visualizer_song_types;
+ 
+ 	NC::Border window_border;
+ 	NC::Border active_window_border;
+diff --git a/src/status.cpp b/src/status.cpp
+index 6e86f478..f300038d 100644
+--- a/src/status.cpp
++++ b/src/status.cpp
+@@ -571,6 +571,7 @@ void Status::Changes::songID(int song_id)
+ 	second_line_scroll_begin = 0;
+ #	ifdef ENABLE_VISUALIZER
+ 	myVisualizer->ResetAutoScaleMultiplier();
++	myVisualizer->SongChanged(song_id);
+ #	endif // ENABLE_VISUALIZER
+ 	if (m_player_state != MPD::psStop)
+ 	{
+-- 
+2.56.1
+

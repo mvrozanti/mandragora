@@ -34,8 +34,10 @@ allow_for_physical_item_deletion = "no"
 
 visualizer_data_source = "/tmp/mpd.fifo"
 visualizer_output_name = "my_fifo"
-visualizer_type = "wave"
+visualizer_type = "automaton"
+visualizer_song_types = automaton,ridges,waterfall,fire,sparks,tunnel,scope,spectrum,ellipse
 visualizer_color = red,blue,green,magenta,yellow,cyan
+visualizer_ramp_color = cyan,blue,red,yellow,green
 visualizer_in_stereo = "yes"
 visualizer_look = "º|"
 
