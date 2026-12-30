@@ -8,6 +8,7 @@ import hmac
 import html
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -31,6 +32,7 @@ BINANCE_SECRET_ENV = "MONEY_BINANCE_SECRET_FILE"
 LENDED_ENV = "MONEY_LENDED_FILE"
 EVM_ADDRESS_ENV = "MONEY_EVM_ADDRESS_FILE"
 LENDED_CDB_ENV = "MONEY_LENDED_CDB_FILE"
+RAIN_ADDRESS_ENV = "MONEY_RAIN_ADDRESS_FILE"
 
 GAP_LIMIT = 20
 STALE_AFTER = 20 * 60
@@ -86,12 +88,41 @@ HYPEREVM_TOKENS = [
     ("feUSD", "0x02c6a2fA58cC01A18B8D9E00eA48d65E4dF26c70", 18),
     ("USDHL", "0xb50A96253aBDF803D85efcDce07Ad8becBc52BD5", 6),
 ]
+# The first node also serves the log history; the second refuses it.
+ARBITRUM_RPCS = [
+    "https://arb1.arbitrum.io/rpc",
+    "https://arbitrum-one-rpc.publicnode.com",
+]
+MULTICALL = "0xcA11bde05977b3631167028862bE2a173976CA11"
+MULTICALL_AGGREGATE = "0x82ad56cb"
+RAIN_TOKENS = [
+    ("USDR", "0x007724B8C1E5261a7d3d59616060aAc4d2B5C0D4", 18),
+    ("USDT", "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", 6),
+    ("USDC", "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", 6),
+    ("RAIN", "0x25118290e6A5f4139381D072181157035864099d", 18),
+]
+RAIN_VAULT = "0xe667918cE332ad2514eE994233F74a792D8Cd5DC"
+RAIN_CONVERTER = "0x30Aa9B1F42A4897d7eedc89611F58bb687B667F1"
+RAIN_FIRST_BLOCK = 0x1F89C2E0
+RAIN_LOG_SPAN = 9_000_000
+RAIN_LOG_OVERLAP = 2_000
+RAIN_TRADE_TOPIC = "0x616c9da831e25aaf889fd212fb40ce39592ec2c6faeab84efcbff90bda9ca637"
+TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+RAIN_POSITIONS = "0x514ea4bf"
+RAIN_SHARES_OF = "0xf5eb42dc"
+RAIN_TOTAL_SHARES = "0x3a98ef39"
+RAIN_LP_EQUITY = "0xc31a4db7"
+RAIN_OPTION_COUNT = "0x87ed3ecf"
+RAIN_OPTION_RESOLVED = "0xe25f96d3"
+RAIN_CLAIMABLE = "0xb3743f60"
+RAIN_SIDE_FUNDS = "0x0befed47"
+RAIN_SIDE_SHARES = ("0x31e85022", "0x50245045")
 BINANCE_WALLETS = [
     ("funding", "/sapi/v1/asset/get-funding-asset", "POST", None, ("free", "locked", "freeze", "withdrawing")),
     ("earn", "/sapi/v1/simple-earn/flexible/position", "GET", "rows", ("totalAmount",)),
     ("earn", "/sapi/v1/simple-earn/locked/position", "GET", "rows", ("amount",)),
 ]
-STABLECOINS = {"USD", "USDT", "USDC", "FDUSD", "BUSD", "TUSD", "USDP", "DAI", "USDE", "USDT0", "FEUSD", "USDHL"}
+STABLECOINS = {"USD", "USDT", "USDC", "FDUSD", "BUSD", "TUSD", "USDP", "DAI", "USDE", "USDT0", "FEUSD", "USDHL", "USDR"}
 PRICE_ALIASES = {"WHYPE": "HYPE", "KHYPE": "HYPE", "STHYPE": "HYPE", "UBTC": "BTC", "WBTC": "BTC", "UETH": "ETH", "WETH": "ETH"}
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
 CACHE_DIR = STATE_HOME / "money-menu"
@@ -102,6 +133,8 @@ HIDDEN_FILE = CACHE_DIR / "hidden"
 LAST_FILE = CACHE_DIR / "last.json"
 TRADES_FILE = CACHE_DIR / "trades.json"
 TRADES_VERSION = 1
+RAIN_FILE = CACHE_DIR / "rain.json"
+RAIN_VERSION = 1
 BASIS_SYMBOLS = ["BTCBRL", "BTCUSDT", "BTCUSDC", "BTCFDUSD"]
 BASIS_RATES = ["USDTBRL", "BNBUSDT"]
 TRADE_FIELDS = ("id", "time", "isBuyer", "qty", "quoteQty", "commission", "commissionAsset")
@@ -408,8 +441,8 @@ def read_secret(env):
         return ""
 
 
-def read_evm_address():
-    value = read_secret(EVM_ADDRESS_ENV)
+def read_evm_address(env=EVM_ADDRESS_ENV):
+    value = read_secret(env)
     return value if re.fullmatch(r"0x[0-9a-fA-F]{40}", value) else None
 
 
@@ -424,6 +457,9 @@ def public_keys():
     address = read_evm_address()
     if address:
         keys.append({"label": "evm", "kind": "EVM address", "value": address})
+    rain = read_evm_address(RAIN_ADDRESS_ENV)
+    if rain:
+        keys.append({"label": "rain", "kind": "Arbitrum address", "value": rain})
     return keys
 
 
@@ -598,6 +634,14 @@ def fetch_binance(prices):
     return venue("binance", "Binance", holdings, note="; ".join(notes) or None)
 
 
+def write_private(path, data):
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    staging = path.with_suffix(".tmp")
+    staging.write_text(json.dumps(data))
+    os.chmod(staging, 0o600)
+    staging.replace(path)
+
+
 def read_trades():
     try:
         data = json.loads(TRADES_FILE.read_text())
@@ -609,11 +653,7 @@ def read_trades():
 
 
 def write_trades(data):
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    staging = TRADES_FILE.with_suffix(".tmp")
-    staging.write_text(json.dumps(data))
-    os.chmod(staging, 0o600)
-    staging.replace(TRADES_FILE)
+    write_private(TRADES_FILE, data)
 
 
 def utc_day(ms):
@@ -816,6 +856,174 @@ def fetch_hyperliquid(prices, address):
     return venue("hyperliquid", "Hyperliquid", holdings)
 
 
+def word(value):
+    return (value[2:].lower() if isinstance(value, str) else f"{value:x}").rjust(64, "0")
+
+
+def arbitrum_post(url, body, delays=(2, 5, 11)):
+    for delay in (*delays, None):
+        try:
+            return {reply["id"]: reply for reply in http_json(url, timeout=20, body=body)}
+        except urllib.error.HTTPError as error:
+            if error.code != 429 or delay is None:
+                raise
+            asked = error.headers.get("Retry-After", "")
+            time.sleep(min(int(asked) if asked.isdigit() else 0, 30) or delay * random.uniform(0.7, 1.3))
+
+
+def pack_calls(calls):
+    items = []
+    for to, data in calls:
+        payload = data[2:]
+        padded = payload.ljust(-(-len(payload) // 64) * 64, "0")
+        items.append(word(to) + word(1) + word(96) + word(len(payload) // 2) + padded)
+    offsets, position = "", 32 * len(items)
+    for item in items:
+        offsets += word(position)
+        position += len(item) // 2
+    return MULTICALL_AGGREGATE + word(32) + word(len(items)) + offsets + "".join(items)
+
+
+def unpack_results(result):
+    raw = bytes.fromhex(result[2:])
+
+    def number(at):
+        return int.from_bytes(raw[at : at + 32], "big")
+
+    for index in range(number(32)):
+        at = 64 + number(64 + 32 * index)
+        size = number(at + 64)
+        yield bool(number(at)), int.from_bytes(raw[at + 96 : at + 96 + size], "big")
+
+
+def arbitrum_calls(calls, reverted=None):
+    results = []
+    for start in range(0, len(calls), 200):
+        chunk = calls[start : start + 200]
+        body = [{"jsonrpc": "2.0", "id": 0, "method": "eth_call", "params": [{"to": MULTICALL, "data": pack_calls(chunk)}, "latest"]}]
+        problems = []
+        for url in ARBITRUM_RPCS:
+            try:
+                replies = list(unpack_results(arbitrum_post(url, body)[0]["result"]))
+                break
+            except FETCH_ERRORS as error:
+                problems.append(f"{urllib.parse.urlsplit(url).hostname}: {error}")
+        else:
+            raise ValueError("; ".join(problems))
+        if len(replies) != len(chunk) or (reverted is None and not all(success for success, _ in replies)):
+            raise ValueError("arbitrum: a contract read failed")
+        results += [value if success else reverted for success, value in replies]
+    return results
+
+
+def arbitrum_history(calls):
+    body = [{"jsonrpc": "2.0", "id": index, "method": method, "params": params} for index, (method, params) in enumerate(calls)]
+    replies = arbitrum_post(ARBITRUM_RPCS[0], body)
+    for index in range(len(calls)):
+        if "result" not in replies.get(index, {}):
+            raise ValueError(f"rpc: {replies.get(index, {}).get('error', 'no reply')}")
+    return [replies[index]["result"] for index in range(len(calls))]
+
+
+def read_rain(address):
+    try:
+        data = json.loads(RAIN_FILE.read_text())
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        data = {}
+    if data.get("version") != RAIN_VERSION or data.get("address") != address:
+        data = {"version": RAIN_VERSION, "address": address, "block": RAIN_FIRST_BLOCK, "bets": [], "moves": {}, "options": {}}
+    return data
+
+
+def sync_rain(address, ledger):
+    head = int(arbitrum_history([("eth_blockNumber", [])])[0], 16)
+    owner = "0x" + word(address)
+    first = max(RAIN_FIRST_BLOCK, ledger["block"] - RAIN_LOG_OVERLAP)
+    # One contract per query: the node caps a list of contracts at a far shorter block range.
+    wanted = [(RAIN_VAULT, [RAIN_TRADE_TOPIC, None, owner])]
+    for _, contract, _ in RAIN_TOKENS:
+        wanted += [(contract, [TRANSFER_TOPIC, owner]), (contract, [TRANSFER_TOPIC, None, owner])]
+    while first <= head:
+        last = min(head, first + RAIN_LOG_SPAN)
+        trades, *transfers = arbitrum_history(
+            [("eth_getLogs", [{"fromBlock": hex(first), "toBlock": hex(last), "address": contract, "topics": topics}]) for contract, topics in wanted]
+        )
+        ledger["bets"] = sorted({*ledger["bets"], *(log["topics"][1] for log in trades)})
+        for index, logs in enumerate(transfers):
+            _, contract, decimals = RAIN_TOKENS[index // 2]
+            side, sign = ((2, 1), (1, -1))[index % 2]
+            for log in logs:
+                other = "0x" + log["topics"][side][-40:]
+                ledger["moves"][f"{log['transactionHash']}:{log['logIndex']}"] = [other, contract.lower(), sign * int(log["data"], 16) / 10**decimals]
+        ledger["block"] = last
+        first = last + 1
+    known = {RAIN_VAULT.lower(), RAIN_CONVERTER.lower(), *ledger["options"]}
+    unseen = sorted({other for other, _, _ in ledger["moves"].values()} - known)
+    counts = arbitrum_calls([(other, RAIN_OPTION_COUNT) for other in unseen], reverted=0)
+    ledger["options"].update(zip(unseen, counts))
+
+
+def rain_market(address, market, options, paid):
+    user = word(address)
+    calls = []
+    for option in range(1, options + 1):
+        calls += [(market, RAIN_OPTION_RESOLVED + word(option)), (market, RAIN_CLAIMABLE + user + word(option))]
+        calls += [(market, read + word(option) + word(side) + user) for side in (1, 2) for read in (RAIN_SIDE_FUNDS, *RAIN_SIDE_SHARES)]
+    values = arbitrum_calls(calls, reverted=0)
+    token = next((contract for contract in paid if paid[contract] > 0), next(iter(paid)))
+    symbol, _, decimals = next(entry for entry in RAIN_TOKENS if entry[1].lower() == token)
+    unit = 10**decimals
+    ceiling = claimable = 0
+    for index in range(0, len(values), 8):
+        resolved, winnings, *sides = values[index : index + 8]
+        if resolved:
+            claimable += winnings / unit
+        else:
+            ceiling += (sides[0] + sides[3] + max(sides[1] + sides[2], sides[4] + sides[5])) / unit
+    return symbol, min(max(paid[token], 0), ceiling), claimable
+
+
+def rain_bets(prices, address, ledger):
+    user = word(address)
+    head = arbitrum_calls([(RAIN_VAULT, RAIN_SHARES_OF + user), (RAIN_VAULT, RAIN_TOTAL_SHARES), (RAIN_VAULT, RAIN_LP_EQUITY)])
+    stakes = [value >> 512 & (1 << 256) - 1 for value in arbitrum_calls([(RAIN_VAULT, RAIN_POSITIONS + bet[2:]) for bet in ledger["bets"]]) if not value & 1]
+    open_bets, won = {}, {}
+    if any(stakes):
+        open_bets["USDR"] = [sum(stakes) / 1e18, sum(1 for stake in stakes if stake)]
+    for market, options in ledger["options"].items():
+        if not options:
+            continue
+        paid = {}
+        for other, token, amount in ledger["moves"].values():
+            if other == market:
+                paid[token] = paid.get(token, 0) + amount
+        symbol, stake, claimable = rain_market(address, market, options, paid)
+        if stake > 1e-6:
+            total, count = open_bets.get(symbol, (0, 0))
+            open_bets[symbol] = [total + stake, count + 1]
+        if claimable:
+            won[symbol] = won.get(symbol, 0) + claimable
+    holdings = [{**priced(prices, "open bets", symbol, amount), "note": f"{count} open, at cost"} for symbol, (amount, count) in open_bets.items()]
+    holdings += [priced(prices, "to claim", symbol, amount) for symbol, amount in won.items()]
+    shares, total_shares, equity = head
+    if shares and total_shares:
+        holdings.append(priced(prices, "vault", "USDR", shares * equity / total_shares / 1e18))
+    return holdings
+
+
+def fetch_rain(prices, address):
+    ledger = read_rain(address)
+    try:
+        balances = arbitrum_calls([(contract, BALANCE_OF + word(address)) for _, contract, _ in RAIN_TOKENS])
+        sync_rain(address, ledger)
+        write_private(RAIN_FILE, ledger)
+        bets = rain_bets(prices, address, ledger)
+    except FETCH_ERRORS as error:
+        return venue("rain", "Rain", error=str(error))
+    cash = [priced(prices, "cash", symbol, raw / 10**decimals) for (symbol, _, decimals), raw in zip(RAIN_TOKENS, balances) if raw]
+    return venue("rain", "Rain", cash + bets)
+
+
 def read_lended_btc(prices, path):
     try:
         sats = int(Path(path).read_text().strip())
@@ -929,11 +1137,13 @@ def settle(venues, prices, previous, basis=None, basis_error=None):
 def fetch_all(previous=None):
     prices = fetch_prices()
     address = read_evm_address()
+    rain = read_evm_address(RAIN_ADDRESS_ENV)
     fetchers = [
         lambda: fetch_bitcoin(prices),
         lambda: fetch_binance(prices),
         lambda: fetch_ethereum(prices, address) if address else None,
         lambda: fetch_hyperliquid(prices, address) if address else None,
+        lambda: fetch_rain(prices, rain) if rain else None,
         lambda: fetch_lended(prices),
     ]
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(fetchers) + 1) as pool:

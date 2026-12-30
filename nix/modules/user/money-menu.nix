@@ -20,6 +20,7 @@ let
       export MONEY_LENDED_FILE="${osConfig.sops.secrets."bitcoin/lended_sats".path}"
       export MONEY_EVM_ADDRESS_FILE="${osConfig.sops.secrets."evm/address".path}"
       export MONEY_LENDED_CDB_FILE="${osConfig.sops.secrets."lended/cdb".path}"
+      export MONEY_RAIN_ADDRESS_FILE="${osConfig.sops.secrets."rain/address".path}"
       exec ${pkgs.python3}/bin/python3 ${../../snippets/money-menu.py} "$@"
     '';
   };
