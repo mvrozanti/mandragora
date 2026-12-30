@@ -281,6 +281,7 @@ in
   systemd.user.tmpfiles.users.m.rules = [
     "d %t/mail-menu 0700 - - -"
     "d %t/mpd 0755 - - -"
+    "d %t/mpd/ca 0755 - - -"
     "d %t/rgb-control 0700 - - -"
     "f %t/mandragora-switch.lock 0644 - - -"
     "d %h/.local/state/emotion-web/uv-cache 0700 - - -"

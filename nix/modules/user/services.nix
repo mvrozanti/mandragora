@@ -27,6 +27,10 @@ in
 
   systemd.user.services.mpd.Service = {
     WatchdogSec = "30s";
+    # mpd refuses to start when it cannot make the fifo in here (mpd.conf). Kept
+    # across restarts: the reader's sandbox binds this directory once.
+    RuntimeDirectory = "mpd/ca";
+    RuntimeDirectoryPreserve = "yes";
     Restart = "on-failure";
     RestartSec = 2;
   };

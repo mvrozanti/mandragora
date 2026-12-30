@@ -84,7 +84,6 @@ in
     ../../modules/services/vj.nix
     ../../modules/services/smartdca.nix
     ../../modules/services/gpu-idle.nix
-    ../../modules/services/lenia-bridge.nix
     ../../modules/services/mympd.nix
     ../../modules/services/mpd-vis.nix
     ../../modules/services/music-index-backup.nix

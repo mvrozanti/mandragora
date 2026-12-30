@@ -51,7 +51,7 @@ hold live-only state. `music` deploys its page here; its map and previews come
 from the desktop through `compose/music/publish.sh`.
 
 Enrolled 2026-10-12 (live verified equal to master): axon, demo, filebrowser,
-fly, food, gokapi, gource, hub, kl, lenia, logs, meme, mvr-api, nb,
+fly, food, gokapi, gource, hub, kl, logs, meme, mvr-api, nb,
 node-exporter, pinserver, semantic, spider, stt, tts, vj, webhook.
 Not enrolled because live differs from master (decide which side is right,
 then land it or `--force` master): authelia, btc, chess, gpg, jade,

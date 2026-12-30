@@ -59,7 +59,10 @@ let
       secrets = true;
       unitControl = true;
     };
-    ca-hunt.rw = [ (p ".local/state/ca-hunt") ];
+    ca-hunt = {
+      ro = [ "${runtime}/mpd/ca" ]; # not its parent, which holds mpd's own socket
+      rw = [ (p ".local/state/ca-hunt") ];
+    };
     cc-lens = {
       ro = [ (p ".claude") ];
       hide = [ (p ".claude/.credentials.json") ];
@@ -120,7 +123,6 @@ let
       secrets = true;
     };
     kindle-sync-trigger.unitControl = true;
-    lenia-bridge.ro = [ (p "Projects/lenia-experiments") ];
     meme-web.rw = [
       (p ".cache/vtag")
       (p ".local/share/meme")

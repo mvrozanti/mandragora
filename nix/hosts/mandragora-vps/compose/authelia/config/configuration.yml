@@ -93,10 +93,6 @@ access_control:
       policy: 'two_factor'
     - domain: 'fin.mvr.ac'
       policy: 'two_factor'
-    - domain: 'lenia.mvr.ac'
-      resources:
-        - '^/mpd/.*$'
-      policy: 'two_factor'
     - domain: ['grafana.mvr.ac',
                'slither.mvr.ac', 'hub.mvr.ac',
                'mpd.mvr.ac', 'rgb.mvr.ac', 'gen.mvr.ac', 'chat.mvr.ac',

@@ -21,6 +21,7 @@ in
       environment = {
         HUNT_HOST = "0.0.0.0";
         HUNT_PORT = "6694";
+        HUNT_FIFO = "/run/user/1000/mpd/ca/fifo"; # the music, for the Lenia page
       };
       serviceConfig = {
         ExecStart = "%h/${runtime}/bin/hunt serve";
