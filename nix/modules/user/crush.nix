@@ -7,7 +7,8 @@ let
     agentic = {
       label = "agentic";
       # Crush summarises at 80% and then starts the request over. Its own start
-      # is about 29k tokens, so 64k left too little room to ever finish a big one.
+      # was about 29k tokens in 0.105.0 (about 14k in 1.2.1), so 64k left too
+      # little room to ever finish a big one.
       contextWindow = models.derived.${models.agentic}.num_ctx;
       maxTokens = 16384;
       attachments = false;
@@ -106,7 +107,6 @@ let
       "fetch"
       "sourcegraph"
       "glob"
-      "multiedit"
       "todos"
       "download"
     ];

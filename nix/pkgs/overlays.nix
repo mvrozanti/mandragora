@@ -15,12 +15,30 @@
       claude-code = prev.callPackage ./claude-code/default.nix { };
       # Patches come from the fork in ~/Projects/crush (github.com/mvrozanti/crush,
       # branch mandragora): ctrl+s stashes the prompt, and "/" is plain text.
-      crush = prev.crush.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [
-          ./crush/patches/0001-feat-ui-stash-the-prompt-with-ctrl-s.patch
-          ./crush/patches/0002-feat-ui-let-a-prompt-start-with-a-slash.patch
-        ];
-      });
+      # nixpkgs is behind on Crush, so 1.2.1 is pinned until it catches up.
+      crush = prev.crush.overrideAttrs (
+        old:
+        {
+          patches = (old.patches or [ ]) ++ [
+            ./crush/patches/0001-feat-ui-stash-the-prompt-with-ctrl-s.patch
+            ./crush/patches/0002-feat-ui-let-a-prompt-start-with-a-slash.patch
+          ];
+        }
+        // prev.lib.optionalAttrs (prev.lib.versionOlder old.version "1.2.1") rec {
+          version = "1.2.1";
+          src = prev.fetchFromGitHub {
+            owner = "charmbracelet";
+            repo = "crush";
+            tag = "v${version}";
+            hash = "sha256-ZJlETzt2vtiFf2j71K1qEpmDFp7YsDrykxA8D9os7m0=";
+          };
+          vendorHash = "sha256-GxAC/bST//dly9bZw2KJm0fij6PClZrk2IP/hhM5z/E=";
+          # go.mod names 1.27.5, but no dependency needs more than 1.27.0.
+          postPatch = ''
+            sed -i 's/^go 1\.27\.5$/go 1.27.0/' go.mod
+          '';
+        }
+      );
       cursor = prev.callPackage ./cursor/default.nix { };
       # Pinned on 2026-10-24 for a security advisory fixed in 4.8.3; nixpkgs
       # ships 4.8.4 from December 2026 on, where the pinned build fails.
