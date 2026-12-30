@@ -5,10 +5,19 @@ block are in the list beside the map. + and - are what each program gained or
 gave back since you opened mtop. Pick a program with the arrows and the
 bottom line has all its numbers: memory, CPU, disk and how long it has been up.
 
+  j k      pick the next or previous one
+  g G      the biggest, the smallest
+  ^d ^u    ten further, ten back
+  /        find one by name
+  n N      next or previous match
+  enter    all about it, and ending it
   m c d    size by memory, CPU or disk
-  arrows   pick a program, scroll the list
-  space    start the + and - again from now
-  q        quit
+  space    start + and - again from now
+  esc      pick nothing
+  ?        these keys
+  q        quit, or close a screen
+
+Arrows, page up and down, home and end work too.
 
 One entry per program, not per process, and scripts go by their own name.
 CPU is a share of the whole machine. Disk is reading plus writing right now;
@@ -16,8 +25,10 @@ CPU is a share of the whole machine. Disk is reading plus writing right now;
 
 Piped into something else, it prints a plain list and exits.
 """
+import collections
 import ctypes
 import os
+import pwd
 import re
 import select
 import shutil
@@ -25,6 +36,7 @@ import signal
 import subprocess
 import sys
 import termios
+import textwrap
 import time
 import tty
 import unicodedata
@@ -32,6 +44,7 @@ import unicodedata
 INTERVAL = 2.0
 MIB = 2**20
 TICKS = os.sysconf("SC_CLK_TCK")
+KEYS = __doc__.split("\n\n")[2].splitlines()
 PAGE = os.sysconf("SC_PAGE_SIZE")
 CPUS = os.cpu_count() or 1
 
@@ -134,9 +147,56 @@ def program_name(argv, comm, exe=lambda: ""):
 PF_KTHREAD = 0x00200000
 
 
+def systemctl(mine, *args):
+    """(did it work, what it said). Never asks for a password."""
+    command = ["systemctl", *(["--user"] if mine else []), "--no-ask-password", *args]
+    try:
+        done = subprocess.run(
+            command, capture_output=True, text=True, errors="replace",
+            stdin=subprocess.DEVNULL, timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired) as problem:
+        return False, str(problem)
+    return done.returncode == 0, (done.stdout or done.stderr).strip()
+
+
+def home(path):
+    mine = os.path.expanduser("~")
+    return "~" + path[len(mine):] if path == mine or path.startswith(mine + "/") else path
+
+
+def command(line):
+    """A command line fit for a screen: no store paths, no passwords."""
+    line = re.sub(r"/nix/store/[a-z0-9]{32}-", "", line)
+    secret = r"(?i)([^\s=]*(?:auth|passw|token|secret|api-?key)[\w-]*[= ])[^\s]+"
+    return printable(re.sub(secret, r"\1***", line))
+
+
+def tmux_panes():
+    """{process number: "session:3 the pane's title"} for every tmux pane."""
+    try:
+        said = subprocess.run(
+            ["tmux", "list-panes", "-a", "-F", "#{pane_pid} #S:#I #T"], timeout=2,
+            capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    return dict(line.split(" ", 1) for line in said.splitlines() if " " in line)
+
+
+def owner(uid):
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
+
+
 class Linux:
     def __init__(self):
-        self.names = {}
+        self.names, self.above, self.units = {}, {}, {}
+
+    def parents(self):
+        return self.above
 
     @staticmethod
     def stat(pid):
@@ -154,15 +214,62 @@ class Linux:
             return []
 
     @staticmethod
-    def service(pid):
-        """The systemd service a process belongs to, if it is in one."""
+    def cgroup(pid):
         try:
             with open(f"/proc/{pid}/cgroup") as f:
-                unit = f.read().strip().rsplit("/", 1)[-1]
+                return f.read().strip().rpartition("::")[2]
         except OSError:
-            return None
+            return ""
+
+    def service(self, pid):
+        """The systemd service a process belongs to, if it is in one."""
+        unit = self.cgroup(pid).rsplit("/", 1)[-1]
         unit = re.sub(r"\\x([0-9a-f]{2})", lambda m: chr(int(m[1], 16)), unit)
         return unit[:-len(".service")] if unit.endswith(".service") else None
+
+    def same(self, key):
+        """Is this still the process it was? Its number may have been reused."""
+        try:
+            return int(self.stat(key[0])[1][19]) == key[1]
+        except (OSError, ValueError):
+            return False
+
+    def swapped(self, pids):
+        total = 0
+        for pid in pids:
+            try:
+                with open(f"/proc/{pid}/status") as f:
+                    total += int(re.search(r"VmSwap:\s+(\d+)", f.read())[1]) * 1024
+            except (OSError, TypeError):
+                pass
+        return total
+
+    def about(self, pid):
+        """What the details screen says: who, where, how, and its service."""
+        facts = {"runs": " ".join(self.argv(pid))}
+        try:
+            facts["uid"] = os.stat(f"/proc/{pid}").st_uid
+            facts["folder"] = home(os.readlink(f"/proc/{pid}/cwd"))
+        except OSError:
+            pass
+        path = self.cgroup(pid)
+        try:
+            with open(f"/sys/fs/cgroup{path}/memory.max") as f:
+                facts["limit"] = int(f.read())
+        except (OSError, ValueError):
+            pass
+        if self.service(pid):
+            unit, mine = path.rsplit("/", 1)[-1], "/user@" in path
+            if (path, pid) not in self.units:
+                said = systemctl(mine, "show", "-p", "Description,Restart,MainPID", "--", unit)[1]
+                self.units[path, pid] = dict(
+                    line.split("=", 1) for line in said.splitlines() if "=" in line
+                )
+            facts["service"] = {
+                **self.units[path, pid], "name": self.service(pid), "unit": unit,
+                "mine": mine, "path": path,
+            }
+        return facts
 
     def name(self, pid, comm):
         argv = self.argv(pid)
@@ -183,7 +290,7 @@ class Linux:
         return printable(says_nothing(name) and self.service(pid) or name)
 
     def sample(self):
-        now, procs = time.clock_gettime(time.CLOCK_BOOTTIME), {}
+        now, procs, above = time.clock_gettime(time.CLOCK_BOOTTIME), {}, {}
         for pid in filter(str.isdigit, os.listdir("/proc")):
             try:
                 comm, stat = self.stat(pid)
@@ -192,7 +299,7 @@ class Linux:
             except (OSError, ValueError):
                 continue
             started = int(stat[19])
-            key = (pid, started, comm)
+            key, above[pid] = (pid, started, comm), stat[1]
             if int(stat[6]) & PF_KTHREAD:
                 self.names[key] = "(kernel)"
             elif key not in self.names:
@@ -203,6 +310,7 @@ class Linux:
             )
         for gone in self.names.keys() - procs.keys():
             del self.names[gone]
+        self.above = above
         return time.monotonic(), procs
 
     @staticmethod
@@ -270,6 +378,22 @@ class Mac:
         line = line[len(comm):] if line.startswith(comm) else line.partition(" ")[2]
         return printable(script_name(line.split()) or name)
 
+    def parents(self):
+        return dict(line.split() for line in self.ps("pid", "ppid"))
+
+    def same(self, key):
+        return [key[0], key[2]] in [line.split(None, 1) for line in self.ps("pid", "comm")]
+
+    def swapped(self, pids):
+        return 0
+
+    def about(self, pid):
+        for line in self.ps("pid", "uid", "args"):
+            found = line.split(None, 2)
+            if found[0] == pid and len(found) == 3:
+                return {"uid": int(found[1]), "runs": found[2]}
+        return {}
+
     def sample(self):
         self.args, procs = None, {}
         for line in self.ps("pid", "rss", "time", "etime", "comm"):
@@ -321,6 +445,68 @@ class Machine:
         table = programs(self.system.names, self.before, after)
         self.before = after
         return table
+
+    def copies(self, name):
+        """A program's processes, under the ones that started them.
+
+        Five terminals running the same editor are five copies, and a browser
+        with its forty processes is one.
+        """
+        names, procs = self.system.names, self.before[1]
+        mine = {key[0]: key for key in procs if names.get(key) == name}
+        parents, groups = self.system.parents(), {}
+        for pid in mine:
+            top, seen = pid, {pid}
+            while parents.get(top) in mine and parents[top] not in seen:
+                top = parents[top]
+                seen.add(top)
+            groups.setdefault(top, []).append(mine[pid])
+        found = []
+        for top, keys in groups.items():
+            rows = [procs[key] for key in keys]
+            memory = sum(row[2] for row in rows) + max(row[3] for row in rows)
+            found.append(Copy(mine[top], keys, memory, procs[mine[top]][4]))
+        return sorted(found, key=lambda copy: (-copy.mem, copy.key))
+
+    def called(self):
+        return {key[0]: self.system.names.get(key, "?") for key in self.before[1]}
+
+    def started_by(self, pid):
+        """The programs above it, outermost first: ["tmux", "zsh"]."""
+        parents, called, chain, seen = self.system.parents(), self.called(), [], {pid}
+        while (pid := parents.get(pid)) in called and pid not in seen:
+            seen.add(pid)
+            if called[pid] not in ("systemd", "launchd", *chain[-1:]):
+                chain.append(called[pid])
+        return chain[::-1]
+
+    def beneath(self, copy):
+        """The other programs this copy started, and those they started."""
+        called, below = self.called(), collections.defaultdict(list)
+        for pid, parent in self.system.parents().items():
+            below[parent].append(pid)
+        todo, seen = [key[0] for key in copy.keys], set()
+        while todo:
+            pid = todo.pop()
+            if pid not in seen:
+                seen.add(pid)
+                todo += below[pid]
+        mine = {key[0] for key in copy.keys}
+        return {called[pid] for pid in seen - mine if pid in called}, str(os.getpid()) in seen
+
+    def end(self, copy, force):
+        """Ask the first process to quit, or force all of them. None or a problem."""
+        try:
+            for key in copy.keys if force else [copy.key]:
+                if self.system.same(key):
+                    os.kill(int(key[0]), signal.SIGKILL if force else signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            return "The system does not let you end it."
+
+
+Copy = collections.namedtuple("Copy", "key keys mem up")
 
 
 # -------------------------------------------------------- numbers as text
@@ -461,9 +647,18 @@ COLUMNS = {"m": ("mem", "Memory"), "c": ("cpu", "CPU"), "d": ("disk", "Disk")}
 NOTABLE = 10 * MIB
 
 
+# How far each key moves. The far ones stop at the ends, one step goes around.
+STEPS = {
+    "j": 1, "l": 1, "down": 1, "right": 1, "k": -1, "h": -1, "up": -1, "left": -1,
+    "\x04": 10, "\x06": 10, "pgdn": 10, "\x15": -10, "\x02": -10, "pgup": -10,
+    "G": 10**6, "end": 10**6, "g": -10**6, "home": -10**6,
+}
+
+
 class View:
-    def __init__(self, table):
-        self.by = "mem"
+    def __init__(self, table, machine=None):
+        self.by, self.machine, self.page = "mem", machine, None
+        self.typing, self.sought, self.came_from = None, "", None
         self.reset(table)
         self.forget()
 
@@ -472,18 +667,71 @@ class View:
 
     def forget(self):
         self.picked, self.order, self.count = None, [], 0
-        self.shape, self.frames, self.top, self.move = None, 0, 0, 0
+        self.shape, self.frames, self.top, self.stops = None, 0, 0, []
 
     def key(self, key, table):
-        if key in ("right", "down"):
-            self.move = 1
-        elif key in ("left", "up"):
-            self.move = -1
+        """True when it is time to quit."""
+        if self.typing is not None:
+            self.type(key)
+        elif isinstance(self.page, Details):
+            if not self.page.key(key):
+                self.page = None
+        elif self.page:
+            self.page = None
+        elif key == "q":
+            return True
+        elif key == "?":
+            self.page = KEYS
+        elif key in STEPS:
+            self.step(STEPS[key])
+        elif key == "/":
+            self.typing, self.came_from = "", self.picked
+        elif key in "nN" and self.sought:
+            self.seek(1 if key == "n" else -1)
+        elif key == "esc":
+            self.picked = None
+        elif key in "\r\n" and self.picked and self.machine:
+            self.page = Details(self.machine, self.picked)
         elif key == " ":
             self.reset(table)
         elif key in COLUMNS and COLUMNS[key][0] != self.by:
             self.by = COLUMNS[key][0]
             self.forget()
+
+    def step(self, by):
+        if self.picked in self.stops:
+            at, last = self.stops.index(self.picked) + by, len(self.stops) - 1
+            at = at % (last + 1) if abs(by) == 1 else max(0, min(at, last))
+            self.picked = self.stops[at]
+        elif self.stops:
+            self.picked = self.stops[-1 if by == STEPS["G"] else 0]
+
+    def matches(self, text):
+        return [name for name in self.stops if text.lower() in name.lower()]
+
+    def seek(self, by):
+        found = self.matches(self.sought)
+        if self.picked in found:
+            self.picked = found[(found.index(self.picked) + by) % len(found)]
+        elif found:
+            self.picked = found[0]
+
+    def type(self, key):
+        """The name after /: every letter jumps to the biggest match at once."""
+        if key in ("\r", "\n"):
+            self.sought, self.typing = self.typing or self.sought, None
+            return
+        if key == "esc" or (key in ("\x7f", "\b") and not self.typing):
+            self.typing, self.picked = None, self.came_from
+            return
+        if key in ("\x7f", "\b"):
+            self.typing = self.typing[:-1]
+        elif key == "\x15":
+            self.typing = ""
+        elif len(key) == 1 and key.isprintable():
+            self.typing += key
+        found = self.matches(self.typing) if self.typing else []
+        self.picked = found[0] if found else self.came_from
 
     def changes(self, table):
         """Memory only: CPU and disk are different every second anyway."""
@@ -536,6 +784,13 @@ class View:
         return []
 
     def draw(self, c, table):
+        if isinstance(self.page, Details):
+            self.page.draw(c, table)
+            return
+        if self.page:
+            for y, line in enumerate(self.page[:c.h]):
+                c.put(0, y, line.strip())
+            return
         x = 0
         for column, title in COLUMNS.values():
             style = "b" if column == self.by else "d"
@@ -563,22 +818,25 @@ class View:
         big = {block[0] for block in placed}
         small = sorted(changes.keys() - big, key=lambda name: -changes[name][0])
         small += [n for n in self.order if n not in big and n not in changes]
-        stops = [block[0] for block in placed] + small
-        if not stops:
+        self.stops = [block[0] for block in placed] + small
+        if not self.stops:
             c.put(0, 2, "Nobody is using it.", "d")
             return
-        if self.picked in stops:
-            self.picked = stops[(stops.index(self.picked) + self.move) % len(stops)]
-        else:
-            self.picked = stops[0] if self.move else None
-        self.move = 0
+        if self.picked not in self.stops:
+            self.picked = None
 
         for block in placed:
             self.draw_block(c, table, *block)
         at = (map_w + 2, 0) if side else (0, map_h + 1)
         self.draw_list(c, table, changes, small, *at, list_w)
+        if self.typing is not None:
+            missing = self.typing and not self.matches(self.typing)
+            end = c.put(0, c.h - 1, "/" + self.typing, "b")
+            c.put(end, c.h - 1, " ", "v")
+            c.put(end + 2, c.h - 1, "nothing is called that" if missing else "", "d")
+            return
         if not self.picked:
-            c.put(0, c.h - 1, "arrows pick a program", "d")
+            c.put(0, c.h - 1, "j k pick   / find   ? all keys", "d")
             return
         row = table.get(self.picked)
         numbers = "  ".join(f"{k} {show(k, row)}" for k in row) if row else "stopped"
@@ -627,21 +885,227 @@ class View:
             c.put(x + w - 14, y, change.rjust(8), "b" + tint(change) + mark)
 
 
+class Details:
+    """Everything about one program, and the ways to end it."""
+
+    def __init__(self, machine, name):
+        self.machine, self.name = machine, name
+        self.at, self.top, self.asking, self.note, self.sent = None, 0, None, "", None
+        self.copies, self.panes = machine.copies(name), tmux_panes()
+
+    def place(self, copy):
+        """Where a copy runs: its tmux window, or else its folder."""
+        parents, pid, seen = self.machine.system.parents(), copy.key[0], set()
+        while pid and pid not in seen:
+            if pid in self.panes:
+                return "tmux " + self.panes[pid]
+            seen.add(pid)
+            pid = parents.get(pid)
+        return self.machine.system.about(copy.key[0]).get("folder", "")
+
+    def copy(self):
+        for copy in self.copies:
+            if copy.key == self.at:
+                return copy
+        return self.copies[0] if self.copies else None
+
+    def key(self, key):
+        """False when it is time to go back to the map."""
+        copy, self.note = self.copy(), ""
+        if self.asking:
+            act, self.asking = self.asking[1], None
+            if key == "y":
+                self.note = act()
+        elif key in ("q", "esc", "h", "left"):
+            return False
+        elif copy and key in STEPS:
+            at = self.copies.index(copy) + STEPS[key]
+            self.at = self.copies[max(0, min(at, len(self.copies) - 1))].key
+        elif copy and key in ("x", "X", "s"):
+            self.at = copy.key
+            facts = self.machine.system.about(copy.key[0])
+            if key == "s" and "service" in facts:
+                self.ask_stop(facts["service"])
+            elif key != "s" and self.allowed(facts):
+                self.ask_end(copy, facts, key == "X")
+        return True
+
+    @staticmethod
+    def allowed(facts):
+        return os.geteuid() in (0, facts.get("uid"))
+
+    def ask_end(self, copy, facts, force):
+        pid, count = copy.key[0], len(copy.keys)
+        crowd = f" and its {count} processes" if count > 1 else ""
+        if force:
+            text = f"Force {self.name} ({pid}){crowd} to end? Unsaved work is lost."
+        else:
+            text = f"Ask {self.name} ({pid}) to quit?"
+        others, inside = self.machine.beneath(copy)
+        if others:
+            text += f" It also started {listed(others)}, which may end with it."
+        if inside:
+            text += " This mtop runs inside it."
+        service = facts.get("service", {})
+        restart = ("always", "on-failure", "on-abnormal", "on-abort") if force else ("always",)
+        if service.get("MainPID") == pid and service.get("Restart") in restart:
+            text += " Its service will start it again; s stops the service."
+
+        def act():
+            problem = self.machine.end(copy, force)
+            self.sent = None if problem else (copy.key, time.monotonic(), force)
+            return problem or ("Forced it to end." if force else "Asked it to quit.")
+        self.asking = text, act
+
+    def ask_stop(self, service):
+        system = self.machine.system
+        inside = {
+            name for pid, name in self.machine.called().items()
+            if name not in (self.name, service["name"]) and system.cgroup(pid) == service["path"]
+        }
+        text = f"Stop the service {service['name']}?"
+        if inside:
+            text += f" It also runs {listed(inside)}."
+
+        def act():
+            done, said = systemctl(service["mine"], "stop", "--no-block", "--", service["unit"])
+            return f"Stopping {service['name']}." if done else printable(
+                (said.splitlines() or ["systemd refused."])[0])
+        self.asking = text, act
+
+    def news(self):
+        """What came of the last thing you did."""
+        if self.sent:
+            key, when, force = self.sent
+            if all(copy.key != key for copy in self.copies):
+                self.sent, self.note = None, "It has ended."
+            elif time.monotonic() - when > 5 and not self.note.startswith("Still"):
+                self.note = "Still running." + ("" if force else " X forces it to end.")
+        return self.note
+
+    def facts(self, copy):
+        """(label, text) for each line, the most useful first."""
+        pid = copy.key[0]
+        about = self.machine.system.about(pid)
+        service, chain = about.get("service"), self.machine.started_by(pid)
+        if service and service.get("Description"):
+            yield "is", printable(service["Description"])
+        if about.get("runs"):
+            yield "runs", command(about["runs"])
+        if about.get("folder"):
+            yield "in", printable(about["folder"])
+        if self.place(copy) != about.get("folder", ""):
+            yield "window", printable(self.place(copy))
+        began = time.time() - copy.up
+        days = time.localtime()[:3] != time.localtime(began)[:3]
+        when = time.strftime("%a %d %b %H:%M" if days else "today %H:%M", time.localtime(began))
+        yield "since", when + (", started by " + " > ".join(chain) if chain else "")
+        if service:
+            yield "service", printable(service["name"]) + ("" if service["mine"] else " (system)")
+        swapped = self.machine.system.swapped(key[0] for key in copy.keys)
+        if swapped >= MIB:
+            yield "swap", f"{size(swapped)} more, moved out of memory"
+        if about.get("limit"):
+            yield "limit", f"{size(about['limit'])} of memory"
+        if not self.allowed(about):
+            yield "user", printable(owner(about.get("uid", 0)))
+
+    def ways(self, about, w):
+        for ask, force, stop, back in (
+            ("x ask it to quit", "X force it", "s stop its service", "esc back"),
+            ("x quit", "X force", "s stop service", "esc"),
+        ):
+            found = [ask, force] if self.allowed(about) else []
+            line = "   ".join(found + [stop] * ("service" in about) + [back])
+            if len(line) <= w:
+                break
+        return line
+
+    def draw(self, c, table):
+        self.copies = self.machine.copies(self.name)
+        copy, row, news = self.copy(), table.get(self.name), self.news()
+        # Stay on the same copy when another one outgrows it.
+        self.at = copy.key if copy else None
+        y = 0
+        for y in range(-(-len(self.name) // c.w)):
+            c.put(0, y, self.name[y * c.w:(y + 1) * c.w], "b")
+        if row:
+            c.put(0, y + 1, "  ".join(f"{k} {show(k, row)}" for k in row))
+        if not copy:
+            c.put(0, y + 1, news or "It is not running any more.")
+            c.put(0, c.h - 1, "esc back", "d")
+            return
+        about = self.machine.system.about(copy.key[0])
+        foot, style = [self.ways(about, c.w)], "d"
+        if self.asking:
+            foot, style = textwrap.wrap(self.asking[0], c.w) + ["y yes   any other key no"], "b"
+        elif news:
+            foot = [news] + foot
+        foot = foot[-(c.h - 5):]
+        for j, line in enumerate(foot, c.h - len(foot)):
+            c.put(0, j, line, "b" if line == news else style)
+
+        many = len(self.copies) > 1
+        y, last = y + 3, c.h - len(foot) - 1
+        room = last - y - (min(len(self.copies), 4) + 2 if many else 0)
+        for label, text in self.facts(copy):
+            lines = textwrap.wrap(text, max(10, c.w - 9)) or [""]
+            if len(lines) > 4:
+                lines = lines[:4]
+                lines[3] = lines[3][:c.w - 13] + " ..."
+            if len(lines) > room:
+                break
+            c.put(0, y, label, "d")
+            for line in lines:
+                c.put(9, y, line)
+                y += 1
+            room -= len(lines)
+        if many:
+            self.draw_copies(c, copy, y + 1, last)
+
+    def draw_copies(self, c, picked, y, last):
+        c.put(0, y, f"{len(self.copies)} separate copies, j k picks one", "d")
+        room, at = max(1, last - y - 1), self.copies.index(picked)
+        self.top = max(min(self.top, at, len(self.copies) - room), at - room + 1, 0)
+        for j, copy in enumerate(self.copies[self.top:self.top + room], y + 1):
+            mark = "v" if copy is picked else ""
+            count = len(copy.keys)
+            line = (f"{copy.key[0]:>8} {size(copy.mem):>6} {age(copy.up):>5}  "
+                    + (f"{count} processes  " if count > 1 else "") + printable(self.place(copy)))
+            c.put(0, j, line[:c.w].ljust(c.w), mark)
+
+
+def listed(names):
+    names = sorted(names, key=str.lower)
+    if len(names) > 6:
+        names[5:] = [f"{len(names) - 5} more"]
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
 # ------------------------------------------------------------------- main
 
-ARROWS = {"A": "up", "B": "down", "C": "right", "D": "left"}
+SPECIAL = {
+    "A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end",
+    "1~": "home", "4~": "end", "5~": "pgup", "6~": "pgdn",
+}
 
 
 def keys(data):
-    for raw in re.findall(r"\033[\[O][A-D]|[^\033]", data.decode(errors="ignore")):
-        yield ARROWS[raw[-1]] if len(raw) == 3 else raw
+    text = data.decode(errors="ignore")
+    for raw in re.findall(r"\033\[[0-?]*[ -/]*[@-~]|\033O.|.", text, re.S):
+        if raw == "\033":
+            yield "esc"
+        elif raw[2:] in SPECIAL:
+            yield SPECIAL[raw[2:]]
+        elif len(raw) == 1:
+            yield raw
 
 
 def live():
     machine, fd = Machine(), sys.stdin.fileno()
     time.sleep(0.4)
     table = machine.table()
-    view, due = View(table), time.monotonic() + INTERVAL
+    view, due = View(table, machine), time.monotonic() + INTERVAL
 
     # A resize wakes select() up through this pipe and redraws at once.
     wake, poke = os.pipe()
@@ -673,9 +1137,8 @@ def live():
             if fd in ready:
                 data = os.read(fd, 64)
                 for key in keys(data):
-                    if key == "q":
+                    if view.key(key, table):
                         return
-                    view.key(key, table)
                 if not data:
                     return
             if time.monotonic() >= due:

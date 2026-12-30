@@ -7,8 +7,11 @@ import pty
 import random
 import re
 import select
+import signal
 import struct
+import subprocess
 import sys
+import tempfile
 import termios
 import time
 import unittest
@@ -86,6 +89,15 @@ class Names(unittest.TestCase):
             linux.service = lambda pid: None
             self.assertNotIn(linux.name("1", "comm"), ("store", "source", "the-service"), argv)
 
+    def test_a_command_line_shows_no_passwords(self):
+        store = "/nix/store/mfjrns80sivaah74kkc0gndd4s8xq6ll-"
+        for line, want in (
+            (store + "bitcoind/bin/bitcoind -server -rpcauth=m:5f$7a -par=1", "bitcoind/bin/bitcoind -server -rpcauth=*** -par=1"),
+            ("curl --api-key abc --password=x y", "curl --api-key *** --password=*** y"),
+            ("java -Xmx3g -jar /srv/a.jar", "java -Xmx3g -jar /srv/a.jar"),
+        ):
+            self.assertEqual(mtop.command(line), want)
+
     def test_a_title_cannot_carry_escape_codes(self):
         name = mtop.program_name(["/bin/evil\033]0;owned\007\033[2J日本"], "x")
         self.assertTrue(name.isprintable() and name.isascii(), name)
@@ -130,6 +142,7 @@ class Map(unittest.TestCase):
             table = crowd(seed)
             for w, h in self.SIZES:
                 view, seen = mtop.View(table), set()
+                screen(view, table, w, h)
                 for _ in range(len(table)):
                     view.key("down", table)
                     text = screen(view, table, w, h)
@@ -150,6 +163,57 @@ class Map(unittest.TestCase):
         self.assertRegex(screen(view, table)[-1], "^big +mem 900M")
         view.key("down", table)
         self.assertRegex(screen(view, table)[-1], "^small +mem 100M")
+
+    def picked(self, view, table, *pressed):
+        for key in pressed:
+            view.key(key, table)
+        screen(view, table)
+        return view.picked
+
+    def test_vim_keys_move_through_the_programs(self):
+        table = {f"p{i:02}": row(5000 // (i + 1)) for i in range(40)}
+        view = mtop.View(table)
+        screen(view, table)
+        for pressed, want in (
+            ("j", "p00"), ("j", "p01"), ("k", "p00"), ("k", "p39"), ("j", "p00"),
+            ("\x04", "p10"), ("\x04", "p20"), ("\x15", "p10"), ("G", "p39"), ("\x04", "p39"),
+            ("gg", "p00"), ("\x15", "p00"), ("lh", "p00"), (["pgdn"], "p10"), (["esc"], None), ("G", "p39"),
+        ):
+            self.assertEqual(self.picked(view, table, *pressed), want, pressed)
+
+    def test_search_finds_a_program_by_name(self):
+        table = {"firefox": row(900), "fireplace": row(500), "quake": row(300), "Campfire": row(200)}
+        view = mtop.View(table)
+        screen(view, table)
+        self.assertEqual(self.picked(view, table, "j", *"/fire"), "firefox")
+        self.assertTrue(screen(view, table)[-1].startswith("/fire"))
+        self.assertEqual(self.picked(view, table, "\n", "n"), "fireplace")
+        self.assertEqual(self.picked(view, table, "n"), "Campfire")
+        self.assertEqual(self.picked(view, table, "n"), "firefox")
+        self.assertEqual(self.picked(view, table, "N"), "Campfire")
+        # In here q, m and space are letters, not commands.
+        for key in "/q m":
+            self.assertFalse(view.key(key, table))
+        self.assertIn("nothing is called that", screen(view, table)[-1])
+        self.assertEqual(self.picked(view, table, "\x7f", "\x7f"), "quake")
+        self.assertEqual(self.picked(view, table, "esc"), "Campfire")
+        self.assertTrue(view.key("q", table))
+
+    def test_keys_arrive_whole(self):
+        for sent, want in (
+            (b"j\033[Bq", ["j", "down", "q"]), (b"\033", ["esc"]), (b"\033OA", ["up"]), (b"\033[5~", ["pgup"]),
+            (b"\033[1;5C\033[15~", []), (b"/a\n", ["/", "a", "\n"]), (b"\x04", ["\x04"]), (b"\033[Hx", ["home", "x"]),
+        ):
+            self.assertEqual(list(mtop.keys(sent)), want, sent)
+
+    def test_every_key_is_in_the_help(self):
+        view = mtop.View({"a": row(9)})
+        for w, h in self.SIZES[1:]:
+            view.key("?", {})
+            text = "\n".join(screen(view, {}, w, h))
+            for key in ("j k", "g G", "^d ^u", "/", "n N", "enter", "m c d", "space", "esc", "?", "q"):
+                self.assertRegex(text, rf"(?m)^{re.escape(key)} +\w", (w, h))
+            self.assertFalse(view.key("q", {}))
 
     def test_a_block_that_cannot_hold_its_name_is_refused(self):
         self.assertIsNone(mtop.block_text("keyboard_scanner", "10G", "", 8, 9))
@@ -197,6 +261,148 @@ class Map(unittest.TestCase):
         self.assertEqual(view.order, ["a", "b"])
         screen(view, {"a": row(50), "b": row(100)})
         self.assertEqual(view.order, ["b", "a"])
+
+
+VICTIM = """
+import subprocess, sys, time
+if len(sys.argv) < 2:
+    subprocess.Popen([sys.executable, __file__, "child"])
+time.sleep(60)
+"""
+
+
+@unittest.skipUnless(sys.platform == "linux", "reads /proc")
+class Ending(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.script = pathlib.Path(folder.name, "zz_victim.py")
+        self.script.write_text(VICTIM)
+
+    def start(self):
+        victim = subprocess.Popen([sys.executable, str(self.script)], cwd=self.script.parent, start_new_session=True)
+        self.addCleanup(victim.wait)
+        self.addCleanup(self.kill_all, victim.pid)
+        return victim
+
+    @staticmethod
+    def kill_all(pid):
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def page(self, processes):
+        for _ in range(100):
+            machine = mtop.Machine()
+            if sum(len(copy.keys) for copy in machine.copies("zz_victim")) == processes:
+                return mtop.Details(machine, "zz_victim")
+            time.sleep(0.05)
+        self.fail("the test programs did not start")
+
+    def look(self, page, w=100, h=30):
+        page.machine.table()
+        canvas = mtop.Canvas(w, h)
+        page.draw(canvas, {"zz_victim": row(20)})
+        return "\n".join(canvas.text())
+
+    def test_the_screen_says_what_it_is_and_draws_at_every_size(self):
+        victim = self.start()
+        page = self.page(2)
+        text = self.look(page)
+        for want in ("zz_victim", str(self.script), str(self.script.parent), "> test_mtop", "x ask it", "X force"):
+            self.assertIn(want, text)
+        page.key("x")
+        self.assertIn(f"Ask zz_victim ({victim.pid}) to quit?", self.look(page))
+        for w, h in Map.SIZES:
+            self.assertIn("y yes", self.look(page, w, h))
+        page.key("n")
+        for w, h in Map.SIZES:
+            self.assertRegex(self.look(page, w, h), r"X force.*esc")
+
+    def test_nothing_ends_without_a_yes(self):
+        victim, page = self.start(), self.page(2)
+        for keys in ("xn", "Xq", "xx", "X\n", "y"):
+            for key in keys:
+                self.assertTrue(page.key(key))
+            self.assertIsNone(page.asking)
+        time.sleep(0.2)
+        self.assertIsNone(victim.poll())
+        self.assertFalse(page.key("q"))
+
+    def test_ask_reaches_the_first_process_and_force_reaches_all(self):
+        victim, page = self.start(), self.page(2)
+        for key in "xy":
+            page.key(key)
+        self.assertEqual(victim.wait(5), -signal.SIGTERM)
+        self.assertIn("It has ended.", self.look(page))
+        self.assertIn("child", self.look(page))
+        victim = self.start()
+        page = self.page(3)
+        page.at = next(copy.key for copy in page.copies if len(copy.keys) == 2)
+        for key in "Xy":
+            page.key(key)
+        self.assertEqual(victim.wait(5), -signal.SIGKILL)
+        self.page(1)
+
+    def test_only_the_picked_copy_ends(self):
+        victims = [self.start(), self.start()]
+        page = self.page(4)
+        page.panes = {str(victims[0].pid): "work:3 the one"}
+        text = self.look(page)
+        self.assertIn("2 separate copies", text)
+        self.assertRegex(text, rf"{victims[0].pid} .* tmux work:3 the one")
+        self.assertRegex(text, rf"{victims[1].pid} .* {self.script.parent}")
+        page.copies.reverse()
+        self.assertEqual(page.copy(), page.copies[-1])
+        page.copies.reverse()
+        page.key("G")
+        last = page.copies[-1].key[0]
+        for key in "xy":
+            page.key(key)
+        ended, spared = sorted(victims, key=lambda victim: str(victim.pid) != last)
+        self.assertEqual(ended.wait(5), -signal.SIGTERM)
+        self.assertIsNone(spared.poll())
+
+    def test_a_reused_process_number_is_left_alone(self):
+        victim, page = self.start(), self.page(2)
+        (pid, started, comm), keys, mem, up = page.copies[0]
+        old = mtop.Copy((pid, started - 1, comm), [(pid, started - 1, comm)], mem, up)
+        for force in (False, True):
+            self.assertIsNone(page.machine.end(old, force))
+        time.sleep(0.2)
+        self.assertIsNone(victim.poll())
+
+    def test_the_question_names_what_else_would_end(self):
+        page = self.page_of_this_test()
+        page.key("x")
+        self.assertIn("zz_victim", page.asking[0])
+        self.assertIn("This mtop runs inside it.", page.asking[0])
+
+    def page_of_this_test(self):
+        self.start()
+        self.page(2)
+        return mtop.Details(mtop.Machine(), "test_mtop")
+
+    def test_stopping_a_service_goes_through_systemd(self):
+        self.start()
+        page, asked = self.page(2), []
+        service = {"name": "zz", "unit": "zz.service", "mine": True, "path": "/zz.service", "Restart": "always",
+                   "MainPID": page.copies[0].key[0], "Description": "A test service"}
+        page.machine.system.about = lambda pid: {"uid": os.geteuid(), "service": service}
+        self.addCleanup(setattr, mtop, "systemctl", mtop.systemctl)
+        mtop.systemctl = lambda mine, *args: asked.append((mine, args)) or (False, "Access denied\nmore")
+        page.key("x")
+        self.assertIn("Its service will start it again", page.asking[0])
+        page.key("n")
+        self.assertIn("A test service", self.look(page))
+        for key in "sn":
+            page.key(key)
+        self.assertEqual(asked, [])
+        for key in "sy":
+            page.key(key)
+        self.assertEqual(asked, [(True, ("stop", "--no-block", "--", "zz.service"))])
+        self.assertIn("Access denied", self.look(page))
 
 
 class OnAMac(unittest.TestCase):
@@ -260,6 +466,10 @@ class Terminal(unittest.TestCase):
         if pid == 0:
             os.execv(sys.executable, [sys.executable, str(HERE / "mtop.py")])
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 150, 0, 0))
+        self.read(fd, "space resets")
+        os.write(fd, b"/test_mt\n\n")
+        self.read(fd, "esc back")
+        os.write(fd, b"q")
         self.read(fd, "space resets")
         os.write(fd, b"c\033[B\033OB")
         self.read(fd, "\033[1;4mC")
