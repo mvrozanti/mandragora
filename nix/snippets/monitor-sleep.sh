@@ -8,6 +8,7 @@ set -euo pipefail
 OFF_ICON="󰍹"
 SLEEP_ICON="󰒳"
 STATE="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/monitor-sleep.target"
+HOLD="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/monitor-sleep.hold"
 
 human() {
   local s=$1
@@ -32,6 +33,26 @@ off() {
   hyprctl dispatch 'hl.dsp.dpms({ action = "off" })'
 }
 
+panel_on() {
+  hyprctl monitors -j 2>/dev/null | grep -q '"dpmsStatus": *true'
+}
+
+mouse_wake() {
+  hyprctl eval "hl.config({ misc = { mouse_move_enables_dpms = $1 } })" >/dev/null
+}
+
+# Hyprland wakes the panel on a single count of mouse motion, so a nudged desk
+# lights the room mid-night. While a timer-fired off is held only a key wakes
+# it. Re-asserted every tick because a config reload resets the option.
+hold() {
+  [[ -f "$HOLD" ]] || return 0
+  if panel_on; then
+    mouse_wake true && rm -f "$HOLD"
+  else
+    mouse_wake false
+  fi
+}
+
 # Immediate off, held through the click's own wake-up: clicking the button and
 # the hand settling on the mouse both send tiny movements that wake the panel
 # microseconds after it blanks. Re-assert off for ~1.2s whenever the panel
@@ -41,9 +62,7 @@ blank() {
   local _
   for _ in 1 2 3; do
     sleep 0.4
-    if hyprctl monitors -j 2>/dev/null | grep -q '"dpmsStatus": *true'; then
-      off
-    fi
+    if panel_on; then off; fi
   done
 }
 
@@ -54,7 +73,7 @@ arm() {
   target=$(( now + m * 60 ))
   printf '%d' "$target" > "$STATE"
   notify-send -a "monitor-sleep" -i "video-display" "Monitor sleep" \
-    "Turns off in $(human $(( m * 60 )))" 2>/dev/null || true
+    "Turns off in $(human $(( m * 60 ))). Press a key to wake it." 2>/dev/null || true
 }
 
 cancel() {
@@ -67,12 +86,15 @@ cancel() {
 # target epoch has passed. The state file is only cleared after a successful
 # off, so a transient hyprctl failure is retried on the next tick.
 check() {
+  hold || true
   [[ -f "$STATE" ]] || return 0
   local target now
   target="$(cat "$STATE" 2>/dev/null || true)"
   [[ "$target" =~ ^[0-9]+$ ]] || return 0
   now="$(date +%s)"
   if (( now >= target )); then
+    : > "$HOLD"
+    mouse_wake false || true
     off
     rm -f "$STATE"
   fi
