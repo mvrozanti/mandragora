@@ -1,0 +1,20 @@
+{
+  "dbus": ["phone"],
+  "dconf": ["phone"],
+  "gcr-": ["phone"],
+  "hyprland": ["phone"],
+  "init.scope": ["phone"],
+  "mandragora-shell": ["oomd"],
+  "phone-bridge": ["oomd", "phone"],
+  "pipewire": ["oomd", "phone"],
+  "pipewire-pulse": ["oomd"],
+  "polkit": ["phone"],
+  "session.slice": ["phone"],
+  "vicinae": ["oomd"],
+  "waybar": ["oomd"],
+  "wireplumber": ["oomd", "phone"],
+  "xdg-": ["phone"],
+  "xdg-desktop-portal": ["oomd"],
+  "xdg-desktop-portal-gtk": ["oomd"],
+  "xdg-desktop-portal-hyprland": ["oomd"]
+}

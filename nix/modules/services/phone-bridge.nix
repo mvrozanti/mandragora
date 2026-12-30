@@ -6,6 +6,7 @@ let
   tailnetJson = ../../snippets/tailnet.json;
   identityJson = ../../hosts/mandragora-phone/identity.json;
   procfs = pkgs.callPackage ../../pkgs/procfs { };
+  spineJson = ../../snippets/desktop-spine.json;
   metricsJson = config.mandragora.monitoring.phonePanelsJson;
   stateDir = "/home/m/.local/state/phone-bridge";
   forwardFile = "${stateDir}/forward.json";
@@ -116,6 +117,7 @@ in
         PHONE_BRIDGE_SERVICES_JSON = "${servicesJson}";
         PHONE_BRIDGE_METRICS_JSON = "${metricsJson}";
         PHONE_BRIDGE_TAILNET_JSON = "${tailnetJson}";
+        PHONE_BRIDGE_DESKTOP_SPINE_JSON = "${spineJson}";
         PHONE_BRIDGE_IDENTITY_JSON = "${identityJson}";
         PHONE_BRIDGE_OPENCODE_PASSWORD = "/home/m/.local/state/opencode/server-password";
         PHONE_BRIDGE_CLAUDE_PASSWORD = "/home/m/.local/state/claude-bridge/server-password";

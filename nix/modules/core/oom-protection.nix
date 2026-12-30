@@ -19,18 +19,10 @@ let
     }
   ];
 
-  desktopSpine = [
-    "mandragora-shell"
-    "phone-bridge"
-    "pipewire"
-    "pipewire-pulse"
-    "vicinae"
-    "waybar"
-    "wireplumber"
-    "xdg-desktop-portal"
-    "xdg-desktop-portal-gtk"
-    "xdg-desktop-portal-hyprland"
-  ];
+  # Who spares what: "oomd" is systemd-oomd (whole service names), "phone" is the kill list of the phone app (any unit
+  # whose path contains the text).
+  spine = builtins.fromJSON (builtins.readFile ../../snippets/desktop-spine.json);
+  desktopSpine = lib.attrNames (lib.filterAttrs (_: lib.elem "oomd") spine);
 
   desktopSpineAvoid = pkgs.linkFarm "desktop-spine-oomd-avoid" (
     map (name: {

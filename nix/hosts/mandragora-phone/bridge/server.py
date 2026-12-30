@@ -1643,7 +1643,9 @@ def app_state() -> dict:
 CGROUP_ROOT = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service")
 SESSION_ROOT = CGROUP_ROOT.parent
 SESSION_ID_PREFIX = "session:"
-PROTECTED_UNITS = ("phone-bridge", "pipewire", "wireplumber", "dbus", "xdg-", "hyprland", "polkit", "gcr-", "dconf", "session.slice", "init.scope")
+DESKTOP_SPINE_JSON = Path(os.environ.get("PHONE_BRIDGE_DESKTOP_SPINE_JSON") or Path(__file__).parents[3] / "snippets/desktop-spine.json")
+# No fallback: a bridge that cannot read this would offer to kill the session.
+PROTECTED_UNITS = tuple(name for name, spared_by in json.loads(DESKTOP_SPINE_JSON.read_text()).items() if "phone" in spared_by)
 load_lock = threading.Lock()
 cpu_last: dict[str, tuple[int, float]] = {}
 
