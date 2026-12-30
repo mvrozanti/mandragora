@@ -9,6 +9,7 @@ QUALITY="$PHONE/quality"
 BRIDGE="$PHONE/bridge"
 CLAUDE_BRIDGE="$REPO/.local/share/claude-bridge"
 GPU_LOCK="$REPO/.local/share/gpu-lock"
+PROCFS="$REPO/nix/pkgs/procfs"
 MODE="${1:-full}"
 RUFF_RULES="F,E9,B,ASYNC,PLE,RUF006"
 
@@ -55,7 +56,7 @@ gradle() { (cd "$APP" && ./gradlew --quiet "$@"); }
 
 pytest_cov() {
   local dir="$1" module="$2" name="$3"
-  (cd "$dir" && COVERAGE_FILE="$SCRATCH/coverage-$name" PYTHONPATH="$GPU_LOCK" CLAUDE_BRIDGE_LIVE_CLI="$(command -v claude || true)" python3 -m pytest -q -p no:cacheprovider \
+  (cd "$dir" && COVERAGE_FILE="$SCRATCH/coverage-$name" PYTHONPATH="$GPU_LOCK:$PROCFS" CLAUDE_BRIDGE_LIVE_CLI="$(command -v claude || true)" python3 -m pytest -q -p no:cacheprovider \
     --cov="$module" --cov-report=term --cov-precision=2 --cov-fail-under="$(floor "$name")" tests)
 }
 

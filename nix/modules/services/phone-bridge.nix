@@ -5,6 +5,7 @@ let
   servicesJson = ../../hosts/mandragora-vps/compose/hub/static/services.json;
   tailnetJson = ../../snippets/tailnet.json;
   identityJson = ../../hosts/mandragora-phone/identity.json;
+  procfs = pkgs.callPackage ../../pkgs/procfs { };
   metricsJson = config.mandragora.monitoring.phonePanelsJson;
   stateDir = "/home/m/.local/state/phone-bridge";
   forwardFile = "${stateDir}/forward.json";
@@ -121,7 +122,7 @@ in
       };
       serviceConfig = {
         Type = "simple";
-        ExecStart = "${pkgs.python3}/bin/python3 ${src}";
+        ExecStart = "${pkgs.python3.withPackages (_: [ procfs ])}/bin/python3 ${src}";
         Restart = "on-failure";
         RestartSec = "5s";
         MemoryMax = "512M";

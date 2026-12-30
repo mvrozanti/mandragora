@@ -11,6 +11,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import procfs
+
 URL = os.environ.get("CLAUDE_BRIDGE_URL", "http://127.0.0.1:4097")
 PASSWORD_FILE = Path(os.environ.get("CLAUDE_BRIDGE_PASSWORD_FILE", "~/.local/state/claude-bridge/server-password")).expanduser()
 WAIT_SECONDS = 140
@@ -20,10 +22,9 @@ def claude_pid():
     pid = os.getppid()
     for _ in range(4):
         try:
-            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+            name, rest = procfs.stat(f"/proc/{pid}")
         except OSError:
             return None
-        name, rest = stat[stat.index("(") + 1:stat.rindex(")")], stat[stat.rindex(")") + 2:].split()
         if "claude" in name:
             return pid
         pid = int(rest[1])

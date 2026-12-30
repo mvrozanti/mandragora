@@ -23,6 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import quote
 
+import procfs
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from gpu_lock import GpuBusy, gpu_lock
 from gpu_lock_ollama import evict_model
@@ -268,8 +269,8 @@ def local_name(model: str | None) -> str | None:
 def still_runs(pid: int) -> bool:
     """Whether a process is there and not only waiting for its parent to notice that it ended."""
     try:
-        return Path(f"/proc/{pid}/stat").read_text(errors="replace").rpartition(") ")[2][:1] not in ("Z", "X", "")
-    except OSError:
+        return procfs.stat(f"/proc/{pid}")[1][0] not in ("Z", "X")
+    except (OSError, ValueError, IndexError):
         return False
 
 
@@ -2599,8 +2600,7 @@ def tmux(*args: str, stdin: str | None = None) -> str:
 
 def parent_of(pid: int) -> int:
     try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
-        return int(stat[stat.rindex(")") + 2:].split()[1])
+        return int(procfs.stat(f"/proc/{pid}")[1][1])
     except (OSError, ValueError, IndexError):
         return 0
 
@@ -2700,8 +2700,7 @@ def moved_to(pane: str, pid: int | None, lives: dict[str, dict], known: set[str]
 
 def started_at(pid: int) -> str | None:
     try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
-        return stat[stat.rindex(")") + 2:].split()[19]
+        return procfs.stat(f"/proc/{pid}")[1][19]
     except (OSError, ValueError, IndexError):
         return None
 

@@ -27,6 +27,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import NamedTuple
 
+import procfs
+
 HOST = os.environ.get("PHONE_BRIDGE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("PHONE_BRIDGE_PORT", "6688"))
 MUSIC_DIR = Path(os.environ.get("PHONE_BRIDGE_MUSIC_DIR", "~/Music")).expanduser()
@@ -1703,14 +1705,6 @@ def unit_title(unit: str) -> str:
     return base
 
 
-def held_kib(proc: Path) -> int:
-    held = 0
-    for line in (proc / "status").read_text().splitlines():
-        if line.startswith(("RssAnon:", "RssShmem:", "VmSwap:")):
-            held += int(line.split()[1])
-    return held
-
-
 def heaviest_comm(cg: Path, limit: int = 48) -> tuple[str, int]:
     try:
         pids = [int(p) for p in (cg / "cgroup.procs").read_text().split()]
@@ -1720,7 +1714,7 @@ def heaviest_comm(cg: Path, limit: int = 48) -> tuple[str, int]:
     for pid in pids[:limit]:
         proc = Path("/proc") / str(pid)
         try:
-            held = held_kib(proc)
+            held = procfs.held_kib(proc)
             comm = (proc / "comm").read_text().strip().rsplit("/", 1)[-1]
         except (OSError, ValueError, IndexError):
             continue

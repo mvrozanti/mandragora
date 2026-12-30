@@ -41,6 +41,8 @@ import time
 import tty
 import unicodedata
 
+import procfs
+
 INTERVAL = 2.0
 MIB = 2**20
 TICKS = os.sysconf("SC_CLK_TCK")
@@ -201,9 +203,7 @@ class Linux:
     @staticmethod
     def stat(pid):
         """(comm, the fields after it) from /proc/<pid>/stat."""
-        with open(f"/proc/{pid}/stat", errors="replace") as f:
-            head, tail = f.read().rsplit(")", 1)
-        return head.split("(", 1)[1], tail.split()
+        return procfs.stat(f"/proc/{pid}")
 
     @staticmethod
     def argv(pid):
@@ -216,8 +216,7 @@ class Linux:
     @staticmethod
     def cgroup(pid):
         try:
-            with open(f"/proc/{pid}/cgroup") as f:
-                return f.read().strip().rpartition("::")[2]
+            return procfs.cgroup(f"/proc/{pid}")
         except OSError:
             return ""
 

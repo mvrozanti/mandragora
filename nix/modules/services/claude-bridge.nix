@@ -5,6 +5,7 @@ let
   src = ../../../.local/share/claude-bridge/app.py;
   checkSrc = ../../../.local/share/claude-bridge;
   gpuLockRoot = ../../../.local/share/gpu-lock;
+  procfsRoot = ../../pkgs/procfs;
   models = builtins.fromJSON (builtins.readFile ../../snippets/local-llm-models.json);
   # A request is about 33k tokens before any work and Claude Code compacts 30k short of the end, so 64k left no room.
   # At 128k the model takes 12 of the card's 16 GB.
@@ -15,7 +16,8 @@ let
   };
   localModels = [ muse ];
   museTurn = pkgs.writeScript "muse-turn" (
-    "#!${pkgs.python3}/bin/python3 -S\n" + builtins.readFile ../../../.local/bin/muse-turn.py
+    "#!${pkgs.python3}/bin/python3 -S\nimport sys\nsys.path.append(\"${procfsRoot}\")\n"
+    + builtins.readFile ../../../.local/bin/muse-turn.py
   );
   museHook = [
     {
@@ -72,7 +74,7 @@ let
       CLAUDE_BRIDGE_CHECK_SRC = "${checkSrc}";
       CLAUDE_BRIDGE_CHECK_PYTHON = "${checkPy}/bin/python3";
       MANDRAGORA_NOTIFY_BIN = "${notifyBin}/bin/mandragora-notify";
-      PYTHONPATH = "${gpuLockRoot}";
+      PYTHONPATH = "${gpuLockRoot}:${procfsRoot}";
     };
     text = "exec ${checkScript} \"$@\"";
   };
@@ -128,7 +130,7 @@ in
         CLAUDE_BRIDGE_DEEPSEEK_KEY = config.sops.secrets."deepseek/api_key".path;
         CLAUDE_BRIDGE_CLI = "${pkgs.claude-code}/bin/claude";
         CLAUDE_BRIDGE_LOCAL_MODELS = builtins.toJSON localModels;
-        PYTHONPATH = "${gpuLockRoot}";
+        PYTHONPATH = "${gpuLockRoot}:${procfsRoot}";
       };
       serviceConfig = {
         Type = "simple";

@@ -9,7 +9,8 @@
   "extraPaths": [
     "nix/hosts/mandragora-phone/bridge",
     ".local/share/claude-bridge",
-    ".local/share/gpu-lock"
+    ".local/share/gpu-lock",
+    "nix/pkgs/procfs"
   ],
   "typeCheckingMode": "standard",
   "reportMissingModuleSource": false
