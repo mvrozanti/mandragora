@@ -28,6 +28,7 @@ in
         PHONE_ASK_ANTICLAUDE_MD = "${../../../ANTICLAUDE.md}";
         PHONE_ASK_LOCAL_LLM_MD = "${../../../docs/local-llm.md}";
         OLLAMA_MODEL = models.agentic;
+        OLLAMA_NUM_CTX = toString models.derived.${models.agentic}.num_ctx;
         PYTHONPATH = "${gpuLockRoot}";
         MANDRAGORA_AGENT = "phone-ask";
       };

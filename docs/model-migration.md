@@ -56,7 +56,7 @@ carries no Ollama renderer or parser, and without them Ollama offers
 neither tool calls nor thinking for it. Take the two names from the
 config blob of the same model in Ollama's library. The tag
 is text-only: the image projector is left out because it does not fit
-in VRAM beside a 64K context.
+in VRAM beside a 128K context.
 
 ## Wired consumers (edit the JSON, nothing else)
 
