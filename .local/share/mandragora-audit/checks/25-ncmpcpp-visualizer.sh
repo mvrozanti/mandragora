@@ -34,9 +34,22 @@ if ! printf '%s\n' "$FIFOS" | grep -Fxq "$output"$'\t'"$source"; then
   fail "$NC_CONF: visualizer reads '$source' from output '$output', which $MPD_CONF does not declare as a fifo"
 fi
 
+# Files that name the path in code. "--" opens a comment only in Lua: elsewhere
+# it is a command-line flag, and skipping those would hide a real reader.
+readers_of() {
+  git grep -zF -- "$1" -- . ":!$MPD_CONF" ':!*.md' ':!*.example' | tr '\0' '\t' |
+    awk -F'\t' -v path="$1" '
+      {
+        before = substr($0, length($1) + 2)
+        before = substr(before, 1, index(before, path) - 1)
+        mark = $1 ~ /\.lua$/ ? "(^|[[:space:]])(#|//|--)" : "(^|[[:space:]])(#|//)"
+        if (before !~ mark && !seen[$1]++) print $1
+      }'
+}
+
 while IFS=$'\t' read -r name path; do
   [ -n "$path" ] || continue
-  mapfile -t readers < <(git grep -lF -- "$path" -- . ":!$MPD_CONF" ':!*.md' ':!*.example')
+  mapfile -t readers < <(readers_of "$path")
   if [ "${#readers[@]}" -gt 1 ]; then
     fail "$path ($name) has ${#readers[@]} readers: ${readers[*]}"
   fi
