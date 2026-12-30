@@ -55,8 +55,8 @@ in this repo.
   `nix/snippets/` (Lua/CSS/shell loaded via `builtins.readFile`).
 - Custom packages: `nix/pkgs/<name>/default.nix` registered in
   `nix/pkgs/overlays.nix`.
-- Encrypted secrets vault: `secrets/secrets.yaml` (sops-encrypted; never
-  open directly — use `sops`).
+- Encrypted secrets vault: `secrets/` (sops-encrypted; never open directly —
+  use `sss`).
 
 ## Self-contained subprojects
 

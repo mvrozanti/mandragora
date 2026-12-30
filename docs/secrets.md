@@ -64,19 +64,21 @@ when a script reads a `/run/secrets` path that nothing declares.
 | `sss get <name>` | yes | print the value |
 | `sss rm <name>` | yes | delete, after a confirmation on a terminal |
 
-`sss set` writes `secrets/store/<name>.yaml`, one file per secret.
-Encrypting a new file needs only the public key in `.sops.yaml`, so an
-agent can add a secret without the private key. Adding to
-`secrets.yaml` would need the private key, because sops reuses that
-file's data key. `nix/modules/core/secrets.nix` points a declared secret
-at its own file when there is one, so a set value wins over an older one
-in `secrets.yaml` with no `sopsFile` line.
+Every secret has its own file, `secrets/store/<name>.yaml`. Encrypting a
+new file needs only the public key in `.sops.yaml`, so an agent can add or
+replace a secret without the private key. Adding to a shared file would
+need it, because sops reuses that file's data key.
+`nix/modules/core/secrets.nix` points each declared secret at its file, so
+a declaration needs no `sopsFile` line.
+
+`secrets/secrets.yaml` holds only `user/password` and
+`age_backup/lifeboat_key`, where a wrong value locks m out. `sss set`
+refuses any name in that file; change those with `sss edit`. Keep every
+other secret out of it.
 
 `sss` acts on the worktree it is run from, and on the main checkout from
-anywhere else. It refuses to `set` `user/password` and
-`age_backup/lifeboat_key`, where a wrong value locks m out; those go
-through `sss edit`. Files under `secrets/vps/` hold a whole env file each,
-so they are edit-only too, and `sync-env.sh --push` sends them.
+anywhere else. Files under `secrets/vps/` hold a whole env file each, so
+they are edit-only too, and `sync-env.sh --push` sends them.
 
 **No host other than `mandragora-desktop` holds a decryption identity.**
 There are no SSH-key-derived recipients and no per-host age keys. Adding a

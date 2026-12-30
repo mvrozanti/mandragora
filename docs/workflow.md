@@ -140,17 +140,16 @@ If you find yourself reaching for `extraConfig = ''…''` or `text = ''…''`,
 
 ### Add a secret
 
-1. `sops /etc/nixos/mandragora/secrets/secrets.yaml` — opens the file
-   decrypted in `$EDITOR`.
-2. Add the secret under a sensible YAML key.
-3. In `nix/modules/core/secrets.nix`, declare the secret under `sops.secrets`
+1. `sss set <name>` — asks for the value, or reads it from stdin. Names look
+   like `github/personal_access_token`.
+2. In `nix/modules/core/secrets.nix`, declare the secret under `sops.secrets`
    with appropriate `path`, `owner`, `mode`.
-4. Reference the runtime path elsewhere via
+3. Reference the runtime path elsewhere via
    `config.sops.secrets."<path>".path`.
-5. Rebuild.
+4. Rebuild.
 
-**Never** open `secrets/secrets.yaml` directly with a text editor — always
-via `sops`. Never write a plain-text secret into a `.nix` file. See
+**Never** open a file under `secrets/` directly with a text editor — always
+via `sss`. Never write a plain-text secret into a `.nix` file. See
 [`secrets.md`](./secrets.md) for the full secrets contract.
 
 ### Add a service that writes runtime state

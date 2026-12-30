@@ -16,8 +16,9 @@ let
   };
 in
 {
-  # `sss set` writes one file per secret, because adding to secrets.yaml needs
-  # the private key and a new file needs only the public one. That file wins.
+  # Every secret has its own file in secrets/store, because adding to a shared
+  # one needs the private key and a new file needs only the public one. The rest,
+  # in secrets.yaml, are the ones a wrong value would lock the operator out with.
   options.sops.secrets = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule (

@@ -34,7 +34,7 @@ export SOPS_EDITOR=$work/bin/show
 cd "$MANDRAGORA_REPO"
 git init -q .
 printf 'creation_rules:\n  - path_regex: secrets/.*\\.yaml$\n    age: %s\n' "$recipient" > .sops.yaml
-printf 'github:\n  token: old-token\nuser:\n  password: hash\n' \
+printf 'user:\n  password: hash\nage_backup:\n  lifeboat_key: boat\n' \
   | sops --config .sops.yaml encrypt --input-type yaml --output-type yaml \
       --filename-override secrets/secrets.yaml /dev/stdin > secrets/secrets.yaml
 printf 'KEY=v\n' \
@@ -54,15 +54,17 @@ refused() {
 }
 typed() { script -qec "$1" /dev/null <<<"$2" >"$work/out" 2>&1; }
 
-is "names" "$("$sss" ls | tr '\n' ' ')" "github/token user/password vps/site "
+is "names" "$("$sss" ls | tr '\n' ' ')" "age_backup/lifeboat_key user/password vps/site "
 
 # Without the password: add and replace work, reading does not.
+out=$(echo old-token | "$sss" set github/token)
+[[ "$out" == added* && "$out" != *"nothing in nix/"* ]] || fail "first set said: $out"
 out=$(echo new-token | "$sss" set github/token)
 [[ "$out" == replaced* ]] || fail "replace said: $out"
 out=$(echo first | "$sss" set shop/api_key)
 [[ "$out" == added* && "$out" == *"nothing in nix/ declares it"* ]] || fail "add said: $out"
 refused "get without the password" "a password is required" "$sss" get github/token
-! grep -rq 'new-token\|first' secrets || fail "plain text reached the disk"
+! grep -rq 'old-token\|new-token\|first' secrets || fail "plain text reached the disk"
 is "leftovers" "$(find secrets -name '.sss.*')" ""
 git ls-files --error-unmatch secrets/store/shop/api_key.yaml >/dev/null || fail "new file is not staged"
 
@@ -70,13 +72,14 @@ refused "an empty value" "empty value" "$sss" set shop/empty
 refused "a value on the command line" "never goes on the command line" "$sss" set shop/api_key value
 refused "a path escape" "bad name" bash -c "echo x | '$sss' set ../../x"
 refused "the login password" "can lock you out" bash -c "echo x | '$sss' set user/password"
+refused "the recovery key" "can lock you out" bash -c "echo x | '$sss' set age_backup/lifeboat_key"
 refused "a VPS file" "whole VPS env file" bash -c "echo x | '$sss' set vps/site"
 refused "rm without a terminal" "needs a terminal" "$sss" rm shop/api_key
-is "names after refusals" "$("$sss" ls | tr '\n' ' ')" "github/token shop/api_key user/password vps/site "
+is "names after refusals" "$("$sss" ls | tr '\n' ' ')" "age_backup/lifeboat_key github/token shop/api_key user/password vps/site "
 
 typed "'$sss' rm shop/api_key" y && fail "rm without the password was allowed"
 grep -q 'a password is required' "$work/out" || fail "rm failed for another reason: $(cat "$work/out")"
-is "names after rm without the password" "$("$sss" ls | tr '\n' ' ')" "github/token shop/api_key user/password vps/site "
+is "names after rm without the password" "$("$sss" ls | tr '\n' ' ')" "age_backup/lifeboat_key github/token shop/api_key user/password vps/site "
 
 touch "$work/password-known"
 is "replaced value" "$("$sss" get github/token)" new-token
@@ -90,8 +93,15 @@ typed "'$sss' rm shop/file" n || true
 "$sss" ls | grep -qx shop/file || fail "answering n deleted it"
 typed "'$sss' rm github/token" y || fail "rm: $(cat "$work/out")"
 grep -q 'still used there' "$work/out" || fail "rm did not warn about the nix use"
+typed "'$sss' rm age_backup/lifeboat_key" y || fail "rm: $(cat "$work/out")"
 is "names after rm" "$("$sss" ls | tr '\n' ' ')" "shop/api_key shop/file user/password vps/site "
 is "neighbour after rm" "$("$sss" get user/password)" hash
+
+# A name in both files is an error, not a silent winner.
+cp secrets/secrets.yaml "$work/before"
+SOPS_AGE_KEY_FILE=$work/key sops set secrets/secrets.yaml '["shop"]["api_key"]' '"stale"'
+refused "a name in both files" "is in both" "$sss" get shop/api_key
+cp "$work/before" secrets/secrets.yaml
 
 # Nothing goes on screen while OBS records. obs is a copy of bash under that name.
 cp "$BASH" "$work/bin/obs"
@@ -119,32 +129,34 @@ see() {
   done
   fail "the picker never showed '$1': $(screen)"
 }
-# pick <search> <key>
+# pick <search> <how many match> <key>; a key sent before the list is filtered
+# would act on whatever is under the cursor then.
 pick() {
   tm kill-server 2>/dev/null || true
   tm new-session -d -s t -x 150 -y 20 "'$sss'; echo; echo over; read -r"
   see 'enter edit'
   tm send-keys -t t "$1"
   see "secret> $1"
-  tm send-keys -t t "$2"
+  see " $2/$("$sss" ls | wc -l) "
+  tm send-keys -t t "$3"
 }
-pick shop/api C-v
+pick shop/api 1 C-v
 see first
-pick shop/api C-r
+pick shop/api 1 C-r
 see 'value for shop/api_key'
 tm send-keys -t t second Enter
 see 'replaced shop/api_key'
 is "value replaced in the picker" "$("$sss" get shop/api_key)" second
-pick nothing-like-it C-n
+pick nothing-like-it 0 C-n
 see 'name (like'
 tm send-keys -t t new/one Enter
 see 'value for new/one'
 tm send-keys -t t third Enter
 see 'added new/one'
 is "value added in the picker" "$("$sss" get new/one)" third
-pick shop/api Enter
+pick shop/api 1 Enter
 see 'api_key: second'
-pick new/one C-d
+pick new/one 1 C-d
 see 'delete new/one?'
 tm send-keys -t t y Enter
 see 'deleted new/one'

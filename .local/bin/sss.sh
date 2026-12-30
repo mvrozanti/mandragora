@@ -4,8 +4,10 @@ set -euo pipefail
 MAIN_REPO=/etc/nixos/mandragora
 OBS_LOG_DIR="${HOME}/.config/obs-studio/logs"
 
-# A wrong value here locks the operator out of the machine or out of recovery.
-EDIT_ONLY=(user/password age_backup/lifeboat_key)
+# Holds only what a wrong value would lock the operator out with: the login
+# password and the recovery key. Every other secret has a file in STORE.
+LOCKOUT_FILE=secrets/secrets.yaml
+STORE=secrets/store
 
 usage() {
   cat <<'USAGE'
@@ -16,8 +18,9 @@ sss edit [<name>]   open in the editor (password)
 sss get <name>      print the value (password)
 sss rm <name>       delete, after a confirmation (password)
 
-Names look like github/personal_access_token. A set value lives in its own file,
-secrets/store/<name>.yaml, and wins over the same name in secrets/secrets.yaml.
+Names look like github/personal_access_token. Each secret has its own file,
+secrets/store/<name>.yaml. secrets/secrets.yaml holds only the login password and
+the recovery key, which `set` refuses: a wrong value there locks you out.
 USAGE
 }
 
@@ -106,24 +109,21 @@ index_of() {
 list_secrets() {
   local file name
   {
-    if [[ -d secrets/store ]]; then
-      find secrets/store -type f -name '*.yaml' | sort | while IFS= read -r file; do
-        name=${file#secrets/store/}
+    if [[ -d "$STORE" ]]; then
+      find "$STORE" -type f -name '*.yaml' | while IFS= read -r file; do
+        name=${file#"$STORE"/}
         printf '%s\t%s\n' "${name%.yaml}" "$file"
       done
     fi
-    for file in secrets/*.yaml; do
-      [[ -f "$file" ]] || continue
-      # shellcheck disable=SC2016
-      yq -r --arg file "$file" \
-        'del(.sops) | paths(scalars) | map(tostring) | join("/") + "\t" + $file' "$file"
-    done
+    # shellcheck disable=SC2016
+    yq -r --arg file "$LOCKOUT_FILE" \
+      'del(.sops) | paths(scalars) | map(tostring) | join("/") + "\t" + $file' "$LOCKOUT_FILE"
     for file in secrets/vps/*.yaml; do
       [[ -f "$file" ]] || continue
       name=${file#secrets/}
       printf '%s\t%s\n' "${name%.yaml}" "$file"
     done
-  } | awk -F'\t' '!seen[$1]++' | sort
+  } | sort
 }
 
 file_of() {
@@ -134,6 +134,7 @@ require_file() {
   local file
   file=$(file_of "$1")
   [[ -n "$file" ]] || die "no secret named '$1' (see: sss ls)"
+  [[ "$file" != *$'\n'* ]] || die "$1 is in both $LOCKOUT_FILE and $STORE: take it out of the first with 'sss edit'"
   echo "$file"
 }
 
@@ -142,14 +143,13 @@ refuse_vps() {
 }
 
 cmd_set() {
-  local name=$1 protected file tmp value
+  local name=$1 current file tmp value
   valid_name "$name" || die "bad name '$name': use letters, digits, _ and -, with / between parts"
   refuse_vps "$name"
-  for protected in "${EDIT_ONLY[@]}"; do
-    [[ "$name" != "$protected" ]] || die "$name can lock you out: change it with 'sss edit $name'"
-  done
+  current=$(file_of "$name")
+  [[ "$current" != "$LOCKOUT_FILE"* ]] || die "$name can lock you out: change it with 'sss edit $name'"
 
-  file="secrets/store/$name.yaml"
+  file="$STORE/$name.yaml"
   mkdir -p "$(dirname "$file")"
   tmp=$(mktemp "$(dirname "$file")/.sss.XXXXXX")
   # shellcheck disable=SC2064
@@ -179,7 +179,7 @@ cmd_set() {
   fi
 
   local verb=added
-  [[ -z "$(file_of "$name")" ]] || verb=replaced
+  [[ -z "$current" ]] || verb=replaced
   chmod 644 "$tmp"
   mv -f "$tmp" "$file"
   git add -- "$file"
@@ -190,7 +190,7 @@ cmd_set() {
 }
 
 cmd_edit() {
-  local name=${1:-} file=secrets/secrets.yaml
+  local name=${1:-} file=$LOCKOUT_FILE
   [[ -z "$name" ]] || file=$(require_file "$name")
   refuse_while_recording
   root_sops "$file"
@@ -222,17 +222,13 @@ cmd_rm() {
   read -rp "delete $name? [y/N] " reply
   [[ "$reply" == [yY] ]] || die "kept"
   sudo -v || die "kept"
-  # A stored value can hide an older one in secrets.yaml, so go on until none is left.
-  while [[ -n "$file" ]]; do
-    if [[ "$file" == secrets/store/* ]]; then
-      git rm -qf --ignore-unmatch -- "$file"
-      rm -f -- "$file"
-    else
-      root_sops unset "$file" "$(index_of "$name")"
-      git add -- "$file"
-    fi
-    file=$(file_of "$name")
-  done
+  if [[ "$file" == "$LOCKOUT_FILE" ]]; then
+    root_sops unset "$file" "$(index_of "$name")"
+    git add -- "$file"
+  else
+    git rm -qf --ignore-unmatch -- "$file"
+    rm -f -- "$file"
+  fi
   echo "deleted $name"
 }
 

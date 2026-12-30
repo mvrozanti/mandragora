@@ -165,7 +165,7 @@ persistent paths will silently lose that state at the next boot. The
 
 | Component             | Location                                              |
 | --------------------- | ----------------------------------------------------- |
-| Encrypted secrets     | `secrets/secrets.yaml` (committed to git)             |
+| Encrypted secrets     | `secrets/store/<name>.yaml` (committed to git)        |
 | Encryption format     | sops + age                                            |
 | Decryption key        | `/persistent/secrets/keys.txt` (root-only, persisted) |
 | Wiring                | `nix/modules/core/secrets.nix`                            |
@@ -174,12 +174,11 @@ persistent paths will silently lose that state at the next boot. The
 
 To add a new secret:
 
-1. `sops secrets/secrets.yaml` — opens decrypted in editor.
-2. Add the secret under a sensible key.
-3. In `nix/modules/core/secrets.nix`, declare it under `sops.secrets`.
-4. Reference it elsewhere via `config.sops.secrets."<path>".path` (this gives
+1. `sss set <name>` — asks for the value, or reads it from stdin.
+2. In `nix/modules/core/secrets.nix`, declare it under `sops.secrets`.
+3. Reference it elsewhere via `config.sops.secrets."<path>".path` (this gives
    the runtime path to the decrypted file).
-5. Rebuild.
+4. Rebuild.
 
 Plain-text secrets in `.nix` files are **forbidden**. There is no exception.
 
