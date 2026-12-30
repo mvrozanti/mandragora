@@ -1,0 +1,322 @@
+From a5da7458b41926bc95b18c5bf0f426cc16427e4e Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Tue, 29 Dec 2026 22:52:10 -0300
+Subject: [PATCH 1/2] feat(ui): stash the prompt with ctrl+s
+
+ctrl+s sets the draft aside, with its cursor position and attachments,
+and brings it back after the next submit or on ctrl+s in an empty
+editor. Stashing again keeps the earlier drafts. With nothing to stash
+or restore, ctrl+s still opens the sessions dialog.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UEMsvn4QjYSNV95pMNwWkw
+---
+ internal/ui/model/keys.go       |   7 ++
+ internal/ui/model/stash.go      | 114 ++++++++++++++++++++++++++++++++
+ internal/ui/model/stash_test.go |  83 +++++++++++++++++++++++
+ internal/ui/model/ui.go         |  14 ++--
+ 4 files changed, 214 insertions(+), 4 deletions(-)
+ create mode 100644 internal/ui/model/stash.go
+ create mode 100644 internal/ui/model/stash_test.go
+
+diff --git a/internal/ui/model/keys.go b/internal/ui/model/keys.go
+index aee0b8e12..c083a0b2f 100644
+--- a/internal/ui/model/keys.go
++++ b/internal/ui/model/keys.go
+@@ -25,6 +25,9 @@ type KeyMap struct {
+ 		// clipboard.
+ 		CopySelection key.Binding
+ 
++		// Stash sets the prompt aside, or brings it back.
++		Stash key.Binding
++
+ 		// CutSelection copies the current textarea selection to the
+ 		// clipboard and deletes it from the textarea.
+ 		CutSelection key.Binding
+@@ -189,6 +192,10 @@ func DefaultKeyMap() KeyMap {
+ 		key.WithKeys("ctrl+shift+x"),
+ 		key.WithHelp("ctrl+shift+x", "cut selection"),
+ 	)
++	km.Editor.Stash = key.NewBinding(
++		key.WithKeys("ctrl+s"),
++		key.WithHelp("ctrl+s", "stash prompt"),
++	)
+ 	km.Editor.SelectAll = key.NewBinding(
+ 		key.WithKeys("ctrl+shift+a"),
+ 		key.WithHelp("ctrl+shift+a", "select all"),
+diff --git a/internal/ui/model/stash.go b/internal/ui/model/stash.go
+new file mode 100644
+index 000000000..aadeed38a
+--- /dev/null
++++ b/internal/ui/model/stash.go
+@@ -0,0 +1,114 @@
++package model
++
++import (
++	"fmt"
++	"slices"
++	"strings"
++
++	"charm.land/bubbles/v2/key"
++	tea "charm.land/bubbletea/v2"
++	"github.com/charmbracelet/crush/internal/message"
++	"github.com/charmbracelet/x/ansi"
++)
++
++// stashedPrompt is an unsent prompt set aside so another can be sent first.
++type stashedPrompt struct {
++	text         string
++	line, column int
++	attachments  []message.Attachment
++}
++
++// hasDraft reports whether the editor holds anything worth stashing.
++func (m *UI) hasDraft() bool {
++	return strings.TrimSpace(m.textarea.Value()) != "" || m.hasAttachments()
++}
++
++// canStash reports whether the stash key has something to stash or restore.
++// When it has not, the key falls through to the sessions dialog.
++func (m *UI) canStash() bool {
++	return m.hasDraft() || len(m.stash) > 0
++}
++
++// toggleStash stashes the draft, or restores the latest one if the editor is
++// empty.
++func (m *UI) toggleStash() tea.Cmd {
++	if !m.hasDraft() {
++		return m.restoreStash()
++	}
++	prevHeight := m.textarea.Height()
++	text := m.textarea.Value()
++	if m.bangMode {
++		text = "!" + text
++	}
++	m.stash = append(m.stash, stashedPrompt{
++		text:        text,
++		line:        m.textarea.Line(),
++		column:      m.textarea.Column(),
++		attachments: slices.Clone(m.attachments.List()),
++	})
++	if m.completionsOpen {
++		m.closeCompletions()
++	}
++	m.textarea.Reset()
++	m.changeAttachments(func() bool { m.attachments.Reset(); return true })
++	m.syncBangModeFromTextarea()
++	m.historyReset()
++	m.invalidateFrames()
++	return m.updateTextareaWithPrevHeight(nil, prevHeight)
++}
++
++// restoreStash puts the latest stashed prompt back in the editor, which must
++// be empty.
++func (m *UI) restoreStash() tea.Cmd {
++	if len(m.stash) == 0 {
++		return nil
++	}
++	prevHeight := m.textarea.Height()
++	last := len(m.stash) - 1
++	s := m.stash[last]
++	m.stash = slices.Delete(m.stash, last, last+1)
++
++	m.textarea.SetValue(s.text)
++	m.syncBangModeFromTextarea()
++	m.textarea.MoveToBegin()
++	for m.textarea.Line() < min(s.line, m.textarea.LineCount()-1) {
++		m.textarea.CursorDown()
++	}
++	m.textarea.SetCursorColumn(s.column)
++	m.changeAttachments(func() bool {
++		for _, a := range s.attachments {
++			m.attachments.Update(a)
++		}
++		return true
++	})
++	m.historyReset()
++	m.promptHistory.draft = m.textarea.Value()
++	m.invalidateFrames()
++	return m.updateTextareaWithPrevHeight(nil, prevHeight)
++}
++
++// stashHint is shown above the editor while something is stashed.
++func (m *UI) stashHint(width int) string {
++	if len(m.stash) == 0 || width <= 0 {
++		return ""
++	}
++	hint := "Stashed (auto-restores after submit)"
++	if n := len(m.stash); n > 1 {
++		hint = fmt.Sprintf("%d stashed (latest auto-restores after submit)", n)
++	}
++	return m.com.Styles.Attachments.More.Render(ansi.Truncate(hint, width, "…"))
++}
++
++// sessionsHelp is the help entry for ctrl+s, which the stash takes over while
++// it has something to act on.
++func (m *UI) sessionsHelp() key.Binding {
++	b := m.keyMap.Sessions
++	if m.focus != uiFocusEditor || !m.canStash() {
++		return b
++	}
++	b = m.keyMap.Editor.Stash
++	if !m.hasDraft() {
++		b.SetHelp(b.Help().Key, "restore stash")
++	}
++	return b
++}
+diff --git a/internal/ui/model/stash_test.go b/internal/ui/model/stash_test.go
+new file mode 100644
+index 000000000..c1d918f30
+--- /dev/null
++++ b/internal/ui/model/stash_test.go
+@@ -0,0 +1,83 @@
++package model
++
++import (
++	"testing"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/charmbracelet/crush/internal/message"
++	"github.com/stretchr/testify/require"
++)
++
++var ctrlS = tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
++
++func newStashTestUI() *UI {
++	u := newSelectionTestUI()
++	u.keyMap = DefaultKeyMap()
++	return u
++}
++
++func TestStashRoundTrip(t *testing.T) {
++	t.Parallel()
++	u := newStashTestUI()
++	u.textarea.SetValue("first\nsecond line")
++	u.textarea.SetCursorColumn(3)
++	u.attachments.Update(message.Attachment{FileName: "a.txt", MimeType: "text/plain"})
++
++	u.handleKeyPressMsg(ctrlS)
++	require.Empty(t, u.textarea.Value())
++	require.Empty(t, u.attachments.List())
++	require.Contains(t, u.renderEditorView(80), "Stashed")
++
++	u.handleKeyPressMsg(ctrlS)
++	require.Equal(t, "first\nsecond line", u.textarea.Value())
++	require.Equal(t, 1, u.textarea.Line())
++	require.Equal(t, 3, u.textarea.Column())
++	require.Len(t, u.attachments.List(), 1)
++	require.NotContains(t, u.renderEditorView(80), "tashed")
++}
++
++func TestStashKeepsEarlierPrompts(t *testing.T) {
++	t.Parallel()
++	u := newStashTestUI()
++	for _, s := range []string{"one", "two"} {
++		u.textarea.SetValue(s)
++		u.handleKeyPressMsg(ctrlS)
++	}
++	u.handleKeyPressMsg(ctrlS)
++	require.Equal(t, "two", u.textarea.Value())
++	u.textarea.Reset()
++	u.handleKeyPressMsg(ctrlS)
++	require.Equal(t, "one", u.textarea.Value())
++	require.Empty(t, u.stash)
++}
++
++func TestStashRestoresBangMode(t *testing.T) {
++	t.Parallel()
++	u := newStashTestUI()
++	u.bangMode = true
++	u.textarea.SetValue("ls")
++	u.handleKeyPressMsg(ctrlS)
++	require.False(t, u.bangMode)
++	u.handleKeyPressMsg(ctrlS)
++	require.True(t, u.bangMode)
++	require.Equal(t, "ls", u.textarea.Value())
++}
++
++func TestStashLeavesSessionsKeyWhenIdle(t *testing.T) {
++	t.Parallel()
++	u := newStashTestUI()
++	require.False(t, u.canStash())
++	require.Equal(t, "sessions", u.sessionsHelp().Help().Desc)
++	u.textarea.SetValue("x")
++	require.Equal(t, "stash prompt", u.sessionsHelp().Help().Desc)
++}
++
++func TestStashReturnsAfterSend(t *testing.T) {
++	u := newBusyUI(&countingWorkspace{ready: true})
++	u.textarea.SetValue("long draft")
++	u.handleKeyPressMsg(ctrlS)
++	u.textarea.SetValue("quick question")
++	u.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
++	require.Equal(t, "long draft", u.textarea.Value())
++	require.Empty(t, u.stash)
++}
+diff --git a/internal/ui/model/ui.go b/internal/ui/model/ui.go
+index eb32bbf5a..053ab5a53 100644
+--- a/internal/ui/model/ui.go
++++ b/internal/ui/model/ui.go
+@@ -599,6 +599,9 @@ type UI struct {
+ 		index    int
+ 		draft    string
+ 	}
++
++	// stash holds prompts set aside with the stash key, latest last.
++	stash []stashedPrompt
+ }
+ 
+ // New creates a new instance of the [UI] model.
+@@ -3612,6 +3615,8 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
+ 					break
+ 				}
+ 				cmds = append(cmds, m.pasteImageFromClipboard)
++			case key.Matches(msg, m.keyMap.Editor.Stash) && m.canStash():
++				cmds = append(cmds, m.toggleStash())
+ 			case key.Matches(msg, m.keyMap.Editor.PasteText):
+ 				cmds = append(cmds, m.pasteTextFromClipboard)
+ 
+@@ -3647,7 +3652,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
+ 					m.setEditorPrompt(m.permModeCached())
+ 					m.randomizePlaceholders()
+ 					m.historyReset()
+-					return tea.Batch(m.runShellCommand(value))
++					return tea.Batch(m.runShellCommand(value), m.restoreStash())
+ 				}
+ 
+ 				attachments := m.attachments.List()
+@@ -3664,7 +3669,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
+ 				m.randomizePlaceholders()
+ 				m.historyReset()
+ 
+-				return tea.Batch(m.sendMessage(value, attachments...), m.loadPromptHistory())
++				return tea.Batch(m.sendMessage(value, attachments...), m.loadPromptHistory(), m.restoreStash())
+ 			case key.Matches(msg, m.keyMap.Chat.NewSession):
+ 				if !m.hasSession() {
+ 					break
+@@ -4394,7 +4399,7 @@ func (m *UI) FullHelp() [][]key.Binding {
+ 			k.ShiftTab,
+ 			commands,
+ 			k.Models,
+-			k.Sessions,
++			m.sessionsHelp(),
+ 			k.ToggleYolo,
+ 		)
+ 		if hasSession {
+@@ -4480,7 +4485,7 @@ func (m *UI) FullHelp() [][]key.Binding {
+ 					k.ShiftTab,
+ 					commands,
+ 					k.Models,
+-					k.Sessions,
++					m.sessionsHelp(),
+ 					k.ToggleYolo,
+ 				},
+ 			)
+@@ -5583,6 +5588,7 @@ func (m *UI) renderEditorView(width int) string {
+ 	if len(m.attachments.List()) > 0 {
+ 		attachmentsView = m.attachments.Render(width)
+ 	}
++	attachmentsView += m.stashHint(width - lipgloss.Width(attachmentsView))
+ 	return strings.Join([]string{
+ 		attachmentsView,
+ 		m.textarea.View(),

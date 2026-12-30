@@ -13,6 +13,14 @@
       fh6-tuner = prev.callPackage ./fh6-tuner/default.nix { };
       cc-pocket-bridge = prev.callPackage ./cc-pocket-bridge/default.nix { };
       claude-code = prev.callPackage ./claude-code/default.nix { };
+      # Patches come from the fork in ~/Projects/crush (github.com/mvrozanti/crush,
+      # branch mandragora): ctrl+s stashes the prompt, and "/" is plain text.
+      crush = prev.crush.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [
+          ./crush/patches/0001-feat-ui-stash-the-prompt-with-ctrl-s.patch
+          ./crush/patches/0002-feat-ui-let-a-prompt-start-with-a-slash.patch
+        ];
+      });
       cursor = prev.callPackage ./cursor/default.nix { };
       # Pinned on 2026-10-24 for a security advisory fixed in 4.8.3; nixpkgs
       # ships 4.8.4 from December 2026 on, where the pinned build fails.

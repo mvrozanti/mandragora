@@ -1,0 +1,99 @@
+From 8c535da90f7b036b23eaa9f04dbc04735cf52e4f Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Tue, 29 Dec 2026 22:52:10 -0300
+Subject: [PATCH 2/2] feat(ui): let a prompt start with a slash
+
+"/" on an empty editor opened the command palette, which got in the way
+of prompts that name a skill, such as "/review". The palette stays on
+ctrl+p.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UEMsvn4QjYSNV95pMNwWkw
+---
+ internal/ui/model/keys.go       |  5 -----
+ internal/ui/model/slash_test.go | 17 +++++++++++++++++
+ internal/ui/model/ui.go         | 10 ----------
+ 3 files changed, 17 insertions(+), 15 deletions(-)
+ create mode 100644 internal/ui/model/slash_test.go
+
+diff --git a/internal/ui/model/keys.go b/internal/ui/model/keys.go
+index c083a0b2f..14cff48be 100644
+--- a/internal/ui/model/keys.go
++++ b/internal/ui/model/keys.go
+@@ -10,7 +10,6 @@ type KeyMap struct {
+ 		AddImage    key.Binding
+ 		PasteImage  key.Binding
+ 		MentionFile key.Binding
+-		Commands    key.Binding
+ 
+ 		// Attachments key maps
+ 		AttachmentDeleteMode key.Binding
+@@ -162,10 +161,6 @@ func DefaultKeyMap() KeyMap {
+ 		key.WithKeys("@"),
+ 		key.WithHelp("@", "mention file"),
+ 	)
+-	km.Editor.Commands = key.NewBinding(
+-		key.WithKeys("/"),
+-		key.WithHelp("/", "commands"),
+-	)
+ 	km.Editor.AttachmentDeleteMode = key.NewBinding(
+ 		key.WithKeys("ctrl+r"),
+ 		key.WithHelp("ctrl+r+{i}", "delete attachment at index i"),
+diff --git a/internal/ui/model/slash_test.go b/internal/ui/model/slash_test.go
+new file mode 100644
+index 000000000..649be8619
+--- /dev/null
++++ b/internal/ui/model/slash_test.go
+@@ -0,0 +1,17 @@
++package model
++
++import (
++	"testing"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/stretchr/testify/require"
++)
++
++// A prompt may start with "/", e.g. to name a skill.
++func TestSlashIsText(t *testing.T) {
++	t.Parallel()
++	u := newStashTestUI()
++	u.handleKeyPressMsg(tea.KeyPressMsg{Code: '/', Text: "/"})
++	require.False(t, u.dialog.HasDialogs())
++	require.Equal(t, "/", u.textarea.Value())
++}
+diff --git a/internal/ui/model/ui.go b/internal/ui/model/ui.go
+index 053ab5a53..688b409e0 100644
+--- a/internal/ui/model/ui.go
++++ b/internal/ui/model/ui.go
+@@ -3736,10 +3736,6 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
+ 				if cmd != nil {
+ 					cmds = append(cmds, cmd)
+ 				}
+-			case key.Matches(msg, m.keyMap.Editor.Commands) && m.textarea.Value() == "":
+-				if cmd := m.openCommandsDialog(); cmd != nil {
+-					cmds = append(cmds, cmd)
+-				}
+ 			default:
+ 				if handleGlobalKeys(msg) {
+ 					// Handle global keys first before passing to textarea.
+@@ -4251,9 +4247,6 @@ func (m *UI) ShortHelp() []key.Binding {
+ 
+ 	tab := k.Tab
+ 	commands := k.Commands
+-	if m.focus == uiFocusEditor && m.textarea.Value() == "" {
+-		commands.SetHelp("/ or ctrl+p", "commands")
+-	}
+ 
+ 	switch m.state {
+ 	case uiInitialize:
+@@ -4366,9 +4359,6 @@ func (m *UI) FullHelp() [][]key.Binding {
+ 	hasAttachments := len(m.attachments.List()) > 0
+ 	hasSession := m.hasSession()
+ 	commands := k.Commands
+-	if m.focus == uiFocusEditor && m.textarea.Value() == "" {
+-		commands.SetHelp("/ or ctrl+p", "commands")
+-	}
+ 
+ 	switch m.state {
+ 	case uiInitialize:
