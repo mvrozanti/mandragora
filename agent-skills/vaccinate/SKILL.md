@@ -6,78 +6,56 @@ argument-hint: "[the problem; default: the one just fixed in this session]"
 
 # /vaccinate: make sure it never comes back
 
-A vaccine is a test that meets three conditions:
-
-1. **It has seen the disease.** It was run against the broken version and
-   failed there.
-2. **It runs by itself**, at a point the problem has to pass through before
-   it reaches the operator.
-3. **It leaves healthy work alone.** No false alarms, no side effects.
-
-A test that misses one of these is not finished.
+A vaccine is a test that is **automatic**, **proven** and **harmless** (steps
+3, 4 and 5). A test that misses one of these is not finished.
 
 **Target:** the argument if given (a description, a commit, an incident
 note); otherwise the problem this session just fixed. If there are several
 candidates and the words don't settle it, take the latest one and say so.
 
-## Procedure
+## 1. Know the problem
 
-### 1. Diagnose
-
-- Write the problem as the operator met it: "a beep when I switch tmux
-  windows", not "wrong `activity-action`".
+- Write it as the operator met it: "a beep when I switch tmux windows", not
+  "wrong `activity-action`".
 - Know the cause, by reproducing it. If it is still broken, fix it first. A
   test written on a guessed cause guards the wrong door.
 - Look for earlier cases: `vault-search`, `git log -S`, memory. An earlier
   case with a *different* cause means the test must catch the symptom, not
   just today's cause.
 
-### 2. Choose what to test
+## 2. Choose what to test
 
 Test **what the operator noticed**, on the path they use, so that any cause
-trips it. Only when that can't run unattended, test the **cause** (two
-programs reading one pipe), and cover the other known causes too.
+trips it. Only when that can't run unattended, test the **cause**, and cover
+the other known causes too.
 
 Never test for **the fix**. Searching the config for the line you just added
 passes while a different line brings the problem back.
 
-### 3. Choose where it runs
+If the problem is in a finished file (a PDF, a document, an image, an
+export), read [files.md](files.md) first.
 
-Take the first row that fits. Use what the project already has before adding
+## 3. Automatic: choose where it runs
+
+It must run by itself, at a point the problem has to pass through before it
+reaches the operator. Use what the project already has before adding
 anything.
 
 | The problem shows up in | The test goes in | It stops |
 |---|---|---|
-| mandragora, and can be run without a screen | a build input of the module that owns it (`nix/modules/user/tmux.nix`, `bewareTested` in `nix/modules/user/skills.nix`) | the switch |
-| mandragora, and is visible in the repo's files | an audit check, `docs/audits.md` → "Adding a check" | the commit and the switch |
-| the running machine only (memory, disk, a device) | a health check in `nix/modules/audits/` | nothing; it warns early |
+| mandragora | the first row that fits in its `docs/audits.md`, "Where a test goes" | see there |
 | a project with tests | that test suite, if CI or a hook runs it | the push or the merge |
-| a deployed page or service | the deploy script, against the live address, after deploying | the deploy, or it rolls back |
-| a PDF, document, image or export | the command that produces the file: write to a temporary name, check, and only then move it into place | the bad file |
+| a deployed page or service | the deploy script: on the build before it goes out, or on the live address right after | the deploy, or it reports it at once |
+| a finished file | the command that produces it | the bad file |
 | how an agent behaves | a hook, if a program can detect it | the action |
 
-If nothing would run it automatically, build that link first or say it is
-missing. A script someone has to remember is not a vaccine.
+If nothing would run it, build that link first or say it is missing. A script
+someone has to remember is not a vaccine.
 
-**Files such as PDFs.** Check the finished file, not the code that made it.
-Pick the checks the problem calls for:
+## 4. Proven: watch it fail
 
-- page count and page size (`pdfinfo`), text still there and selectable
-  (`pdftotext`), fonts embedded (`pdffonts`), file structure intact
-  (`qpdf --check`)
-- **nothing else changed:** render before and after (`pdftoppm`) and compare
-  the images; every difference must fall inside the area that was meant to
-  change
-- keep one input that used to break as the test file. If it is private, make
-  a fake one that breaks the same way; never commit the real one.
-
-Tools: `nix shell nixpkgs#poppler-utils nixpkgs#qpdf`. Declare them where the
-test runs.
-
-### 4. Prove it
-
-Do this in a worktree or a copy, never on the live system, and run it through
-the real gate (the build, the audit, the CI command), not only by hand.
+Work in a worktree or a copy, never on the live system, and go through the
+real gate (the build, the audit, the CI command), not only by hand.
 
 1. **Sick:** put the old problem back. It must fail, and for the right
    reason: read the message, since a setup error also counts as "failed".
@@ -89,16 +67,18 @@ the real gate (the build, the audit, the CI command), not only by hand.
 4. **Steady:** if it involves time, processes or a network, run about ten
    copies at once. One failure means it is not ready.
 
-### 5. Check for side effects
+## 5. Harmless: leave healthy work alone
 
+- No false alarms. Feed it something innocent that looks like the problem,
+  such as a comment that mentions it; it must pass.
 - It uses its own server, home folder, ports and temporary files, and leaves
   nothing running. It never touches live data.
 - It works on every machine whose gate runs it, or is limited to the ones
-  where it does. A Linux-only test in shared config stops the Mac's switch.
+  where it does.
 - It takes seconds. If it can't, put it somewhere that runs less often.
 - Its failure message says what broke in plain words and where to look.
 
-### 6. Land it
+## 6. Land it
 
 Commit, switch or push by the repo's own rules, then confirm the gate now
 includes the test. Add to the incident's vault note (or the commit message,
@@ -125,16 +105,19 @@ At most five lines, in the operator's words:
 - what it does **not** catch
 - anything not landed or not run
 
-## Two that worked (2026-12-29)
+## The one to copy
 
-- **tmux beeped on every window switch.** The test starts a private tmux with
-  the real config, switches windows and counts beeps, then turns the beep on
-  deliberately and must hear it. It is a build input, so a config that beeps
-  can't be switched to. Source: `.config/tmux/test_window_switch_is_silent.py`.
-- **The ncmpcpp visualizer went blank**, and not for the first time. A second
-  program was reading its audio pipe. An audit check fails on a second reader,
-  a mismatched pipe name, or a build without the visualizer; each was planted
-  and caught. Source: `.local/share/mandragora-audit/checks/25-ncmpcpp-visualizer.sh`.
+**tmux beeped on every window switch.** The test starts a private tmux with
+the real config, switches windows and counts beeps, then turns the beep on
+deliberately and must hear it. It is a build input, so a config that beeps
+can't be switched to. It tests the beep, not the setting, so any cause trips
+it: `.config/tmux/test_window_switch_is_silent.py`.
 
-One that hurt (2026-12-28): `beware`'s test read `/proc`, which macOS doesn't
-have, so every case failed on the Mac and stopped its switch.
+Two that went wrong:
+
+- **The ncmpcpp visualizer check** looks for a second program on the same
+  audio pipe by searching the repo's files. That is step 2's fallback: it
+  can't see programs outside the repo or a blank screen with a new cause. Its
+  first version also took a comment for a program.
+- **`beware`'s test** read `/proc`, which macOS doesn't have, so every case
+  failed on the Mac and stopped its switch.

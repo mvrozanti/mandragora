@@ -85,6 +85,24 @@ the audit's `/nix/store` derivation.
 | 25 | `ncmpcpp-visualizer` | — | Whatever blanks the ncmpcpp visualizer: a second tracked file using the same mpd fifo path (a fifo gives each byte to one reader; a comment that mentions it does not count), a `visualizer_data_source` / `visualizer_output_name` pair `.config/mpd/mpd.conf` does not declare, or ncmpcpp installed without `visualizerSupport = true`. Docs and `*.example` files are not counted as readers. |
 | 26 | `skill-paths` | — | A repo path in backticks in an `agent-skills/**/*.md` file that no longer exists. Only paths starting at a tracked top-level directory are checked (`nix/…`, `docs/…`, `.config/…`); a trailing `:line` is ignored, and paths with placeholders are skipped. |
 
+## Where a test goes
+
+For a test that must keep a fixed problem from coming back (the `/vaccinate`
+skill sends agents here). Take the first row that fits.
+
+| What broke | Where the test goes | What it stops | Copy from |
+|---|---|---|---|
+| A program packaged in `nix/pkgs/` | a `tests` derivation, required by the package's `postBuild` | the switch | `nix/pkgs/mtop/default.nix` |
+| A user program's config or script | a derivation named in `home.extraBuilderCommands` | the switch | `nix/modules/user/tmux.nix` |
+| A system service or script | a derivation in `system.checks` | the switch | `nix/modules/audits/default.nix` |
+| Something visible in the repo's files, that cannot be run in a build | an audit check (below) | the commit and the switch | `.local/share/mandragora-audit/checks/25-ncmpcpp-visualizer.sh` |
+| A page or stack that is already live | an audit check that reads the live host | the next commit and switch, not the bad deploy itself | `.local/share/mandragora-audit/checks/18-stacks-deployed.sh` |
+| Only the running machine (disk, memory, a unit, a sensor) | `.local/bin/health-check.sh`, with a case in `nix/snippets/test_health_check.py` | nothing: it warns, every 30 minutes and in a daily digest | the disk check in the same script |
+
+Modules under `nix/modules/user/` can also build on the Mac and WSL. A test
+that needs Linux must be limited with `pkgs.stdenv.hostPlatform.isLinux`, or it
+stops the Mac's switch.
+
 ## Adding a check
 
 1. Drop a script at `.local/share/mandragora-audit/checks/NN-name.sh`.
