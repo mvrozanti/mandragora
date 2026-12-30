@@ -48,6 +48,33 @@ return {
           },
         },
       })
+
+      -- After an operator, use the native motions: flash's labels hold the edit
+      -- back until one more key and can send it lines away, and its single-line
+      -- mode does not dot-repeat on another line. The character is shared both
+      -- ways so ; keeps working across the two.
+      local char = require('flash.plugins.char')
+      local opts = { expr = true, replace_keycodes = false }
+      for _, key in ipairs({ 'f', 'F', 't', 'T' }) do
+        vim.keymap.set('o', key, function()
+          local c = vim.fn.getcharstr()
+          if c == '\27' then return c end
+          char.motion, char.char = key, c
+          return key .. c
+        end, opts)
+      end
+      for _, key in ipairs({ ';', ',' }) do
+        vim.keymap.set('o', key, function()
+          if char.char then
+            vim.fn.setcharsearch({
+              char = char.char,
+              forward = char.motion:match('%l') and 1 or 0,
+              ['until'] = char.motion:lower() == 't' and 1 or 0,
+            })
+          end
+          return key
+        end, opts)
+      end
     end,
   },
 
