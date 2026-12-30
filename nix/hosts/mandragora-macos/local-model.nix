@@ -9,12 +9,14 @@ let
   user = config.system.primaryUser;
   home = config.users.users.${user}.home;
   port = 18181;
-  context = 65536;
+  # The most that fits: 1M runs past what macOS lets the GPU have. Only 13 of
+  # the 52 layers remember the whole conversation, so this costs 3.5 GiB.
+  context = 524288;
   id = "muse-glimmer-1.5-30b";
   modelDir = "${home}/.local/share/mandragora-model";
 
   # The model the desktop runs, at five bits instead of three. In use it
-  # takes about 23 GB of the roughly 27 GB macOS lets the GPU have on a 36 GB
+  # takes about 24 GiB of the roughly 27 GiB macOS lets the GPU have on a 36 GB
   # machine. Q6 (26 GB) does not fit next to a context; if work apps get
   # squeezed, UD-Q4_K_XL (Meta's own 4-bit training) saves 3.5 GB.
   files = {
@@ -40,12 +42,16 @@ let
         spec-draft-n-max = 7;
         spec-draft-ngl = "all";
         ctx-size = context;
+        # Half the size of the default 16 bits.
+        cache-type-k = "q8_0";
+        cache-type-v = "q8_0";
         parallel = 1;
         n-gpu-layers = "all";
         # Defaults to 8 GB of saved prompts, on top of the model.
         cache-ram = 2048;
-        # Gives the memory back to the rest of the work after a pause.
-        sleep-idle-seconds = 300;
+        # Gives the memory back to the rest of the work after a pause, but a
+        # long conversation then has to be read again from the start.
+        sleep-idle-seconds = 1800;
         temp = 1.0;
         top-p = 0.95;
         top-k = 64;
@@ -118,7 +124,7 @@ let
       disable_metrics = true;
       # The default of 60 s is shorter than loading the model and reading a
       # long first prompt.
-      request_timeout = 600;
+      request_timeout = 3600;
     };
     permissions.allowed_tools = [
       "view"
