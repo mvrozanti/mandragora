@@ -75,6 +75,13 @@ if [ "${#patch_only[@]}" -gt 0 ]; then
   done
 fi
 
+# The same goes for the name of a look that no applied patch brings along.
+while read -r look; do
+  case "$look" in "" | wave | wave_filled | spectrum | ellipse) continue ;; esac
+  git grep -qE "^\+.*VisualizerType::[A-Za-z]+, \"$look\"" -- "$PATCH_DIR/*.patch" ||
+    fail "$NC_CONF: no patch in $PATCH_DIR adds the look '$look': ncmpcpp would not start"
+done < <(sed -nE 's/^visualizer_(type|song_types)[[:space:]]*=//p' "$NC_CONF" | tr -d '" \t' | tr ',' '\n')
+
 if [ "$violations" -eq 0 ]; then
   audit_pass "$CHECK" "ncmpcpp has its own mpd fifo and a visualizer build"
   exit 0

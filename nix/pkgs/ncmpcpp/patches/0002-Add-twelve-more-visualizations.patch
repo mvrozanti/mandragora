@@ -1,0 +1,2740 @@
+From 5f03b42ec059e7466a148ccb686bf61b3daeb44a Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Wed, 30 Dec 2026 00:25:21 -0300
+Subject: [PATCH] Add twelve more visualizations
+
+Five draw the sound itself: chladni, snail, memory, warp and attractor. Seven
+are small worlds that the music disturbs: waves, life, slime, flock, ripples,
+storm and donut.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UEMsvhzcRrttpMgovHV3Z4
+---
+ doc/config                               |   24 +-
+ doc/ncmpcpp.1                            |    2 +-
+ src/Makefile.am                          |    3 +
+ src/enums.cpp                            |  127 ++-
+ src/enums.h                              |   14 +
+ src/screens/visualizer.cpp               |   31 +-
+ src/screens/visualizer_scene_tools.h     |  181 ++++
+ src/screens/visualizer_scenes.cpp        |  151 +--
+ src/screens/visualizer_scenes.h          |    8 +
+ src/screens/visualizer_scenes_sound.cpp  |  903 ++++++++++++++++++
+ src/screens/visualizer_scenes_worlds.cpp | 1080 ++++++++++++++++++++++
+ 11 files changed, 2312 insertions(+), 212 deletions(-)
+ create mode 100644 src/screens/visualizer_scene_tools.h
+ create mode 100644 src/screens/visualizer_scenes_sound.cpp
+ create mode 100644 src/screens/visualizer_scenes_worlds.cpp
+
+diff --git a/doc/config b/doc/config
+index 45f05c5a..c9422ff4 100644
+--- a/doc/config
++++ b/doc/config
+@@ -98,8 +98,24 @@
+ ## with fftw3 support.
+ ##
+ #
+-## Available values: spectrum, wave, wave_filled, ellipse, automaton, ridges,
+-## waterfall, fire, sparks, tunnel, scope.
++## Available values:
++##
++## - wave, wave_filled, spectrum, ellipse,
++## - automaton, ridges, waterfall, fire, sparks, tunnel, scope,
++## - chladni   - sand on a plate that vibrates with the strongest notes,
++## - snail     - spectrum wound into a spiral, one turn per octave,
++## - memory    - arcs join parts of the song that sound alike,
++## - warp      - echoes of the waveform, zoomed, turned and bent,
++## - attractor - strange attractor that folds with the music,
++## - waves     - excitable medium: waves that collide and curl into spirals,
++## - life      - game of life with a fleet of gliders on every beat,
++## - slime     - slime mould that grows veins,
++## - flock     - starlings that flee from the beat,
++## - ripples   - water shaken by both channels,
++## - storm     - city at night with the spectrum in its windows,
++## - donut     - donut.
++##
++## All but the first four need fftw3 support.
+ ##
+ #visualizer_type = spectrum
+ #
+@@ -121,8 +137,8 @@
+ ##
+ #visualizer_color = 47, 83, 119, 155, 191, 227, 221, 215, 209, 203, 197, 161
+ #
+-## Colors from the darkest to the brightest, used by automaton, ridges, waterfall,
+-## fire, sparks, tunnel and scope.
++## Colors from the darkest to the brightest, used by all visualizations except
++## wave, wave_filled, spectrum and ellipse.
+ ##
+ #visualizer_ramp_color = cyan, blue, red, yellow, green
+ #
+diff --git a/doc/ncmpcpp.1 b/doc/ncmpcpp.1
+index 9fcf22f9..f7384a56 100644
+--- a/doc/ncmpcpp.1
++++ b/doc/ncmpcpp.1
+@@ -96,7 +96,7 @@ Name of output that provides data for visualizer. Needed to keep sound and visua
+ .B visualizer_in_stereo = yes/no
+ Should be set to 'yes', if fifo output's format was set to 44100:16:2.
+ .TP
+-.B visualizer_type = spectrum/wave/wave_filled/ellipse/automaton/ridges/waterfall/fire/sparks/tunnel/scope
++.B visualizer_type = spectrum/wave/wave_filled/ellipse/automaton/ridges/waterfall/fire/sparks/tunnel/scope/chladni/snail/memory/warp/attractor/waves/life/slime/flock/ripples/storm/donut
+ Defines default visualizer type (spectrum is available only if ncmpcpp was compiled with fftw support).
+ .TP
+ .B visualizer_look = STRING
+diff --git a/src/Makefile.am b/src/Makefile.am
+index 7c0735d8..ad3d6794 100644
+--- a/src/Makefile.am
++++ b/src/Makefile.am
+@@ -23,6 +23,8 @@ ncmpcpp_SOURCES = \
+ 	screens/tiny_tag_editor.cpp \
+ 	screens/visualizer.cpp \
+ 	screens/visualizer_scenes.cpp \
++	screens/visualizer_scenes_sound.cpp \
++	screens/visualizer_scenes_worlds.cpp \
+ 	utility/comparators.cpp \
+ 	utility/html.cpp \
+ 	utility/option_parser.cpp \
+@@ -85,6 +87,7 @@ noinst_HEADERS = \
+ 	screens/tag_editor.h \
+ 	screens/tiny_tag_editor.h \
+ 	screens/visualizer.h \
++	screens/visualizer_scene_tools.h \
+ 	screens/visualizer_scenes.h \
+ 	utility/comparators.h \
+ 	utility/const.h \
+diff --git a/src/enums.cpp b/src/enums.cpp
+index 9709ccaa..09a2da03 100644
+--- a/src/enums.cpp
++++ b/src/enums.cpp
+@@ -18,6 +18,9 @@
+  *   51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA.              *
+  ***************************************************************************/
+ 
++#include <iterator>
++#include <string>
++
+ #include "enums.h"
+ 
+ std::ostream &operator<<(std::ostream &os, SearchDirection sd)
+@@ -170,46 +173,52 @@ std::istream &operator>>(std::istream &is, Design &ui)
+ 	return is;
+ }
+ 
++namespace {
++
++struct VisualizerName
++{
++	VisualizerType type;
++	const char *option;
++	const char *description;
++};
++
++const VisualizerName visualizer_names[] = {
++	{ VisualizerType::Wave, "wave", "sound wave" },
++	{ VisualizerType::WaveFilled, "wave_filled", "sound wave filled" },
++#	ifdef HAVE_FFTW3_H
++	{ VisualizerType::Spectrum, "spectrum", "frequency spectrum" },
++#	endif // HAVE_FFTW3_H
++	{ VisualizerType::Ellipse, "ellipse", "sound ellipse" },
++#	ifdef HAVE_FFTW3_H
++	{ VisualizerType::Automaton, "automaton", "cellular automaton" },
++	{ VisualizerType::Ridges, "ridges", "ridges" },
++	{ VisualizerType::Waterfall, "waterfall", "waterfall" },
++	{ VisualizerType::Fire, "fire", "fire" },
++	{ VisualizerType::Sparks, "sparks", "sparks" },
++	{ VisualizerType::Tunnel, "tunnel", "tunnel" },
++	{ VisualizerType::Scope, "scope", "stereo scope" },
++	{ VisualizerType::Chladni, "chladni", "sand on a plate" },
++	{ VisualizerType::Snail, "snail", "note spiral" },
++	{ VisualizerType::Memory, "memory", "song memory" },
++	{ VisualizerType::Warp, "warp", "warp" },
++	{ VisualizerType::Attractor, "attractor", "strange attractor" },
++	{ VisualizerType::Waves, "waves", "colliding waves" },
++	{ VisualizerType::Life, "life", "game of life" },
++	{ VisualizerType::Slime, "slime", "slime mould" },
++	{ VisualizerType::Flock, "flock", "flock" },
++	{ VisualizerType::Ripples, "ripples", "ripples" },
++	{ VisualizerType::Storm, "storm", "storm" },
++	{ VisualizerType::Donut, "donut", "donut" },
++#	endif // HAVE_FFTW3_H
++};
++
++}
++
+ std::ostream &operator<<(std::ostream& os, VisualizerType vt)
+ {
+-	switch (vt)
+-	{
+-		case VisualizerType::Wave:
+-			os << "sound wave";
+-			break;
+-		case VisualizerType::WaveFilled:
+-			os << "sound wave filled";
+-			break;
+-#		ifdef HAVE_FFTW3_H
+-		case VisualizerType::Spectrum:
+-			os << "frequency spectrum";
+-			break;
+-		case VisualizerType::Automaton:
+-			os << "cellular automaton";
+-			break;
+-		case VisualizerType::Ridges:
+-			os << "ridges";
+-			break;
+-		case VisualizerType::Waterfall:
+-			os << "waterfall";
+-			break;
+-		case VisualizerType::Fire:
+-			os << "fire";
+-			break;
+-		case VisualizerType::Sparks:
+-			os << "sparks";
+-			break;
+-		case VisualizerType::Tunnel:
+-			os << "tunnel";
+-			break;
+-		case VisualizerType::Scope:
+-			os << "stereo scope";
+-			break;
+-#		endif // HAVE_FFTW3_H
+-		case VisualizerType::Ellipse:
+-			os << "sound ellipse";
+-			break;
+-	}
++	for (const auto &name : visualizer_names)
++		if (name.type == vt)
++			os << name.description;
+ 	return os;
+ }
+ 
+@@ -217,31 +226,21 @@ std::istream &operator>>(std::istream& is, VisualizerType &vt)
+ {
+ 	std::string svt;
+ 	is >> svt;
+-	if (svt == "wave")
+-		vt = VisualizerType::Wave;
+-	else if (svt == "wave_filled")
+-		vt = VisualizerType::WaveFilled;
+-#	ifdef HAVE_FFTW3_H
+-	else if (svt == "spectrum")
+-		vt = VisualizerType::Spectrum;
+-	else if (svt == "automaton")
+-		vt = VisualizerType::Automaton;
+-	else if (svt == "ridges")
+-		vt = VisualizerType::Ridges;
+-	else if (svt == "waterfall")
+-		vt = VisualizerType::Waterfall;
+-	else if (svt == "fire")
+-		vt = VisualizerType::Fire;
+-	else if (svt == "sparks")
+-		vt = VisualizerType::Sparks;
+-	else if (svt == "tunnel")
+-		vt = VisualizerType::Tunnel;
+-	else if (svt == "scope")
+-		vt = VisualizerType::Scope;
+-#	endif // HAVE_FFTW3_H
+-	else if (svt == "ellipse")
+-		vt = VisualizerType::Ellipse;
+-	else
+-		is.setstate(std::ios::failbit);
++	for (const auto &name : visualizer_names)
++		if (svt == name.option)
++		{
++			vt = name.type;
++			return is;
++		}
++	is.setstate(std::ios::failbit);
+ 	return is;
+ }
++
++VisualizerType visualizerTypeAfter(VisualizerType vt, int step)
++{
++	const int size = std::end(visualizer_names) - std::begin(visualizer_names);
++	int current = 0;
++	while (current < size-1 && visualizer_names[current].type != vt)
++		++current;
++	return visualizer_names[((current + step) % size + size) % size].type;
++}
+diff --git a/src/enums.h b/src/enums.h
+index b5976c5b..072c8eaf 100644
+--- a/src/enums.h
++++ b/src/enums.h
+@@ -56,10 +56,24 @@ enum class VisualizerType {
+ 	Sparks,
+ 	Tunnel,
+ 	Scope,
++	Chladni,
++	Snail,
++	Memory,
++	Warp,
++	Attractor,
++	Waves,
++	Life,
++	Slime,
++	Flock,
++	Ripples,
++	Storm,
++	Donut,
+ #	endif // HAVE_FFTW3_H
+ 	Ellipse
+ };
+ std::ostream &operator<<(std::ostream &os, VisualizerType vt);
+ std::istream &operator>>(std::istream &is, VisualizerType &vt);
++// Walks through all the types in a fixed order, starting over at either end.
++VisualizerType visualizerTypeAfter(VisualizerType vt, int step);
+ 
+ #endif // NCMPCPP_ENUMS_H
+diff --git a/src/screens/visualizer.cpp b/src/screens/visualizer.cpp
+index 343c9bc6..7aae0eb2 100644
+--- a/src/screens/visualizer.cpp
++++ b/src/screens/visualizer.cpp
+@@ -773,14 +773,8 @@ void Visualizer::InitVisualization()
+ 		drawStereo = &Visualizer::DrawSoundEllipseStereo;
+ 		break;
+ #	ifdef HAVE_FFTW3_H
+-	case VisualizerType::Automaton:
+-	case VisualizerType::Ridges:
+-	case VisualizerType::Waterfall:
+-	case VisualizerType::Fire:
+-	case VisualizerType::Sparks:
+-	case VisualizerType::Tunnel:
+-	case VisualizerType::Scope:
+-		rendered_samples = Scenes::WINDOW_SIZE;
++	default:
++		rendered_samples = Scenes::windowSize(Config.visualizer_type);
+ 		draw = &Visualizer::DrawScene;
+ 		drawStereo = &Visualizer::DrawSceneStereo;
+ 		m_scenes.select(Config.visualizer_type);
+@@ -826,26 +820,7 @@ void Visualizer::SetVisualizationType(VisualizerType type)
+ 
+ void Visualizer::StepVisualizationType(int step)
+ {
+-	static const std::vector<VisualizerType> types = {
+-		VisualizerType::Wave,
+-		VisualizerType::WaveFilled,
+-#		ifdef HAVE_FFTW3_H
+-		VisualizerType::Spectrum,
+-#		endif // HAVE_FFTW3_H
+-		VisualizerType::Ellipse,
+-#		ifdef HAVE_FFTW3_H
+-		VisualizerType::Automaton,
+-		VisualizerType::Ridges,
+-		VisualizerType::Waterfall,
+-		VisualizerType::Fire,
+-		VisualizerType::Sparks,
+-		VisualizerType::Tunnel,
+-		VisualizerType::Scope,
+-#		endif // HAVE_FFTW3_H
+-	};
+-	const int current = std::find(types.begin(), types.end(), Config.visualizer_type) - types.begin();
+-	const int size = types.size();
+-	SetVisualizationType(types[(current + step + size) % size]);
++	SetVisualizationType(visualizerTypeAfter(Config.visualizer_type, step));
+ 	Statusbar::printf("Visualization type: %1%", Config.visualizer_type);
+ }
+ 
+diff --git a/src/screens/visualizer_scene_tools.h b/src/screens/visualizer_scene_tools.h
+new file mode 100644
+index 00000000..58745689
+--- /dev/null
++++ b/src/screens/visualizer_scene_tools.h
+@@ -0,0 +1,181 @@
++/***************************************************************************
++ *   Copyright (C) 2008-2021 by Andrzej Rybczak                            *
++ *   andrzej@rybczak.net                                                   *
++ *                                                                         *
++ *   This program is free software; you can redistribute it and/or modify  *
++ *   it under the terms of the GNU General Public License as published by  *
++ *   the Free Software Foundation; either version 2 of the License, or     *
++ *   (at your option) any later version.                                   *
++ *                                                                         *
++ *   This program is distributed in the hope that it will be useful,       *
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
++ *   GNU General Public License for more details.                          *
++ *                                                                         *
++ *   You should have received a copy of the GNU General Public License     *
++ *   along with this program; if not, write to the                         *
++ *   Free Software Foundation, Inc.,                                       *
++ *   51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA.              *
++ ***************************************************************************/
++
++#ifndef NCMPCPP_VISUALIZER_SCENE_TOOLS_H
++#define NCMPCPP_VISUALIZER_SCENE_TOOLS_H
++
++#include "screens/visualizer_scenes.h"
++
++#if defined(ENABLE_VISUALIZER) && defined(HAVE_FFTW3_H)
++
++#include <algorithm>
++#include <cmath>
++#include <random>
++#include <vector>
++
++namespace Scenes {
++
++constexpr float PI = 3.14159265358979f;
++
++inline float clamp(float value, float low, float high)
++{
++	return value < low ? low : value > high ? high : value;
++}
++
++inline float mix(float a, float b, float t)
++{
++	return a + (b - a) * t;
++}
++
++// Fraction of the way to go towards a target in dt seconds.
++inline float approach(float speed, float dt)
++{
++	return 1 - std::exp(-speed * dt);
++}
++
++inline float bandAt(const Analyser::Bands &bands, float position)
++{
++	const float at = clamp(position, 0, 1) * (bands.size() - 1);
++	const size_t low = at;
++	const size_t high = std::min(low + 1, bands.size() - 1);
++	const float t = at - low;
++	return mix(bands[low], bands[high], t*t*(3 - 2*t));
++}
++
++struct Random
++{
++	Random() : m_engine(std::random_device{}()) { }
++
++	float operator()(float low, float high)
++	{
++		return std::uniform_real_distribution<float>(low, high)(m_engine);
++	}
++
++	// Integer from 0 to n-1.
++	int below(int n)
++	{
++		return n > 0 ? std::uniform_int_distribution<int>(0, n-1)(m_engine) : 0;
++	}
++
++private:
++	std::mt19937 m_engine;
++};
++
++// Dots that glow and go out slowly.
++struct Glow
++{
++	void resize(int width, int height)
++	{
++		m_width = width;
++		m_height = height;
++		m_levels.assign(size_t(width) * height, 0);
++	}
++
++	void fade(float factor)
++	{
++		for (auto &level : m_levels)
++			level = level < 0.02f ? 0 : level * factor;
++	}
++
++	void light(int x, int y, float level)
++	{
++		if (x < 0 || y < 0 || x >= m_width || y >= m_height)
++			return;
++		auto &current = m_levels[size_t(y) * m_width + x];
++		current = std::max(current, level);
++	}
++
++	void line(float x0, float y0, float x1, float y1, float level)
++	{
++		const float length = std::max(std::fabs(x1 - x0), std::fabs(y1 - y0));
++		const int steps = clamp(std::ceil(length), 1, 4096);
++		for (int i = 0; i <= steps; ++i)
++		{
++			const float t = float(i) / steps;
++			light(std::lround(mix(x0, x1, t)), std::lround(mix(y0, y1, t)), level);
++		}
++	}
++
++	void draw(Canvas &canvas) const
++	{
++		for (int y = 0; y < m_height; ++y)
++			for (int x = 0; x < m_width; ++x)
++			{
++				const float level = m_levels[size_t(y) * m_width + x];
++				if (level > 0)
++					canvas.shade(x, y, level);
++			}
++	}
++
++	// Without the pattern: thin lines stay whole as they go out.
++	void drawSolid(Canvas &canvas) const
++	{
++		for (int y = 0; y < m_height; ++y)
++			for (int x = 0; x < m_width; ++x)
++			{
++				const float level = m_levels[size_t(y) * m_width + x];
++				if (level > 0.2f)
++					canvas.dot(x, y, level);
++			}
++	}
++
++private:
++	int m_width = 0;
++	int m_height = 0;
++	std::vector<float> m_levels;
++};
++
++// Finds notes. It needs a longer window than beats do, because low notes are only
++// a few Hz apart.
++struct Pitches
++{
++	static constexpr size_t WINDOW = 16384;
++	static constexpr int OCTAVES = 7;
++	static constexpr float LOWEST_HZ = 55; // A
++
++	Pitches();
++	~Pitches();
++	Pitches(const Pitches &) = delete;
++	Pitches &operator=(const Pitches &) = delete;
++
++	void update(const Input &in);
++
++	// Loudness of a note, given in octaves above the lowest one.
++	float at(float octave) const;
++
++	// How strong each of the 12 notes is over all octaves, starting from A.
++	std::array<float, 12> chroma;
++
++private:
++	std::vector<double> m_window;
++	std::vector<float> m_magnitudes;
++	double *m_input;
++	fftw_complex *m_output;
++	fftw_plan m_plan;
++	float m_peak;
++};
++
++}
++
++#endif // ENABLE_VISUALIZER && HAVE_FFTW3_H
++
++#endif // NCMPCPP_VISUALIZER_SCENE_TOOLS_H
++
++/* vim: set tabstop=4 softtabstop=4 shiftwidth=4 noexpandtab : */
+diff --git a/src/screens/visualizer_scenes.cpp b/src/screens/visualizer_scenes.cpp
+index f11c517a..d4895131 100644
+--- a/src/screens/visualizer_scenes.cpp
++++ b/src/screens/visualizer_scenes.cpp
+@@ -19,6 +19,7 @@
+  ***************************************************************************/
+ 
+ #include "screens/visualizer_scenes.h"
++#include "screens/visualizer_scene_tools.h"
+ 
+ #if defined(ENABLE_VISUALIZER) && defined(HAVE_FFTW3_H)
+ 
+@@ -30,109 +31,14 @@
+ 
+ namespace {
+ 
+-constexpr float PI = 3.14159265358979f;
++using namespace Scenes;
++
+ constexpr float SAMPLE_RATE = 44100;
+ constexpr float HZ_MIN = 40;
+ constexpr float HZ_MAX = 14000;
+ // Difference in dB between the loudest thing on the screen and black.
+ constexpr float DYNAMIC_RANGE = 42;
+ 
+-float clamp(float value, float low, float high)
+-{
+-	return value < low ? low : value > high ? high : value;
+-}
+-
+-float mix(float a, float b, float t)
+-{
+-	return a + (b - a) * t;
+-}
+-
+-// Fraction of the way to go towards a target in dt seconds.
+-float approach(float speed, float dt)
+-{
+-	return 1 - std::exp(-speed * dt);
+-}
+-
+-float bandAt(const Scenes::Analyser::Bands &bands, float position)
+-{
+-	const float at = clamp(position, 0, 1) * (bands.size() - 1);
+-	const size_t low = at;
+-	const size_t high = std::min(low + 1, bands.size() - 1);
+-	const float t = at - low;
+-	return mix(bands[low], bands[high], t*t*(3 - 2*t));
+-}
+-
+-struct Random
+-{
+-	Random() : m_engine(std::random_device{}()) { }
+-
+-	float operator()(float low, float high)
+-	{
+-		return std::uniform_real_distribution<float>(low, high)(m_engine);
+-	}
+-
+-	// Integer from 0 to n-1.
+-	int below(int n)
+-	{
+-		return n > 0 ? std::uniform_int_distribution<int>(0, n-1)(m_engine) : 0;
+-	}
+-
+-private:
+-	std::mt19937 m_engine;
+-};
+-
+-// Dots that glow and go out slowly.
+-struct Glow
+-{
+-	void resize(int width, int height)
+-	{
+-		m_width = width;
+-		m_height = height;
+-		m_levels.assign(size_t(width) * height, 0);
+-	}
+-
+-	void fade(float factor)
+-	{
+-		for (auto &level : m_levels)
+-			level = level < 0.02f ? 0 : level * factor;
+-	}
+-
+-	void light(int x, int y, float level)
+-	{
+-		if (x < 0 || y < 0 || x >= m_width || y >= m_height)
+-			return;
+-		auto &current = m_levels[size_t(y) * m_width + x];
+-		current = std::max(current, level);
+-	}
+-
+-	void line(float x0, float y0, float x1, float y1, float level)
+-	{
+-		const float length = std::max(std::fabs(x1 - x0), std::fabs(y1 - y0));
+-		const int steps = clamp(std::ceil(length), 1, 4096);
+-		for (int i = 0; i <= steps; ++i)
+-		{
+-			const float t = float(i) / steps;
+-			light(std::lround(mix(x0, x1, t)), std::lround(mix(y0, y1, t)), level);
+-		}
+-	}
+-
+-	void draw(Scenes::Canvas &canvas) const
+-	{
+-		for (int y = 0; y < m_height; ++y)
+-			for (int x = 0; x < m_width; ++x)
+-			{
+-				const float level = m_levels[size_t(y) * m_width + x];
+-				if (level > 0)
+-					canvas.shade(x, y, level);
+-			}
+-	}
+-
+-private:
+-	int m_width = 0;
+-	int m_height = 0;
+-	std::vector<float> m_levels;
+-};
+-
+ /**********************************************************************/
+ 
+ // Every row is the next generation of a one-dimensional cellular automaton. The
+@@ -940,35 +846,49 @@ void Analyser::update(const int16_t *left_samples, const int16_t *right_samples,
+ 
+ /**********************************************************************/
+ 
+-void Player::select(VisualizerType type)
++std::unique_ptr<Scene> makeReactiveScene(VisualizerType type)
+ {
+-	m_scene.reset();
+ 	switch (type)
+ 	{
+ 		case VisualizerType::Automaton:
+-			m_scene.reset(new Automaton);
+-			break;
++			return std::make_unique<Automaton>();
+ 		case VisualizerType::Ridges:
+-			m_scene.reset(new Ridges);
+-			break;
++			return std::make_unique<Ridges>();
+ 		case VisualizerType::Waterfall:
+-			m_scene.reset(new Waterfall);
+-			break;
++			return std::make_unique<Waterfall>();
+ 		case VisualizerType::Fire:
+-			m_scene.reset(new Fire);
+-			break;
++			return std::make_unique<Fire>();
+ 		case VisualizerType::Sparks:
+-			m_scene.reset(new Sparks);
+-			break;
++			return std::make_unique<Sparks>();
+ 		case VisualizerType::Tunnel:
+-			m_scene.reset(new Tunnel);
+-			break;
++			return std::make_unique<Tunnel>();
+ 		case VisualizerType::Scope:
+-			m_scene.reset(new Scope);
+-			break;
++			return std::make_unique<Scope>();
+ 		default:
+-			break;
++			return nullptr;
+ 	}
++}
++
++size_t windowSize(VisualizerType type)
++{
++	switch (type)
++	{
++		case VisualizerType::Chladni:
++		case VisualizerType::Snail:
++		case VisualizerType::Memory:
++			return Pitches::WINDOW;
++		default:
++			return WINDOW_SIZE;
++	}
++}
++
++void Player::select(VisualizerType type)
++{
++	m_scene = makeReactiveScene(type);
++	if (!m_scene)
++		m_scene = makeSoundScene(type);
++	if (!m_scene)
++		m_scene = makeWorldScene(type);
+ 	// Makes the next frame reset the scene.
+ 	m_canvas.resize(0, 0);
+ }
+@@ -990,7 +910,8 @@ void Player::draw(NC::Window &w, const std::vector<NC::FormattedColor> &ramp,
+ 		m_scene->reset(m_canvas);
+ 	}
+ 
+-	m_analyser.update(left, right, samples, dt);
++	const size_t skip = samples > WINDOW_SIZE ? samples - WINDOW_SIZE : 0;
++	m_analyser.update(left + skip, right + skip, samples - skip, dt);
+ 	m_canvas.clear();
+ 	m_scene->draw(m_canvas, Input{m_analyser, left, right, samples, fresh_samples, dt});
+ 	m_canvas.draw(w, ramp);
+diff --git a/src/screens/visualizer_scenes.h b/src/screens/visualizer_scenes.h
+index a1ed5f10..2a1c2f0b 100644
+--- a/src/screens/visualizer_scenes.h
++++ b/src/screens/visualizer_scenes.h
+@@ -133,6 +133,14 @@ struct Scene
+ 	virtual void draw(Canvas &canvas, const Input &in) = 0;
+ };
+ 
++// Each of these returns null if the type belongs to another group.
++std::unique_ptr<Scene> makeReactiveScene(VisualizerType type);
++std::unique_ptr<Scene> makeSoundScene(VisualizerType type);
++std::unique_ptr<Scene> makeWorldScene(VisualizerType type);
++
++// Samples per channel that a visualization needs.
++size_t windowSize(VisualizerType type);
++
+ struct Player
+ {
+ 	void select(VisualizerType type);
+diff --git a/src/screens/visualizer_scenes_sound.cpp b/src/screens/visualizer_scenes_sound.cpp
+new file mode 100644
+index 00000000..0d496f2e
+--- /dev/null
++++ b/src/screens/visualizer_scenes_sound.cpp
+@@ -0,0 +1,903 @@
++/***************************************************************************
++ *   Copyright (C) 2008-2021 by Andrzej Rybczak                            *
++ *   andrzej@rybczak.net                                                   *
++ *                                                                         *
++ *   This program is free software; you can redistribute it and/or modify  *
++ *   it under the terms of the GNU General Public License as published by  *
++ *   the Free Software Foundation; either version 2 of the License, or     *
++ *   (at your option) any later version.                                   *
++ *                                                                         *
++ *   This program is distributed in the hope that it will be useful,       *
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
++ *   GNU General Public License for more details.                          *
++ *                                                                         *
++ *   You should have received a copy of the GNU General Public License     *
++ *   along with this program; if not, write to the                         *
++ *   Free Software Foundation, Inc.,                                       *
++ *   51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA.              *
++ ***************************************************************************/
++
++#include "screens/visualizer_scenes.h"
++#include "screens/visualizer_scene_tools.h"
++
++#if defined(ENABLE_VISUALIZER) && defined(HAVE_FFTW3_H)
++
++#include <algorithm>
++#include <cmath>
++#include <cstdlib>
++#include <numeric>
++
++// Pictures made of the sound itself: its notes, its waveform, its past.
++
++namespace {
++
++using namespace Scenes;
++
++constexpr float SAMPLE_RATE = 44100;
++
++/**********************************************************************/
++
++// Sand on a vibrating plate, after Ernst Chladni. Every note shakes the plate in
++// its own way, and the grains gather where the plate stands still.
++struct Chladni : Scene
++{
++	void reset(const Canvas &canvas) override
++	{
++		m_width = canvas.width();
++		m_height = canvas.height();
++		m_field.assign(size_t(m_width) * m_height, 0);
++		m_count.assign(size_t(m_width) * m_height, 0);
++		m_grains.resize(clamp(m_width * m_height / 6, 50, 26000));
++		for (auto &grain : m_grains)
++			grain = { m_random(0, m_width), m_random(0, m_height) };
++		m_amplitudes.fill(0);
++		m_targets.fill(0);
++		m_since_change = 10;
++	}
++
++	void draw(Canvas &canvas, const Input &in) override
++	{
++		m_pitches.update(in);
++		chooseNotes(in);
++		shake();
++
++		const float jitter = 0.7f + 0.9f * in.sound.loudness;
++		const float kick = in.sound.beat * m_height * 0.035f;
++		const float frames = in.dt * 60;
++		std::fill(m_count.begin(), m_count.end(), 0);
++		for (auto &grain : m_grains)
++		{
++			const int x = clamp(grain.x, 0, m_width - 1);
++			const int y = clamp(grain.y, 0, m_height - 1);
++			const float here = at(x, y);
++			// Downhill, towards the nearest place that does not move.
++			const float slope_x = std::fabs(at(x+2, y)) - std::fabs(at(x-2, y));
++			const float slope_y = std::fabs(at(x, y+2)) - std::fabs(at(x, y-2));
++			const float slope = std::hypot(slope_x, slope_y) + 1e-4f;
++			const float strength = std::fabs(here);
++			const float slide = clamp((strength - 0.02f) * 5, 0, 1) * 1.5f * frames;
++			const float wander = (strength * 2.2f + 0.55f) * jitter * frames + kick * (0.3f + strength);
++			grain.x += -slope_x / slope * slide + m_random(-1, 1) * wander;
++			grain.y += -slope_y / slope * slide + m_random(-1, 1) * wander;
++			// Some sand keeps falling, otherwise the lines get holes when they move.
++			if (grain.x < 0 || grain.y < 0 || grain.x >= m_width || grain.y >= m_height || m_random(0, 1) < in.dt * 0.35f)
++				grain = { m_random(0, m_width), m_random(0, m_height) };
++			const size_t place = size_t(clamp(grain.y, 0, m_height-1)) * m_width + size_t(clamp(grain.x, 0, m_width-1));
++			if (m_count[place] < 255)
++				++m_count[place];
++		}
++
++		for (int y = 0; y < m_height; ++y)
++			for (int x = 0; x < m_width; ++x)
++				if (const int grains = m_count[size_t(y) * m_width + x])
++					canvas.dot(x, y, clamp(0.10f + 0.20f * grains, 0, 1));
++	}
++
++private:
++	struct Grain
++	{
++		float x, y;
++	};
++
++	float at(int x, int y) const
++	{
++		x = std::min(std::max(x, 0), m_width - 1);
++		y = std::min(std::max(y, 0), m_height - 1);
++		return m_field[size_t(y) * m_width + x];
++	}
++
++	void chooseNotes(const Input &in)
++	{
++		// Grains need a moment to settle, so the figure must not change with every note.
++		m_since_change += in.dt;
++		if (m_since_change > 2.6f || (in.sound.beat > 0.5f && m_since_change > 1.3f))
++		{
++			m_since_change = 0;
++			std::array<int, 12> order;
++			std::iota(order.begin(), order.end(), 0);
++			std::sort(order.begin(), order.end(), [this](int a, int b) {
++				return m_pitches.chroma[a] > m_pitches.chroma[b];
++			});
++			m_targets.fill(0);
++			const float weights[] = { 1, 0.55f, 0.3f };
++			for (int i = 0; i < 3; ++i)
++				m_targets[order[i]] = weights[i] * m_pitches.chroma[order[i]];
++		}
++		for (size_t i = 0; i < m_amplitudes.size(); ++i)
++			m_amplitudes[i] += (m_targets[i] - m_amplitudes[i]) * approach(4, in.dt);
++	}
++
++	void shake()
++	{
++		static const int shapes[12][2] = {
++			{ 1, 4 }, { 2, 5 }, { 3, 4 }, { 1, 6 }, { 3, 6 }, { 4, 5 },
++			{ 2, 7 }, { 5, 6 }, { 3, 8 }, { 1, 8 }, { 4, 7 }, { 6, 7 },
++		};
++		std::fill(m_field.begin(), m_field.end(), 0);
++		const float total = std::accumulate(m_amplitudes.begin(), m_amplitudes.end(), 0.0f) + 1e-3f;
++		std::vector<float> across[2], down[2];
++		for (int note = 0; note < 12; ++note)
++		{
++			const float amplitude = m_amplitudes[note] / total;
++			if (amplitude < 0.02f)
++				continue;
++			for (int k = 0; k < 2; ++k)
++			{
++				// The plate is square. A wide window shows its reflections too.
++				const float turns = shapes[note][k] * PI / m_height;
++				across[k].resize(m_width);
++				down[k].resize(m_height);
++				for (int x = 0; x < m_width; ++x)
++					across[k][x] = std::cos(turns * (x - m_width/2.0f + m_height/2.0f));
++				for (int y = 0; y < m_height; ++y)
++					down[k][y] = std::cos(turns * y);
++			}
++			const float sign = note % 2 ? 1 : -1;
++			for (int y = 0; y < m_height; ++y)
++			{
++				float *row = &m_field[size_t(y) * m_width];
++				const float a = amplitude * down[1][y];
++				const float b = amplitude * down[0][y] * sign;
++				for (int x = 0; x < m_width; ++x)
++					row[x] += across[0][x] * a + across[1][x] * b;
++			}
++		}
++	}
++
++	Random m_random;
++	Pitches m_pitches;
++	int m_width = 0;
++	int m_height = 0;
++	float m_since_change = 10;
++	std::array<float, 12> m_amplitudes;
++	std::array<float, 12> m_targets;
++	std::vector<float> m_field;
++	std::vector<uint8_t> m_count;
++	std::vector<Grain> m_grains;
++};
++
++/**********************************************************************/
++
++// The spectrum wound up into a spiral, one turn per octave, so the same note is
++// always in the same direction. Lines join the notes of the current chord.
++struct Snail : Scene
++{
++	void reset(const Canvas &canvas) override
++	{
++		m_glow.resize(canvas.width(), canvas.height());
++	}
++
++	void draw(Canvas &canvas, const Input &in) override
++	{
++		m_pitches.update(in);
++		m_glow.fade(std::exp(-in.dt * 9));
++
++		const float center_x = canvas.width() / 2.0f;
++		const float center_y = canvas.height() / 2.0f;
++		const float reach = center_y * 0.97f;
++		const float stretch = clamp(center_x / center_y, 1, 1.9f);
++		const float gap = reach / (Pitches::OCTAVES + 1.2f);
++		const auto point = [&](float octave, float radius) {
++			// C is at the top.
++			const float angle = 2*PI * (octave - 0.25f) - PI/2;
++			return std::make_pair(center_x + radius * std::cos(angle) * stretch,
++			                      center_y + radius * std::sin(angle));
++		};
++
++		int dots = 0;
++		for (float octave = 0; octave < Pitches::OCTAVES; )
++		{
++			const float radius = gap * (octave + 0.9f);
++			const auto base = point(octave, radius);
++			if (++dots % 6 == 0)
++				m_glow.light(base.first, base.second, 0.24f);
++			const float level = m_pitches.at(octave);
++			if (level > 0.16f)
++			{
++				const auto tip = point(octave, radius + gap * 1.5f * level);
++				m_glow.line(base.first, base.second, tip.first, tip.second, clamp(0.25f + 0.9f * level, 0, 1));
++			}
++			// One step per dot, however far from the center.
++			octave += 1 / std::max(2*PI * radius * stretch, 24.0f);
++		}
++
++		std::vector<std::pair<float, float>> chord;
++		for (int note = 0; note < 12; ++note)
++		{
++			const float strength = m_pitches.chroma[note];
++			if (strength < 0.62f)
++				continue;
++			chord.push_back(point(note / 12.0f, reach));
++			for (int turn = -3; turn <= 3; ++turn)
++			{
++				const auto mark = point(note / 12.0f + turn * 0.004f, reach * (0.985f + 0.015f * strength));
++				m_glow.light(mark.first, mark.second, strength);
++			}
++		}
++		if (chord.size() <= 5)
++			for (size_t i = 0; i < chord.size(); ++i)
++				for (size_t j = i+1; j < chord.size(); ++j)
++					m_glow.line(chord[i].first, chord[i].second, chord[j].first, chord[j].second, 0.7f);
++		m_glow.drawSolid(canvas);
++	}
++
++private:
++	Pitches m_pitches;
++	Glow m_glow;
++};
++
++/**********************************************************************/
++
++// The song so far lies along a line, and an arc joins every moment to the earlier
++// one that sounded most like it. After "The Shape of Song" by Martin Wattenberg.
++struct Memory : Scene
++{
++	void reset(const Canvas &canvas) override
++	{
++		// The past survives a resize, only its picture has to be drawn again.
++		m_width = canvas.width();
++		m_height = canvas.height();
++		m_stale = true;
++	}
++
++	void draw(Canvas &canvas, const Input &in) override
++	{
++		m_pitches.update(in);
++		m_collected.time += in.dt;
++		for (size_t i = 0; i < 12; ++i)
++			m_collected.traits[i] += m_pitches.chroma[i] * in.dt;
++		for (size_t i = 0; i < in.sound.both.size(); ++i)
++			m_collected.traits[12 + i/8] += in.sound.both[i] / 5 * in.dt;
++		m_collected.loudness = std::max(m_collected.loudness, in.sound.bass * 0.5f + in.sound.loudness * 0.5f);
++		if (m_collected.time >= MOMENT)
++			remember();
++		if (m_stale)
++			drawPast();
++		m_stale = false;
++
++		const float ground = groundLine();
++		for (int y = 0; y < m_height; ++y)
++			for (int x = 0; x < m_width; ++x)
++			{
++				const float level = m_past[size_t(y) * m_width + x];
++				if (level > 0)
++					canvas.shade(x, y, std::min(level, 1.0f));
++			}
++
++		const float now = position(m_moments.size());
++		if (m_match != NONE)
++			arc(position(m_match), now, [&](int x, int y) {
++				canvas.dot(x, y, 1);
++				canvas.dot(x, y+1, 1);
++			});
++		for (size_t i = 0; i < in.sound.both.size(); ++i)
++		{
++			// The current sound sits on the end of the line.
++			const float length = in.sound.both[i] * m_width * 0.05f;
++			const float y = ground - i * ground * 0.5f / in.sound.both.size();
++			canvas.line(now + 2, y, now + 2 + length, y, 0.3f + 0.7f * in.sound.both[i]);
++		}
++	}
++
++private:
++	static constexpr float MOMENT = 0.25f;
++	static constexpr size_t NONE = -1;
++	static constexpr size_t TRAITS = 20;
++	// Two seconds have to sound alike, not just one chord.
++	static constexpr size_t PHRASE = 8;
++	static constexpr size_t MAX_MOMENTS = 4800;
++
++	struct Moment
++	{
++		std::array<float, TRAITS> traits = {};
++		float loudness = 0;
++		float time = 0;
++	};
++
++	struct Arc
++	{
++		size_t from, to;
++		float strength;
++	};
++
++	float groundLine() const { return m_height * 0.80f; }
++
++	float position(size_t moment) const
++	{
++		const float span = std::max<float>(m_moments.size(), 30 / MOMENT);
++		return moment / span * m_width * 0.94f;
++	}
++
++	template <typename Plot>
++	void arc(float from, float to, Plot plot) const
++	{
++		const float radius = (to - from) / 2;
++		if (radius < 1)
++			return;
++		const float ground = groundLine();
++		const float rise = ground * 0.96f * std::pow(clamp(2 * radius / m_width, 0, 1), 0.7f);
++		const int steps = clamp(radius * 3 + rise, 8, 2000);
++		int last_x = -1, last_y = -1;
++		for (int i = 0; i <= steps; ++i)
++		{
++			const float angle = PI * i / steps;
++			const int x = from + radius - radius * std::cos(angle);
++			const int y = ground - 1 - rise * std::sin(angle);
++			if (x == last_x && y == last_y)
++				continue;
++			plot(x, y);
++			last_x = x;
++			last_y = y;
++		}
++	}
++
++	static float likeness(const Moment &a, const Moment &b)
++	{
++		return std::inner_product(a.traits.begin(), a.traits.end(), b.traits.begin(), 0.0f);
++	}
++
++	void remember()
++	{
++		auto &traits = m_collected.traits;
++		const float mean = std::accumulate(traits.begin(), traits.end(), 0.0f) / TRAITS;
++		float length = 1e-6f;
++		for (auto &trait : traits)
++		{
++			trait -= mean;
++			length += trait * trait;
++		}
++		for (auto &trait : traits)
++			trait /= std::sqrt(length);
++
++		if (m_moments.size() >= MAX_MOMENTS)
++		{
++			const size_t half = MAX_MOMENTS / 2;
++			m_moments.erase(m_moments.begin(), m_moments.begin() + half);
++			m_arcs.erase(std::remove_if(m_arcs.begin(), m_arcs.end(), [half](const Arc &a) {
++				return a.from < half;
++			}), m_arcs.end());
++			for (auto &a : m_arcs)
++			{
++				a.from -= half;
++				a.to -= half;
++			}
++		}
++		m_moments.push_back(m_collected);
++		m_collected = Moment();
++		m_stale = true;
++
++		m_match = NONE;
++		const size_t now = m_moments.size() - 1;
++		// Neighbours always sound alike.
++		const size_t nearest = 3 / MOMENT;
++		if (now < nearest + PHRASE)
++			return;
++		float best = -1, sum = 0, squares = 0;
++		size_t best_at = 0, count = 0;
++		for (size_t then = PHRASE - 1; then + nearest <= now; ++then)
++		{
++			float score = 0;
++			for (size_t k = 0; k < PHRASE; ++k)
++				score += likeness(m_moments[now-k], m_moments[then-k]);
++			score /= PHRASE;
++			sum += score;
++			squares += score * score;
++			++count;
++			if (score > best)
++			{
++				best = score;
++				best_at = then;
++			}
++		}
++		const float usual = sum / count;
++		const float spread = std::sqrt(std::max(squares / count - usual * usual, 1e-6f));
++		const float surprise = (best - usual) / spread;
++		if (best < 0.55f || (count > 12 && surprise < 1.4f))
++			return;
++		m_match = best_at;
++		m_arcs.push_back({best_at, now, clamp((best - 0.5f) * 2, 0.15f, 1)});
++	}
++
++	void drawPast()
++	{
++		m_past.assign(size_t(m_width) * m_height, 0);
++		const auto add = [this](int x, int y, float level) {
++			if (x >= 0 && y >= 0 && x < m_width && y < m_height)
++				m_past[size_t(y) * m_width + x] += level;
++		};
++		for (const auto &a : m_arcs)
++			arc(position(a.from), position(a.to), [&](int x, int y) {
++				add(x, y, 0.34f * a.strength);
++			});
++		const float ground = groundLine();
++		const int end = position(m_moments.size());
++		for (int x = 0; x < end && !m_moments.empty(); ++x)
++		{
++			const size_t moment = std::min(size_t(float(x) / end * m_moments.size()), m_moments.size() - 1);
++			const float loudness = m_moments[moment].loudness;
++			const int depth = 1 + loudness * loudness * (m_height - ground - 2);
++			for (int i = 0; i < depth; ++i)
++				add(x, ground + 1 + i, mix(0.75f, 0.2f, float(i) / depth));
++		}
++	}
++
++	Pitches m_pitches;
++	int m_width = 0;
++	int m_height = 0;
++	bool m_stale = true;
++	size_t m_match = NONE;
++	Moment m_collected;
++	std::vector<Moment> m_moments;
++	std::vector<Arc> m_arcs;
++	std::vector<float> m_past;
++};
++
++/**********************************************************************/
++
++// Every frame is the previous one, zoomed, turned and bent a little, with the
++// waveform drawn over it. This is how MilkDrop works.
++struct Warp : Scene
++{
++	void reset(const Canvas &canvas) override
++	{
++		m_width = canvas.width();
++		m_height = canvas.height();
++		m_levels.assign(size_t(m_width) * m_height, 0);
++		m_next.assign(m_levels.size(), 0);
++		m_time = 0;
++		m_since_change = 0;
++		m_peak = 0.1f;
++		m_motion = m_target = { 0.7f, 0.35f, 0.25f, 3 };
++	}
++
++	void draw(Canvas &canvas, const Input &in) override
++	{
++		m_time += in.dt;
++		m_since_change += in.dt;
++		if (m_since_change > 9 || (in.sound.beat > 0.6f && m_since_change > 3.5f))
++		{
++			m_since_change = 0;
++			// Mostly outwards: that way the picture fills the whole screen.
++			m_target.zoom = m_random(0, 1) < 0.75f ? m_random(0.35f, 1.1f) : m_random(-0.5f, -0.25f);
++			m_target.turn = m_random(-0.8f, 0.8f);
++			m_target.bend = m_random(0.05f, 0.5f);
++			m_target.petals = 2 + m_random.below(5);
++			m_flat = m_random(0, 1) < 0.35f;
++		}
++		const float ease = approach(1.5, in.dt);
++		m_motion.zoom = mix(m_motion.zoom, m_target.zoom, ease);
++		m_motion.turn = mix(m_motion.turn, m_target.turn, ease);
++		m_motion.bend = mix(m_motion.bend, m_target.bend, ease);
++		m_motion.petals = m_target.petals;
++
++		// Every pass blurs the picture a little, so there must not be too many.
++		m_pending += in.dt;
++		m_since_echo += in.dt;
++		readWave(in);
++		if (m_pending > 0.030f)
++		{
++			bend(in, m_pending);
++			m_pending = 0;
++			if (m_since_echo > 0.13f || in.sound.beat > 0)
++			{
++				m_since_echo = 0;
++				drawWave(in, [this](float x, float y) { light(x, y); });
++			}
++		}
++		for (int y = 0; y < m_height; ++y)
++			for (int x = 0; x < m_width; ++x)
++			{
++				const float level = m_levels[size_t(y) * m_width + x];
++				if (level > 0.01f)
++					canvas.shade(x, y, clamp(level * 1.5f, 0, 1));
++			}
++		drawWave(in, [&canvas](float x, float y) {
++			canvas.dot(std::lround(x), std::lround(y), 1);
++		});
++	}
++
++private:
++	struct Motion
++	{
++		float zoom, turn, bend, petals;
++	};
++
++	void bend(const Input &in, float dt)
++	{
++		// Only the corners of a coarse mesh are computed, the rest is interpolated.
++		const int columns = 40, rows = 24;
++		std::vector<std::pair<float, float>> mesh((columns+1) * (rows+1));
++		const float half = m_height / 2.0f;
++		const float zoom = std::exp(-dt * m_motion.zoom * (0.6f + 0.9f * in.sound.bass));
++		for (int j = 0; j <= rows; ++j)
++			for (int i = 0; i <= columns; ++i)
++			{
++				const float x = (float(i) / columns * m_width - m_width/2.0f) / half;
++				const float y = (float(j) / rows * m_height - half) / half;
++				const float radius = std::hypot(x, y);
++				const float angle = std::atan2(y, x);
++				const float turn = -dt * m_motion.turn * (1.3f - 0.4f * radius);
++				const float pull = zoom * (1 + dt * m_motion.bend * std::sin(angle * m_motion.petals + m_time * 0.7f));
++				const float to_x = (x * std::cos(turn) - y * std::sin(turn)) * pull
++					+ dt * m_motion.bend * 0.6f * std::sin(y * 4.1f + m_time * 1.3f);
++				const float to_y = (x * std::sin(turn) + y * std::cos(turn)) * pull
++					+ dt * m_motion.bend * 0.6f * std::sin(x * 3.3f - m_time * 1.1f);
++				mesh[j * (columns+1) + i] = { to_x * half + m_width/2.0f, to_y * half + half };
++			}
++
++		const float decay = std::exp(-dt * 0.45f);
++		const float loss = dt * 0.05f;
++		for (int y = 0; y < m_height; ++y)
++		{
++			const float v = float(y) / m_height * rows;
++			const int j = v;
++			for (int x = 0; x < m_width; ++x)
++			{
++				const float u = float(x) / m_width * columns;
++				const int i = u;
++				const auto *top = &mesh[j * (columns+1) + i];
++				const auto *bottom = top + columns + 1;
++				const float from_x = mix(mix(top[0].first, top[1].first, u - i), mix(bottom[0].first, bottom[1].first, u - i), v - j);
++				const float from_y = mix(mix(top[0].second, top[1].second, u - i), mix(bottom[0].second, bottom[1].second, u - i), v - j);
++				m_next[size_t(y) * m_width + x] = std::max(sample(from_x, from_y) * decay - loss, 0.0f);
++			}
++		}
++		m_levels.swap(m_next);
++	}
++
++	float sample(float x, float y) const
++	{
++		if (!(x >= 0 && y >= 0 && x < m_width - 1 && y < m_height - 1))
++			return 0;
++		const int i = x, j = y;
++		const float *p = &m_levels[size_t(j) * m_width + i];
++		return mix(mix(p[0], p[1], x - i), mix(p[m_width], p[m_width+1], x - i), y - j);
++	}
++
++	void light(float x, float y)
++	{
++		for (int j = -1; j < 2; ++j)
++			for (int i = -1; i < 2; ++i)
++			{
++				const int to_x = std::lround(x) + i, to_y = std::lround(y) + j;
++				if (to_x >= 0 && to_y >= 0 && to_x < m_width && to_y < m_height)
++					m_levels[size_t(to_y) * m_width + to_x] = 1;
++			}
++	}
++
++	void readWave(const Input &in)
++	{
++		const size_t count = std::min<size_t>(in.samples, 1470);
++		float peak = 0.01f, smooth = 0;
++		m_wave.resize(count);
++		for (size_t i = 0; i < count; ++i)
++		{
++			const size_t at = in.samples - count + i;
++			smooth += ((in.left[at] + in.right[at]) / 65536.0f - smooth) * 0.07f;
++			m_wave[i] = smooth;
++			peak = std::max(peak, std::fabs(smooth));
++		}
++		m_peak = std::max(peak, mix(m_peak, peak, approach(0.7, in.dt)));
++	}
++
++	template <typename Plot>
++	void drawWave(const Input &in, Plot plot) const
++	{
++		const size_t count = m_wave.size();
++		if (count == 0)
++			return;
++		const float half_width = m_width / 2.0f, half_height = m_height / 2.0f;
++		const float turn = m_time * 0.3f;
++		float last_x = 0, last_y = 0;
++		for (size_t i = 0; i <= count; ++i)
++		{
++			const float around = float(i) / count;
++			// The ends of the wave are blended together, otherwise the circle has a step.
++			const float seam = clamp((1 - around) * 8, 0, 1);
++			const float wave = mix(m_wave[0], m_wave[i % count], seam) / m_peak;
++			float x, y;
++			if (m_flat)
++			{
++				const float along = (around * 2 - 1) * half_width * 0.8f;
++				const float across = wave * half_height * 0.4f;
++				x = half_width + along * std::cos(turn) - across * std::sin(turn);
++				y = half_height + along * std::sin(turn) + across * std::cos(turn);
++			}
++			else
++			{
++				const float radius = half_height * (0.30f + 0.12f * in.sound.bass + 0.24f * wave);
++				x = half_width + radius * std::cos(2*PI*around + turn);
++				y = half_height + radius * std::sin(2*PI*around + turn);
++			}
++			if (i > 0)
++			{
++				const int steps = clamp(std::max(std::fabs(x - last_x), std::fabs(y - last_y)), 1, 2000);
++				for (int k = 0; k <= steps; ++k)
++					plot(mix(last_x, x, float(k) / steps), mix(last_y, y, float(k) / steps));
++			}
++			last_x = x;
++			last_y = y;
++		}
++	}
++
++	Random m_random;
++	int m_width = 0;
++	int m_height = 0;
++	float m_time = 0;
++	float m_since_change = 0;
++	float m_since_echo = 0;
++	float m_pending = 0;
++	float m_peak = 0.1f;
++	bool m_flat = false;
++	Motion m_motion;
++	Motion m_target;
++	std::vector<float> m_levels;
++	std::vector<float> m_next;
++	std::vector<float> m_wave;
++};
++
++/**********************************************************************/
++
++// Peter de Jong's attractor: one point that jumps around forever, drawn as a
++// density. Bass and treble pull on its parameters, so it folds with the music.
++struct Attractor : Scene
++{
++	Attractor()
++	{
++		for (size_t i = 0; i < SINES; ++i)
++			m_sine[i] = std::sin(2*PI*i/SINES);
++	}
++
++	void reset(const Canvas &canvas) override
++	{
++		m_width = canvas.width();
++		m_height = canvas.height();
++		m_density.assign(size_t(m_width) * m_height, 0);
++		m_time = 0;
++		m_since_change = 0;
++		m_brightest = 1;
++		m_shape = m_random.below(SHAPES);
++		m_parameters = shape(m_shape);
++	}
++
++	void draw(Canvas &canvas, const Input &in) override
++	{
++		m_time += in.dt;
++		m_since_change += in.dt;
++		if (m_since_change > 16 || (in.sound.beat > 0.6f && m_since_change > 8))
++			next();
++		const auto target = shape(m_shape);
++		for (size_t i = 0; i < 4; ++i)
++			m_parameters[i] += (target[i] - m_parameters[i]) * approach(1.1, in.dt);
++
++		const float treble = in.sound.at(0.6f, 0.9f);
++		m_push += (in.sound.bass - m_push) * approach(7, in.dt);
++		m_pull += (treble - m_pull) * approach(5, in.dt);
++		const float a = m_parameters[0] + 0.30f * (m_push - 0.4f) + 0.10f * std::sin(m_time * 0.31f);
++		const float b = m_parameters[1] + 0.12f * std::sin(m_time * 0.23f + 1);
++		const float c = m_parameters[2] + 0.25f * (m_pull - 0.4f) + 0.10f * std::sin(m_time * 0.19f + 2);
++		const float d = m_parameters[3] + 0.12f * std::sin(m_time * 0.27f + 3);
++
++		const float fade = std::exp(-in.dt * 7);
++		for (auto &density : m_density)
++			density = density < 0.05f ? 0 : density * fade;
++
++		// The camera follows, because many shapes fill only a corner of their space.
++		const float scale_y = m_height * 0.94f / std::max(m_high_y - m_low_y, 0.8f);
++		const float scale_x = std::min(m_width * 0.94f / std::max(m_high_x - m_low_x, 0.8f), scale_y * 2.2f);
++		const float origin_x = m_width / 2.0f - (m_low_x + m_high_x) / 2 * scale_x;
++		const float origin_y = m_height / 2.0f - (m_low_y + m_high_y) / 2 * scale_y;
++		float low_x = 2, high_x = -2, low_y = 2, high_y = -2;
++		const int points = clamp(in.dt * 2.6e6f, 1000, 90000);
++		float x = m_x, y = m_y;
++		for (int i = 0; i < points; ++i)
++		{
++			const float to_x = sine(a * y) - cosine(b * x);
++			const float to_y = sine(c * x) - cosine(d * y);
++			x = to_x;
++			y = to_y;
++			low_x = std::min(low_x, x);
++			high_x = std::max(high_x, x);
++			low_y = std::min(low_y, y);
++			high_y = std::max(high_y, y);
++			const int column = origin_x + x * scale_x;
++			const int row = origin_y + y * scale_y;
++			if (column >= 0 && row >= 0 && column < m_width && row < m_height)
++				m_density[size_t(row) * m_width + column] += 1;
++		}
++		m_x = x;
++		m_y = y;
++		const float follow = approach(1.6, in.dt);
++		m_low_x = mix(m_low_x, low_x, follow);
++		m_high_x = mix(m_high_x, high_x, follow);
++		m_low_y = mix(m_low_y, low_y, follow);
++		m_high_y = mix(m_high_y, high_y, follow);
++
++		float brightest = 1;
++		size_t lit = 0;
++		for (const auto density : m_density)
++		{
++			brightest = std::max(brightest, density);
++			lit += density > 0;
++		}
++		m_brightest += (std::min(brightest, 60.0f) - m_brightest) * approach(3, in.dt);
++		const float scale = 1 / std::log1p(m_brightest);
++		for (int row = 0; row < m_height; ++row)
++			for (int column = 0; column < m_width; ++column)
++			{
++				const float density = m_density[size_t(row) * m_width + column];
++				if (density > 0)
++					canvas.shade(column, row, std::pow(std::log1p(density) * scale, 1.25f) * (0.75f + 0.6f * in.sound.loudness));
++			}
++
++		// Some parameters make the point run in a small circle.
++		m_dull = lit < m_density.size() / 14 ? m_dull + in.dt : 0;
++		if (m_dull > 1.5f)
++			next();
++	}
++
++private:
++	static constexpr size_t SINES = 4096;
++	static constexpr int SHAPES = 8;
++	typedef std::array<float, 4> Parameters;
++
++	static Parameters shape(int i)
++	{
++		static const Parameters shapes[SHAPES] = {
++			{{  1.40f, -2.30f,  2.40f, -2.10f }},
++			{{  2.01f, -2.53f,  1.61f, -0.33f }},
++			{{ -2.70f, -0.09f, -0.86f, -2.20f }},
++			{{ -2.24f,  0.43f, -0.65f, -2.43f }},
++			{{ -2.00f, -2.00f, -1.20f,  2.00f }},
++			{{  1.64f,  1.90f,  0.32f,  1.53f }},
++			{{  0.97f, -1.90f,  1.38f, -1.51f }},
++			{{  1.55f,  1.10f,  2.40f, -2.10f }},
++		};
++		return shapes[i];
++	}
++
++	float sine(float angle) const
++	{
++		return m_sine[int(angle * (SINES / (2*PI)) + SINES * 16) & (SINES-1)];
++	}
++
++	float cosine(float angle) const { return sine(angle + PI/2); }
++
++	void next()
++	{
++		m_shape = (m_shape + 1 + m_random.below(SHAPES - 1)) % SHAPES;
++		m_since_change = 0;
++		m_dull = 0;
++	}
++
++	Random m_random;
++	std::array<float, SINES> m_sine;
++	int m_width = 0;
++	int m_height = 0;
++	int m_shape = 0;
++	float m_time = 0;
++	float m_since_change = 0;
++	float m_brightest = 1;
++	float m_push = 0.4f;
++	float m_pull = 0.4f;
++	float m_dull = 0;
++	float m_low_x = -2, m_high_x = 2, m_low_y = -2, m_high_y = 2;
++	float m_x = 0.1f;
++	float m_y = 0.1f;
++	Parameters m_parameters;
++	std::vector<float> m_density;
++};
++
++}
++
++/**********************************************************************/
++
++namespace Scenes {
++
++Pitches::Pitches()
++	: m_window(WINDOW)
++	, m_magnitudes(WINDOW/2 + 1)
++	, m_peak(-20)
++{
++	chroma.fill(0);
++	for (size_t i = 0; i < WINDOW; ++i)
++		m_window[i] = 0.5 - 0.5*std::cos(2*PI*i/(WINDOW-1));
++	m_input = static_cast<double *>(fftw_malloc(sizeof(double) * WINDOW));
++	m_output = static_cast<fftw_complex *>(fftw_malloc(sizeof(fftw_complex) * (WINDOW/2 + 1)));
++	m_plan = fftw_plan_dft_r2c_1d(WINDOW, m_input, m_output, FFTW_ESTIMATE);
++}
++
++Pitches::~Pitches()
++{
++	fftw_destroy_plan(m_plan);
++	fftw_free(m_input);
++	fftw_free(m_output);
++}
++
++void Pitches::update(const Input &in)
++{
++	for (size_t i = 0; i < WINDOW; ++i)
++		m_input[i] = i < in.samples ? m_window[i] * (in.left[i] + in.right[i]) / 65536.0 : 0;
++	fftw_execute(m_plan);
++
++	const float highest = LOWEST_HZ * std::pow(2.0f, float(OCTAVES));
++	float peak = -48;
++	for (size_t bin = 1; bin < m_magnitudes.size(); ++bin)
++	{
++		const float hz = bin * SAMPLE_RATE / WINDOW;
++		const float magnitude = std::hypot(m_output[bin][0], m_output[bin][1]) * 4 / WINDOW;
++		// Same slope as in the analyser.
++		m_magnitudes[bin] = 20 * std::log10(magnitude + 1e-7f) + 4 * std::log2(hz / 200);
++		if (hz >= LOWEST_HZ && hz < highest)
++			peak = std::max(peak, m_magnitudes[bin]);
++	}
++	m_magnitudes[0] = m_magnitudes[1];
++	m_peak += (peak - m_peak) * approach(peak > m_peak ? 12 : 0.4, in.dt);
++
++	std::array<float, 12> strengths;
++	float strongest = 1e-3f;
++	for (int note = 0; note < 12; ++note)
++	{
++		strengths[note] = 0;
++		for (int octave = 1; octave < OCTAVES - 1; ++octave)
++			strengths[note] += at(octave + note / 12.0f);
++		strongest = std::max(strongest, strengths[note]);
++	}
++	for (int note = 0; note < 12; ++note)
++		chroma[note] += (strengths[note] / strongest - chroma[note]) * approach(7, in.dt);
++}
++
++float Pitches::at(float octave) const
++{
++	const float bin = LOWEST_HZ * std::pow(2.0f, octave) * WINDOW / SAMPLE_RATE;
++	const size_t low = std::min(size_t(bin), m_magnitudes.size() - 2);
++	const float db = mix(m_magnitudes[low], m_magnitudes[low+1], clamp(bin - low, 0, 1));
++	const float level = clamp((db - m_peak) / 34 + 1, 0, 1);
++	return level * level;
++}
++
++std::unique_ptr<Scene> makeSoundScene(VisualizerType type)
++{
++	switch (type)
++	{
++		case VisualizerType::Chladni:
++			return std::make_unique<Chladni>();
++		case VisualizerType::Snail:
++			return std::make_unique<Snail>();
++		case VisualizerType::Memory:
++			return std::make_unique<Memory>();
++		case VisualizerType::Warp:
++			return std::make_unique<Warp>();
++		case VisualizerType::Attractor:
++			return std::make_unique<Attractor>();
++		default:
++			return nullptr;
++	}
++}
++
++}
++
++#endif // ENABLE_VISUALIZER && HAVE_FFTW3_H
++
++/* vim: set tabstop=4 softtabstop=4 shiftwidth=4 noexpandtab : */
+diff --git a/src/screens/visualizer_scenes_worlds.cpp b/src/screens/visualizer_scenes_worlds.cpp
+new file mode 100644
+index 00000000..d099d672
+--- /dev/null
++++ b/src/screens/visualizer_scenes_worlds.cpp
+@@ -0,0 +1,1080 @@
++/***************************************************************************
++ *   Copyright (C) 2008-2021 by Andrzej Rybczak                            *
++ *   andrzej@rybczak.net                                                   *
++ *                                                                         *
++ *   This program is free software; you can redistribute it and/or modify  *
++ *   it under the terms of the GNU General Public License as published by  *
++ *   the Free Software Foundation; either version 2 of the License, or     *
++ *   (at your option) any later version.                                   *
++ *                                                                         *
++ *   This program is distributed in the hope that it will be useful,       *
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
++ *   GNU General Public License for more details.                          *
++ *                                                                         *
++ *   You should have received a copy of the GNU General Public License     *
++ *   along with this program; if not, write to the                         *
++ *   Free Software Foundation, Inc.,                                       *
++ *   51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA.              *
++ ***************************************************************************/
++
++#include "screens/visualizer_scenes.h"
++#include "screens/visualizer_scene_tools.h"
++
++#if defined(ENABLE_VISUALIZER) && defined(HAVE_FFTW3_H)
++
++#include <algorithm>
++#include <cmath>
++#include <cstdlib>
++#include <utility>
++
++// Small worlds that live by their own rules and get disturbed by the music.
++
++namespace {
++
++using namespace Scenes;
++
++/**********************************************************************/
++
++// Excitable medium (the Greenberg-Hastings automaton). Beats start waves, waves
++// destroy each other when they collide, and torn ones curl up into spirals.
++struct Waves : Scene
++{
++	void reset(const Canvas &canvas) override
++	{
++		m_width = canvas.width();
++		m_height = canvas.height();
++		m_cells.assign(size_t(m_width) * m_height, 0);
++		m_next.assign(m_cells.size(), 0);
++		m_sums.assign(m_cells.size(), 0);
++		m_pending = 0;
++		m_crowded = 0;
++		for (int i = 0; i < 3; ++i)
++			tear();
++	}
++
++	void draw(Canvas &canvas, const Input &in) override
++	{
++		if (in.sound.beat > 0)
++		{
++			excite(m_random(0, m_width), m_random(0, m_height), 3 + 6 * in.sound.beat);
++			if (in.sound.beat > 0.5f)
++				tear();
++		}
++		for (size_t i = 0; i < in.sound.rise.size(); ++i)
++			if (in.sound.rise[i] * in.sound.both[i] > 0.10f && m_random(0, 1) < 0.10f)
++				excite(m_width * (i + 0.5f) / in.sound.rise.size(), m_random(0, m_height), 3);
++
++		m_pending += in.dt * (16 + 34 * in.sound.loudness);
++		for (; m_pending >= 1; m_pending -= 1)
++			step();
++
++		size_t busy = 0;
++		for (int y = 0; y < m_height; ++y)
++			for (int x = 0; x < m_width; ++x)
++			{
++				const int state = m_cells[size_t(y) * m_width + x];
++				if (!state)
++					continue;
++				++busy;
++				canvas.shade(x, y, state <= EXCITED ? 1 : mix(0.75f, 0.03f, float(state - EXCITED) / (STATES - EXCITED)));
++			}
++		// Spirals never stop by themselves. When they have taken over, a beat washes
++		// part of them away.
++		m_crowded = busy > m_cells.size() * 7 / 10 ? m_crowded + in.dt : 0;
++		if (m_crowded > 6 && in.sound.beat > 0.4f)
++		{
++			wash();
++			m_crowded = 0;
++		}
++	}
++
++private:
++	static constexpr int EXCITED = 3;
++	static constexpr int STATES = 17;
++	static constexpr int RANGE = 2;
++	static constexpr int THRESHOLD = 4;
++
++	void excite(int center_x, int center_y, int radius)
++	{
++		for (int y = -radius; y <= radius; ++y)
++			for (int x = -radius; x <= radius; ++x)
++				if (x*x + y*y <= radius*radius)
++					put(center_x + x, center_y + y, 1);
++	}
++
++	// A wave front that ends in the open, with a tail on one side only. Its ends
++	// start to curl.
++	void tear()
++	{
++		const float angle = m_random(0, 2*PI);
++		const float along_x = std::cos(angle), along_y = std::sin(angle);
++		const float x = m_random(0, m_width), y = m_random(0, m_height);
++		const int length = std::max(12, m_height / 5);
++		for (float i = 0; i < length; i += 0.5f)
++			for (float j = 0; j < STATES; j += 0.5f)
++				put(x + along_x * i - along_y * j, y + along_y * i + along_x * j, 1 + int(j) % STATES);
++	}
++
++	void wash()
++	{
++		const float x = m_random(0, m_width), y = m_random(0, m_height);
++		const float radius = m_width * 0.3f;
++		for (int row = 0; row < m_height; ++row)
++			for (int column = 0; column < m_width; ++column)
++				if (std::hypot(column - x, row - y) < radius)
++					m_cells[size_t(row) * m_width + column] = 0;
++	}
++
++	void put(int x, int y, int state)
++	{
++		if (x >= 0 && y >= 0 && x < m_width && y < m_height && state < STATES)
++			m_cells[size_t(y) * m_width + x] = state;
++	}
++
++	void step()
++	{
++		// Excited cells in a square around every cell, rows first, then columns.
++		for (int y = 0; y < m_height; ++y)
++		{
++			const uint8_t *cells = &m_cells[size_t(y) * m_width];
++			uint8_t *sums = &m_sums[size_t(y) * m_width];
++			int sum = 0;
++			for (int x = 0; x < std::min(RANGE, m_width); ++x)
++				sum += isExcited(cells[x]);
++			for (int x = 0; x < m_width; ++x)
++			{
++				if (x + RANGE < m_width)
++					sum += isExcited(cells[x + RANGE]);
++				if (x - RANGE - 1 >= 0)
++					sum -= isExcited(cells[x - RANGE - 1]);
++				sums[x] = sum;
++			}
++		}
++		for (int y = 0; y < m_height; ++y)
++		{
++			const int first = std::max(y - RANGE, 0), last = std::min(y + RANGE, m_height - 1);
++			for (int x = 0; x < m_width; ++x)
++			{
++				const size_t i = size_t(y) * m_width + x;
++				const int state = m_cells[i];
++				if (state)
++				{
++					m_next[i] = state + 1 < STATES ? state + 1 : 0;
++					continue;
++				}
++				int sum = 0;
++				for (int row = first; row <= last; ++row)
++					sum += m_sums[size_t(row) * m_width + x];
++				m_next[i] = sum >= THRESHOLD;
++			}
++		}
++		m_cells.swap(m_next);
++	}
++
++	static bool isExcited(int state) { return state > 0 && state <= EXCITED; }
++
++	Random m_random;
++	int m_width = 0;
++	int m_height = 0;
++	float m_pending = 0;
++	float m_crowded = 0;
++	std::vector<uint8_t> m_cells;
++	std::vector<uint8_t> m_next;
++	std::vector<uint8_t> m_sums;
++};
++
++/**********************************************************************/
++
++// Conway's Game of Life. Beats launch fleets of gliders from the edges, so that
++// they crash into whatever grows in the middle. Cells die of old age, which keeps
++// it from settling down.
++struct Life : Scene
++{
++	void reset(const Canvas &canvas) override
++	{
++		m_width = std::max(canvas.width() / 2, 1);
++		m_height = std::max(canvas.height() / 2, 1);
++		m_ages.assign(size_t(m_width) * m_height, 0);
++		m_next.assign(m_ages.size(), 0);
++		m_trail.assign(m_ages.size(), 0);
++		m_pending = 0;
++		for (int i = 0; i < 6; ++i)
++			soup(m_random.below(m_width), m_random.below(m_height), 7);
++	}
++
++	void draw(Canvas &canvas, const Input &in) override
++	{
++		if (in.sound.beat > 0)
++			fleet(2 + 5 * in.sound.beat);
++		for (size_t i = 0; i < in.sound.rise.size(); ++i)
++			if (in.sound.rise[i] * in.sound.both[i] > 0.09f && m_random(0, 1) < 0.10f)
++				pentomino(m_width * (i + 0.5f) / in.sound.rise.size(), m_height * m_random(0.15f, 0.85f));
++
++		const float fade = std::exp(-in.dt * 2.2f);
++		for (auto &trail : m_trail)
++			trail = trail < 0.03f ? 0 : trail * fade;
++		m_pending += in.dt * (12 + 34 * in.sound.loudness);
++		for (; m_pending >= 1; m_pending -= 1)
++			step();
++
++		size_t alive = 0;
++		for (int y = 0; y < m_height; ++y)
++			for (int x = 0; x < m_width; ++x)
++			{
++				const size_t i = size_t(y) * m_width + x;
++				if (m_ages[i])
++				{
++					++alive;
++					const float level = mix(1, 0.45f, clamp(m_ages[i] / 25.0f, 0, 1));
++					for (int k = 0; k < 4; ++k)
++						canvas.dot(x*2 + k%2, y*2 + k/2, level);
++				}
++				else if (m_trail[i] > 0)
++					for (int k = 0; k < 4; ++k)
++						canvas.shade(x*2 + k%2, y*2 + k/2, m_trail[i] * 0.38f);
++			}
++		if (alive < m_ages.size() / 60)
++			soup(m_random.below(m_width), m_random.below(m_height), 8);
++	}
++
++private:
++	static constexpr int OLD_AGE = 90;
++
++	void put(int x, int y)
++	{
++		x = (x % m_width + m_width) % m_width;
++		y = (y % m_height + m_height) % m_height;
++		m_ages[size_t(y) * m_width + x] = 1;
++	}
++
++	void soup(int center_x, int center_y, int radius)
++	{
++		for (int y = -radius; y <= radius; ++y)
++			for (int x = -radius; x <= radius; ++x)
++				if (m_random(0, 1) < 0.38f)
++					put(center_x + x, center_y + y);
++	}
++
++	void pentomino(int x, int y)
++	{
++		// A few cells that keep growing for a thousand generations.
++		static const int cells[5][2] = { { 1, 0 }, { 2, 0 }, { 0, 1 }, { 1, 1 }, { 1, 2 } };
++		const int flip = m_random.below(2) ? 1 : -1;
++		for (const auto &cell : cells)
++			put(x + cell[0] * flip, y + cell[1]);
++	}
++
++	void fleet(int size)
++	{
++		static const int glider[5][2] = { { 1, 0 }, { 2, 1 }, { 0, 2 }, { 1, 2 }, { 2, 2 } };
++		const bool from_left = m_random.below(2), from_top = m_random.below(2);
++		const int start_x = m_random(0.05f, 0.45f) * m_width;
++		const int start_y = m_random(0.02f, 0.25f) * m_height;
++		for (int i = 0; i < size; ++i)
++			for (const auto &cell : glider)
++			{
++				const int x = start_x + cell[0] + i * 9;
++				const int y = start_y + cell[1] + (i % 2) * 7;
++				put(from_left ? x : m_width - 1 - x, from_top ? y : m_height - 1 - y);
++			}
++	}
++
++	void step()
++	{
++		for (int y = 0; y < m_height; ++y)
++		{
++			const uint8_t *up = &m_ages[size_t(y ? y-1 : m_height-1) * m_width];
++			const uint8_t *row = &m_ages[size_t(y) * m_width];
++			const uint8_t *down = &m_ages[size_t(y+1 < m_height ? y+1 : 0) * m_width];
++			for (int x = 0; x < m_width; ++x)
++			{
++				const int l = x ? x-1 : m_width-1, r = x+1 < m_width ? x+1 : 0;
++				const int neighbours = !!up[l] + !!up[x] + !!up[r] + !!row[l] + !!row[r]
++					+ !!down[l] + !!down[x] + !!down[r];
++				const size_t i = size_t(y) * m_width + x;
++				const int age = row[x];
++				if (age ? neighbours == 2 || neighbours == 3 : neighbours == 3)
++					m_next[i] = age < OLD_AGE ? age + 1 : 0;
++				else
++					m_next[i] = 0;
++				if (age && !m_next[i])
++					m_trail[i] = 1;
++			}
++		}
++		m_ages.swap(m_next);
++	}
++
++	Random m_random;
++	int m_width = 1;
++	int m_height = 1;
++	float m_pending = 0;
++	std::vector<uint8_t> m_ages;
++	std::vector<uint8_t> m_next;
++	std::vector<float> m_trail;
++};
++
++/**********************************************************************/
++
++// Physarum, the slime mould that finds shortest paths, after Jeff Jones: every
++// agent leaves a trail and turns to where the trail ahead is strongest.
++struct Slime : Scene
++{
++	void reset(const Canvas &canvas) override
++	{
++		m_width = canvas.width();
++		m_height = canvas.height();
++		m_trail.assign(size_t(m_width) * m_height, 0);
++		m_blurred.assign(m_trail.size(), 0);
++		m_agents.resize(clamp(m_width * m_height / 11, 50, 14000));
++		for (auto &agent : m_agents)
++			agent = { m_random(0, m_width), m_random(0, m_height), m_random(0, 2*PI) };
++		m_since_turn = 0;
++		m_spread = 0.45f;
++	}
++
++	void draw(Canvas &canvas, const Input &in) override
++	{
++		m_since_turn += in.dt;
++		if (in.sound.beat > 0.3f)
++			scatter(in.sound.beat);
++		if (in.sound.beat > 0.55f && m_since_turn > 5)
++		{
++			// Narrow senses make long veins, wide ones make cells.
++			m_since_turn = 0;
++			m_spread = m_random(0.25f, 0.95f);
++		}
++
++		const float frames = clamp(in.dt * 60, 0.2f, 3);
++		const float speed = (0.7f + 1.5f * in.sound.loudness) * frames;
++		const float reach = 5 + 13 * in.sound.bass;
++		const float turn = 0.75f * std::min(frames, 1.5f);
++		for (auto &agent : m_agents)
++		{
++			const float ahead = smell(agent, 0, reach);
++			const float left = smell(agent, -m_spread, reach);
++			const float right = smell(agent, m_spread, reach);
++			if (ahead < left && ahead < right)
++				agent.angle += m_random(0, 1) < 0.5f ? turn : -turn;
++			else if (left > right && left > ahead)
++				agent.angle -= turn;
++			else if (right > left && right > ahead)
++				agent.angle += turn;
++			agent.x += std::cos(agent.angle) * speed;
++			agent.y += std::sin(agent.angle) * speed;
++			if (agent.x < 0 || agent.y < 0 || agent.x >= m_width || agent.y >= m_height)
++			{
++				agent.x = clamp(agent.x, 0, m_width - 1);
++				agent.y = clamp(agent.y, 0, m_height - 1);
++				agent.angle = m_random(0, 2*PI);
++			}
++			m_trail[size_t(agent.y) * m_width + size_t(agent.x)] += frames;
++		}
++
++		blur(std::exp(-in.dt * 5.5f), std::min(0.35f * frames, 1.0f));
++		for (int y = 0; y < m_height; ++y)
++			for (int x = 0; x < m_width; ++x)
++			{
++				const float trail = m_trail[size_t(y) * m_width + x];
++				if (trail > 0.12f)
++					canvas.shade(x, y, clamp(trail / (trail + 1.6f) * 1.15f, 0, 1));
++			}
++	}
++
++private:
++	struct Agent
++	{
++		float x, y, angle;
++	};
++
++	float smell(const Agent &agent, float turn, float reach) const
++	{
++		const int x = agent.x + std::cos(agent.angle + turn) * reach;
++		const int y = agent.y + std::sin(agent.angle + turn) * reach;
++		if (x < 0 || y < 0 || x >= m_width || y >= m_height)
++			return -1;
++		return m_trail[size_t(y) * m_width + x];
++	}
++
++	void scatter(float strength)
++	{
++		const float x = m_random(0, m_width), y = m_random(0, m_height);
++		const float radius = m_height * mix(0.15f, 0.5f, strength);
++		for (auto &agent : m_agents)
++		{
++			const float dx = agent.x - x, dy = agent.y - y;
++			const float distance = std::hypot(dx, dy);
++			if (distance > radius)
++				continue;
++			agent.angle = std::atan2(dy, dx);
++			const float jump = (radius - distance) * 0.35f;
++			agent.x = clamp(agent.x + std::cos(agent.angle) * jump, 0, m_width - 1);
++			agent.y = clamp(agent.y + std::sin(agent.angle) * jump, 0, m_height - 1);
++		}
++	}
++
++	void blur(float decay, float amount)
++	{
++		for (int y = 0; y < m_height; ++y)
++		{
++			const float *up = &m_trail[size_t(std::max(y-1, 0)) * m_width];
++			const float *row = &m_trail[size_t(y) * m_width];
++			const float *down = &m_trail[size_t(std::min(y+1, m_height-1)) * m_width];
++			float *out = &m_blurred[size_t(y) * m_width];
++			for (int x = 0; x < m_width; ++x)
++			{
++				const int l = std::max(x-1, 0), r = std::min(x+1, m_width-1);
++				const float mean = (up[l] + up[x] + up[r] + row[l] + row[x] + row[r]
++					+ down[l] + down[x] + down[r]) / 9;
++				const float level = mix(row[x], mean, amount) * decay;
++				out[x] = level < 0.01f ? 0 : level;
++			}
++		}
++		m_trail.swap(m_blurred);
++	}
++
++	Random m_random;
++	int m_width = 0;
++	int m_height = 0;
++	float m_spread = 0.45f;
++	float m_since_turn = 0;
++	std::vector<float> m_trail;
++	std::vector<float> m_blurred;
++	std::vector<Agent> m_agents;
++};
++
++/**********************************************************************/
++
++// Starlings: every bird keeps close to its neighbours and flies the way they do.
++// Beats are hawks.
++struct Flock : Scene
++{
++	void reset(const Canvas &canvas) override
++	{
++		m_width = canvas.width();
++		m_height = canvas.height();
++		m_glow.resize(m_width, m_height);
++		m_birds.resize(clamp(m_width * m_height / 85, 20, 1800));
++		for (auto &bird : m_birds)
++		{
++			const float angle = m_random(0, 2*PI);
++			bird = { m_width * m_random(0.3f, 0.7f), m_height * m_random(0.3f, 0.7f), 50 * std::cos(angle), 50 * std::sin(angle) };
++		}
++		m_columns = m_width / NEAR + 1;
++		m_rows = m_height / NEAR + 1;
++		m_time = m_random(0, 100);
++		m_fear = 0;
++	}
++
++	void draw(Canvas &canvas, const Input &in) override
++	{
++		m_time += in.dt;
++		m_fear = std::max(0.0f, m_fear - in.dt * 1.8f);
++		if (in.sound.beat > 0.25f)
++		{
++			const auto &prey = m_birds[m_random.below(m_birds.size())];
++			m_hawk_x = prey.x;
++			m_hawk_y = prey.y;
++			m_fear = 0.5f + in.sound.beat;
++		}
++		sort();
++
++		// A place that everybody wants to go to, always on the move.
++		const float goal_x = m_width * (0.5f + 0.34f * std::sin(m_time * 0.37f) + 0.08f * std::sin(m_time * 1.1f));
++		const float goal_y = m_height * (0.5f + 0.22f * std::sin(m_time * 0.53f + 1));
++		const float cruise = m_height * (0.22f + 0.42f * in.sound.loudness);
++		const float hawk_reach = m_height * 0.28f;
++		m_glow.fade(std::exp(-in.dt * 11));
++		m_moved = m_birds;
++		for (size_t i = 0; i < m_birds.size(); ++i)
++		{
++			const Bird &bird = m_birds[i];
++			float mean_x = 0, mean_y = 0, mean_vx = 0, mean_vy = 0, away_x = 0, away_y = 0;
++			int neighbours = 0;
++			const int column = bird.x / NEAR, row = bird.y / NEAR;
++			for (int r = std::max(row-1, 0); r <= std::min(row+1, m_rows-1); ++r)
++				for (int c = std::max(column-1, 0); c <= std::min(column+1, m_columns-1); ++c)
++				{
++					const size_t cell = size_t(r) * m_columns + c;
++					for (size_t k = m_starts[cell]; k < m_starts[cell+1] && neighbours < 40; ++k)
++					{
++						const Bird &other = m_birds[m_order[k]];
++						const float dx = other.x - bird.x, dy = other.y - bird.y;
++						const float distance = dx*dx + dy*dy;
++						if (distance > NEAR*NEAR || m_order[k] == i)
++							continue;
++						++neighbours;
++						mean_x += dx;
++						mean_y += dy;
++						mean_vx += other.vx;
++						mean_vy += other.vy;
++						if (distance < 50)
++						{
++							away_x -= dx / (distance + 1);
++							away_y -= dy / (distance + 1);
++						}
++					}
++				}
++			float ax = (goal_x - bird.x) * 0.9f, ay = (goal_y - bird.y) * 0.9f;
++			if (neighbours)
++			{
++				ax += mean_x / neighbours * 5 + (mean_vx / neighbours - bird.vx) * 3.2f + away_x * 260;
++				ay += mean_y / neighbours * 5 + (mean_vy / neighbours - bird.vy) * 3.2f + away_y * 260;
++			}
++			if (m_fear > 0)
++			{
++				const float dx = bird.x - m_hawk_x, dy = bird.y - m_hawk_y;
++				const float distance = std::hypot(dx, dy) + 1;
++				if (distance < hawk_reach)
++				{
++					const float push = m_fear * 1700 * (1 - distance / hawk_reach);
++					ax += dx / distance * push;
++					ay += dy / distance * push;
++				}
++			}
++			// The edges push back before anybody reaches them.
++			const float margin = m_height * 0.16f;
++			ax += std::max(0.0f, margin - bird.x) * 30 - std::max(0.0f, bird.x - m_width + margin) * 30;
++			ay += std::max(0.0f, margin - bird.y) * 30 - std::max(0.0f, bird.y - m_height + margin) * 30;
++
++			Bird &moved = m_moved[i];
++			moved.vx += ax * in.dt;
++			moved.vy += ay * in.dt;
++			const float speed = std::hypot(moved.vx, moved.vy) + 1e-3f;
++			const float wanted = mix(speed, clamp(speed, cruise * 0.7f, cruise * (1.4f + m_fear)), approach(5, in.dt));
++			moved.vx *= wanted / speed;
++			moved.vy *= wanted / speed;
++			moved.x += moved.vx * in.dt;
++			moved.y += moved.vy * in.dt;
++			if (moved.x < 0 || moved.x > m_width - 1)
++				moved.vx = -moved.vx;
++			if (moved.y < 0 || moved.y > m_height - 1)
++				moved.vy = -moved.vy;
++			moved.x = clamp(moved.x, 0, m_width - 1);
++			moved.y = clamp(moved.y, 0, m_height - 1);
++			// Crowded places are brighter, like in a real flock.
++			const float level = clamp(0.35f + neighbours * 0.028f, 0, 1);
++			m_glow.line(moved.x, moved.y, moved.x - moved.vx * 0.035f, moved.y - moved.vy * 0.035f, level);
++		}
++		m_birds.swap(m_moved);
++		m_glow.draw(canvas);
++	}
++
++private:
++	static constexpr int NEAR = 16;
++
++	struct Bird
++	{
++		float x, y, vx, vy;
++	};
++
++	// Puts birds from the same part of the sky next to each other.
++	void sort()
++	{
++		m_starts.assign(size_t(m_columns) * m_rows + 1, 0);
++		const auto cellOf = [this](const Bird &bird) {
++			return size_t(bird.y / NEAR) * m_columns + size_t(bird.x / NEAR);
++		};
++		for (const auto &bird : m_birds)
++			++m_starts[cellOf(bird) + 1];
++		for (size_t i = 1; i < m_starts.size(); ++i)
++			m_starts[i] += m_starts[i-1];
++		m_order.resize(m_birds.size());
++		std::vector<size_t> next(m_starts.begin(), m_starts.end() - 1);
++		for (size_t i = 0; i < m_birds.size(); ++i)
++			m_order[next[cellOf(m_birds[i])]++] = i;
++	}
++
++	Random m_random;
++	Glow m_glow;
++	int m_width = 0;
++	int m_height = 0;
++	int m_columns = 0;
++	int m_rows = 0;
++	float m_time = 0;
++	float m_fear = 0;
++	float m_hawk_x = 0;
++	float m_hawk_y = 0;
++	std::vector<Bird> m_birds;
++	std::vector<Bird> m_moved;
++	std::vector<size_t> m_starts;
++	std::vector<size_t> m_order;
++};
++
++/**********************************************************************/
++
++// Water seen from above. The left and the right channel each shake it in their own
++// place, so their waves interfere; beats are stones and treble is rain.
++struct Ripples : Scene
++{
++	void reset(const Canvas &canvas) override
++	{
++		m_width = canvas.width();
++		m_height = canvas.height();
++		m_now.assign(size_t(m_width) * m_height, 0);
++		m_before.assign(m_now.size(), 0);
++		m_phase = 0;
++		m_time = 0;
++	}
++
++	void draw(Canvas &canvas, const Input &in) override
++	{
++		m_time += in.dt;
++		if (in.sound.beat > 0)
++			drop(m_random(0.08f, 0.92f) * m_width, m_random(0.12f, 0.88f) * m_height,
++			     3 + 4 * in.sound.beat, 1.2f + 2.2f * in.sound.beat);
++		for (size_t i = 20; i < in.sound.rise.size(); ++i)
++			if (in.sound.rise[i] * in.sound.both[i] > 0.06f && m_random(0, 1) < 0.22f)
++				drop(m_width * (i + m_random(0, 1)) / in.sound.rise.size(), m_random(0, m_height), 1.6f, 0.9f);
++
++		const float left = low(in.sound.left), right = low(in.sound.right);
++		const float reach = 0.24f + 0.05f * std::sin(m_time * 0.21f);
++		const int steps = clamp(std::lround(in.dt * 220), 1, 8);
++		for (int i = 0; i < steps; ++i)
++		{
++			m_phase += 2*PI / 34;
++			shake(m_width * (0.5f - reach), m_height * (0.5f + 0.22f * std::sin(m_time * 0.33f)), left);
++			shake(m_width * (0.5f + reach), m_height * (0.5f - 0.22f * std::sin(m_time * 0.29f)), right);
++			step();
++		}
++		m_phase = std::fmod(m_phase, 2*PI);
++
++		for (int y = 1; y + 1 < m_height; ++y)
++		{
++			const float *row = &m_now[size_t(y) * m_width];
++			for (int x = 1; x + 1 < m_width; ++x)
++			{
++				// Lit from the upper left, so that waves have a bright and a dark side.
++				const float slope = row[x+1] - row[x-1] + row[x+m_width] - row[x-m_width];
++				const float level = 0.05f + 3.4f * slope + 0.7f * row[x];
++				if (level > 0.02f)
++					canvas.shade(x, y, std::min(level, 1.0f));
++			}
++		}
++	}
++
++private:
++	static float low(const Analyser::Bands &bands)
++	{
++		float sum = 0;
++		for (size_t i = 0; i < 20; ++i)
++			sum += bands[i];
++		return sum / 20;
++	}
++
++	void shake(int center_x, int center_y, float strength)
++	{
++		const float push = std::sin(m_phase) * strength * 1.1f;
++		for (int y = -2; y <= 2; ++y)
++			for (int x = -2; x <= 2; ++x)
++				if (inside(center_x + x, center_y + y))
++					m_now[size_t(center_y + y) * m_width + center_x + x] = push;
++	}
++
++	void drop(float center_x, float center_y, float radius, float strength)
++	{
++		const int reach = radius * 2;
++		for (int y = -reach; y <= reach; ++y)
++			for (int x = -reach; x <= reach; ++x)
++				if (inside(center_x + x, center_y + y))
++					m_now[size_t(center_y + y) * m_width + size_t(center_x + x)]
++						-= strength * std::exp(-(x*x + y*y) / (radius * radius));
++	}
++
++	bool inside(int x, int y) const
++	{
++		return x > 0 && y > 0 && x < m_width - 1 && y < m_height - 1;
++	}
++
++	void step()
++	{
++		for (int y = 1; y + 1 < m_height; ++y)
++		{
++			const float *up = &m_now[size_t(y-1) * m_width];
++			const float *row = &m_now[size_t(y) * m_width];
++			const float *down = &m_now[size_t(y+1) * m_width];
++			float *next = &m_before[size_t(y) * m_width];
++			for (int x = 1; x < m_width - 1; ++x)
++			{
++				// Diagonals keep the rings round.
++				const float around = (up[x] + down[x] + row[x-1] + row[x+1]) * 0.2f
++					+ (up[x-1] + up[x+1] + down[x-1] + down[x+1]) * 0.05f - row[x];
++				const float level = (2 * row[x] - next[x] + 0.42f * around) * 0.992f;
++				next[x] = std::fabs(level) < 1e-5f ? 0 : level;
++			}
++		}
++		m_now.swap(m_before);
++	}
++
++	Random m_random;
++	int m_width = 0;
++	int m_height = 0;
++	float m_phase = 0;
++	float m_time = 0;
++	std::vector<float> m_now;
++	std::vector<float> m_before;
++};
++
++/**********************************************************************/
++
++// A city at night. Every tower shows a part of the spectrum in its windows, treble
++// is rain and beats are lightning.
++struct Storm : Scene
++{
++	void reset(const Canvas &canvas) override
++	{
++		m_width = canvas.width();
++		m_height = canvas.height();
++		m_towers.clear();
++		m_roofs.assign(m_width, m_height);
++		m_drops.clear();
++		m_bolts.clear();
++		m_flash = 0;
++		m_time = m_random(0, 100);
++		for (int x = 0; x < m_width; )
++		{
++			const int floors = 3 + m_random.below(std::max(m_height / 9, 2));
++			const Tower tower = { x, 4 * (3 + m_random.below(6)) + 2, floors * 4 + 2, unsigned(m_random.below(1 << 20)) };
++			for (int i = x; i < std::min(x + tower.width, m_width); ++i)
++				m_roofs[i] = std::max(m_height - tower.height, 0);
++			m_towers.push_back(tower);
++			x += tower.width + 2 * m_random.below(3);
++		}
++	}
++
++	void draw(Canvas &canvas, const Input &in) override
++	{
++		m_time += in.dt;
++		m_flash *= std::exp(-in.dt * 7);
++		if (in.sound.beat > 0.3f)
++		{
++			strike(in.sound.beat);
++			m_flash = std::max(m_flash, in.sound.beat);
++		}
++		drawClouds(canvas, in);
++		drawTowers(canvas, in);
++		drawRain(canvas, in);
++		for (auto &bolt : m_bolts)
++		{
++			bolt.age += in.dt;
++			// Real lightning flickers a few times in the same channel.
++			const float flicker = std::fabs(std::cos(bolt.age * 38)) * 0.5f + 0.5f;
++			const float level = clamp(1.7f - bolt.age / 0.30f, 0, 1) * flicker;
++			for (const auto &part : bolt.parts)
++			{
++				canvas.line(part.x0, part.y0, part.x1, part.y1, level * part.level);
++				if (part.level == 1)
++					canvas.line(part.x0 + 1, part.y0, part.x1 + 1, part.y1, level);
++			}
++		}
++		m_bolts.erase(std::remove_if(m_bolts.begin(), m_bolts.end(), [](const Bolt &bolt) {
++			return bolt.age > 0.5f;
++		}), m_bolts.end());
++	}
++
++private:
++	struct Tower
++	{
++		int x, width, height;
++		unsigned seed;
++	};
++
++	struct Drop
++	{
++		float x, y, speed;
++	};
++
++	struct Part
++	{
++		float x0, y0, x1, y1, level;
++	};
++
++	struct Bolt
++	{
++		float age;
++		std::vector<Part> parts;
++	};
++
++	void drawClouds(Canvas &canvas, const Input &in)
++	{
++		const int depth = m_height * 0.24f;
++		for (int y = 0; y < depth; ++y)
++			for (int x = 0; x < m_width; ++x)
++			{
++				const float u = float(x) / m_height, v = float(y) / m_height;
++				const float cloud = std::sin(u * 5.1f + m_time * 0.22f) + std::sin(u * 11.7f - m_time * 0.31f + v * 9)
++					+ 0.7f * std::sin(u * 23 + m_time * 0.5f + 3 * std::sin(v * 21));
++				const float thickness = 0.45f + 0.18f * cloud - float(y) / depth * 0.75f;
++				if (thickness > 0)
++					canvas.shade(x, y, clamp(thickness * (0.35f + 0.55f * in.sound.bass + 1.3f * m_flash), 0, 1));
++			}
++	}
++
++	void drawTowers(Canvas &canvas, const Input &in) const
++	{
++		for (const auto &tower : m_towers)
++		{
++			const int roof = m_height - tower.height;
++			canvas.line(tower.x, roof, tower.x + tower.width - 1, roof, 0.3f + 0.7f * m_flash);
++			canvas.line(tower.x, roof, tower.x, m_height, 0.25f + 0.5f * m_flash);
++			canvas.line(tower.x + tower.width - 1, roof, tower.x + tower.width - 1, m_height, 0.25f + 0.5f * m_flash);
++			const float loudness = bandAt(in.sound.both, (tower.x + tower.width/2.0f) / m_width);
++			const int floors = (tower.height - 2) / 4;
++			for (int floor = 0; floor < floors; ++floor)
++				for (int x = tower.x + 3; x + 2 < tower.x + tower.width; x += 4)
++				{
++					const unsigned hash = (tower.seed + floor * 7919u + x * 104729u) * 2654435761u >> 16;
++					const float reach = (floor + (hash % 100) / 60.0f) / floors;
++					const bool on = reach < loudness * 1.15f;
++					if (!on && hash % 11)
++						continue;
++					const float level = on ? mix(0.5f, 1, float(floor) / floors) : 0.2f;
++					const int y = m_height - 3 - floor * 4;
++					for (int k = 0; k < 4; ++k)
++						canvas.dot(x + k%2, y + k/2, level);
++				}
++		}
++	}
++
++	void drawRain(Canvas &canvas, const Input &in)
++	{
++		const float treble = in.sound.at(0.65f, 1);
++		const float wind = m_height * (0.10f + 0.12f * std::sin(m_time * 0.17f));
++		const float wanted = in.dt * m_width * (0.5f + 5 * treble);
++		for (int i = m_random(0, 1) + wanted; i > 0 && m_drops.size() < 3000; --i)
++			m_drops.push_back({ m_random(-0.2f, 1.2f) * m_width, m_height * m_random(0, 0.2f), m_height * m_random(1.1f, 1.7f) });
++		for (auto &drop : m_drops)
++		{
++			drop.y += drop.speed * in.dt;
++			drop.x += wind * in.dt;
++			const float length = drop.speed * 0.018f;
++			canvas.line(drop.x, drop.y, drop.x - wind * 0.018f, drop.y - length, 0.28f + 0.5f * m_flash);
++		}
++		m_drops.erase(std::remove_if(m_drops.begin(), m_drops.end(), [&](const Drop &drop) {
++			if (drop.y >= m_height)
++				return true;
++			if (drop.x < 0 || drop.x >= m_width || drop.y < m_roofs[int(drop.x)])
++				return false;
++			canvas.dot(drop.x - 2, m_roofs[int(drop.x)] - 2, 0.45f);
++			canvas.dot(drop.x + 2, m_roofs[int(drop.x)] - 3, 0.45f);
++			return true;
++		}), m_drops.end());
++	}
++
++	void strike(float strength)
++	{
++		m_bolts.push_back({ 0, {} });
++		const int x = m_random(0.05f, 0.95f) * m_width;
++		grow(m_bolts.back().parts, x, m_height * 0.08f, PI/2, m_height, 1, strength);
++	}
++
++	void grow(std::vector<Part> &parts, float x, float y, float angle, float length, float level, float strength)
++	{
++		const float step = std::max(m_height * 0.028f, 2.0f);
++		float heading = angle;
++		for (float done = 0; done < length && parts.size() < 900; done += step)
++		{
++			heading = angle + (heading - angle) * 0.6f + m_random(-0.75f, 0.75f);
++			const float to_x = x + std::cos(heading) * step;
++			const float to_y = y + std::sin(heading) * step;
++			parts.push_back({ x, y, to_x, to_y, level });
++			x = to_x;
++			y = to_y;
++			if (x >= 0 && x < m_width && y >= m_roofs[int(x)])
++				break;
++			if (level > 0.4f && m_random(0, 1) < 0.10f + 0.16f * strength)
++				grow(parts, x, y, angle + (m_random.below(2) ? 1 : -1) * m_random(0.4f, 0.9f),
++				     length * m_random(0.12f, 0.35f), level * 0.7f, strength);
++		}
++	}
++
++	Random m_random;
++	int m_width = 0;
++	int m_height = 0;
++	float m_time = 0;
++	float m_flash = 0;
++	std::vector<Tower> m_towers;
++	std::vector<int> m_roofs;
++	std::vector<Drop> m_drops;
++	std::vector<Bolt> m_bolts;
++};
++
++/**********************************************************************/
++
++// The spinning donut of terminals, after Andy Sloane. This one is swollen by the
++// spectrum and has sprinkles in its orbit.
++struct Donut : Scene
++{
++	void reset(const Canvas &canvas) override
++	{
++		m_width = canvas.width();
++		m_height = canvas.height();
++		m_depth.assign(size_t(m_width) * m_height, 0);
++		m_light.assign(m_depth.size(), 0);
++		m_sprinkles.resize(clamp(m_width * m_height / 300, 10, 500));
++		for (auto &sprinkle : m_sprinkles)
++			sprinkle = { m_random(0, 2*PI), m_random(1.5f, 3.4f), m_random(-0.12f, 0.12f), 0 };
++	}
++
++	void draw(Canvas &canvas, const Input &in) override
++	{
++		m_pulse = std::max(m_pulse * std::exp(-in.dt * 6), in.sound.beat);
++		const float hurry = 0.35f + 1.5f * in.sound.loudness;
++		m_a += in.dt * 0.9f * hurry;
++		m_b += in.dt * 0.45f * hurry;
++		m_spin += in.dt * 0.5f * hurry;
++		for (size_t i = 0; i < m_swell.size(); ++i)
++			m_swell[i] += (in.sound.both[i] - m_swell[i]) * approach(14, in.dt);
++		m_sin_a = std::sin(m_a); m_cos_a = std::cos(m_a);
++		m_sin_b = std::sin(m_b); m_cos_b = std::cos(m_b);
++
++		std::fill(m_depth.begin(), m_depth.end(), 0);
++		const int around = clamp(m_height * 2.5f, 40, 640), across = clamp(m_height * 0.85f, 20, 210);
++		std::vector<std::pair<float, float>> section(across);
++		for (int j = 0; j < across; ++j)
++			section[j] = { std::cos(2*PI*j/across), std::sin(2*PI*j/across) };
++		for (int i = 0; i < around; ++i)
++		{
++			const float phi = 2*PI*i/around;
++			const float cos_phi = std::cos(phi), sin_phi = std::sin(phi);
++			// Low notes on one side, high notes on the other, the same on both ways round.
++			const float swell = bandAt(m_swell, std::fabs(2.0f*i/around - 1));
++			const float thickness = 0.36f + 0.38f * swell * swell + 0.05f * m_pulse;
++			for (const auto &point : section)
++			{
++				const float ring = 1 + thickness * point.first;
++				const Point at = turn(ring * cos_phi, ring * sin_phi, thickness * point.second);
++				const Point normal = turn(point.first * cos_phi, point.first * sin_phi, point.second);
++				const float light = (normal.x * -0.45f + normal.y * -0.62f + normal.z * -0.64f);
++				plot(at, light > 0 ? 0.12f + 0.95f * std::pow(light, 1.7f) : 0.10f);
++			}
++		}
++
++		for (int y = 0; y < m_height; ++y)
++			for (int x = 0; x < m_width; ++x)
++			{
++				const size_t i = size_t(y) * m_width + x;
++				if (m_depth[i] > 0)
++					canvas.shade(x, y, clamp(m_light[i], 0, 1));
++			}
++		for (auto &sprinkle : m_sprinkles)
++		{
++			sprinkle.angle += in.dt * hurry * 1.1f / sprinkle.distance;
++			sprinkle.kick += (m_pulse * 0.5f - sprinkle.kick) * approach(6, in.dt);
++			const float distance = sprinkle.distance + sprinkle.kick;
++			const Point at = tilt(distance * std::cos(sprinkle.angle), sprinkle.height, distance * std::sin(sprinkle.angle));
++			int x, y;
++			float depth;
++			if (!project(at, x, y, depth) || depth < m_depth[size_t(y) * m_width + x])
++				continue;
++			const float level = clamp(depth * 5.5f - 0.7f, 0.15f, 1) * (0.55f + 0.6f * m_pulse);
++			canvas.dot(x, y, level);
++			canvas.dot(x+1, y, level);
++		}
++	}
++
++private:
++	struct Point
++	{
++		float x, y, z;
++	};
++
++	struct Sprinkle
++	{
++		float angle, distance, height, kick;
++	};
++
++	Point turn(float x, float y, float z) const
++	{
++		const float y1 = y * m_cos_a - z * m_sin_a, z1 = y * m_sin_a + z * m_cos_a;
++		return { x * m_cos_b - y1 * m_sin_b, x * m_sin_b + y1 * m_cos_b, z1 };
++	}
++
++	// The orbit leans slowly, but never as much as the donut.
++	Point tilt(float x, float y, float z) const
++	{
++		const float lean = 0.42f + 0.18f * std::sin(m_spin * 0.6f), roll = 0.22f * std::sin(m_spin * 0.37f);
++		const float y1 = y * std::cos(lean) - z * std::sin(lean), z1 = y * std::sin(lean) + z * std::cos(lean);
++		return { x * std::cos(roll) - y1 * std::sin(roll), x * std::sin(roll) + y1 * std::cos(roll), z1 };
++	}
++
++	bool project(const Point &at, int &x, int &y, float &depth) const
++	{
++		const float distance = at.z + 4.2f;
++		if (distance < 0.3f)
++			return false;
++		depth = 1 / distance;
++		const float scale = m_height * 1.08f * (1 + 0.05f * m_pulse) * depth;
++		x = std::floor(m_width / 2.0f + at.x * scale);
++		y = std::floor(m_height / 2.0f + at.y * scale);
++		return x >= 0 && y >= 0 && x < m_width && y < m_height;
++	}
++
++	void plot(const Point &at, float light)
++	{
++		int x, y;
++		float depth;
++		if (!project(at, x, y, depth))
++			return;
++		for (int k = 0; k < 4; ++k)
++		{
++			const int to_x = x + k%2, to_y = y + k/2;
++			if (to_x >= m_width || to_y >= m_height)
++				continue;
++			const size_t i = size_t(to_y) * m_width + to_x;
++			if (depth > m_depth[i])
++			{
++				m_depth[i] = depth;
++				m_light[i] = light;
++			}
++		}
++	}
++
++	Random m_random;
++	int m_width = 0;
++	int m_height = 0;
++	float m_a = 0.9f;
++	float m_b = 0.4f;
++	float m_spin = 0;
++	float m_pulse = 0;
++	float m_sin_a = 0, m_cos_a = 1, m_sin_b = 0, m_cos_b = 1;
++	Analyser::Bands m_swell = {};
++	std::vector<float> m_depth;
++	std::vector<float> m_light;
++	std::vector<Sprinkle> m_sprinkles;
++};
++
++}
++
++/**********************************************************************/
++
++namespace Scenes {
++
++std::unique_ptr<Scene> makeWorldScene(VisualizerType type)
++{
++	switch (type)
++	{
++		case VisualizerType::Waves:
++			return std::make_unique<Waves>();
++		case VisualizerType::Life:
++			return std::make_unique<Life>();
++		case VisualizerType::Slime:
++			return std::make_unique<Slime>();
++		case VisualizerType::Flock:
++			return std::make_unique<Flock>();
++		case VisualizerType::Ripples:
++			return std::make_unique<Ripples>();
++		case VisualizerType::Storm:
++			return std::make_unique<Storm>();
++		case VisualizerType::Donut:
++			return std::make_unique<Donut>();
++		default:
++			return nullptr;
++	}
++}
++
++}
++
++#endif // ENABLE_VISUALIZER && HAVE_FFTW3_H
++
++/* vim: set tabstop=4 softtabstop=4 shiftwidth=4 noexpandtab : */
+-- 
+2.56.1
+
