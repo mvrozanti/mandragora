@@ -98,6 +98,7 @@ skill sends agents here). Take the first row that fits.
 | A system service or script | a derivation in `system.checks` | the switch | `nix/modules/audits/default.nix` |
 | Something visible in the repo's files, that cannot be run in a build | an audit check (below) | the commit and the switch | `.local/share/mandragora-audit/checks/25-ncmpcpp-visualizer.sh` |
 | A page or stack that is already live | an audit check that reads the live host | the next commit and switch, not the bad deploy itself | `.local/share/mandragora-audit/checks/18-stacks-deployed.sh` |
+| Something that only shows on a whole machine (memory running out, boot) | a NixOS test in `nix/tests/`, listed under `checks` in `flake.nix` | nothing by itself: run `nix build .#checks.x86_64-linux.<name>` after touching what it covers | `nix/tests/memory-guard.nix` |
 | Only the running machine (disk, memory, a unit, a sensor) | `.local/bin/health-check.sh`, with a case in `nix/snippets/test_health_check.py` | nothing: it warns, every 30 minutes and in a daily digest | the disk check in the same script |
 
 Modules under `nix/modules/user/` can also build on the Mac and WSL. A test
