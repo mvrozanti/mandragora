@@ -41,85 +41,58 @@ in
       generateKey = false;
     };
 
-    secrets = {
-      "user/password" = {
-        neededForUsers = true;
+    secrets =
+      lib.genAttrs
+        [
+          "oracle/ip"
+          "huggingface/read_token"
+          "circleci/api_key"
+          "github/personal_access_token"
+          "perception/telegram_bot_key"
+          "perception/twitch_client_id"
+          "perception/twitch_client_secret"
+          "private/api_key"
+          "private/bot_key"
+          "firefox/developer_hub_key"
+          "pluggy/client_secret"
+          "etherscan/api_key"
+          "deepseek/api_key"
+          "civitai/key"
+          "bitcoin/rpc_password"
+        ]
+        (_: {
+          owner = "m";
+        })
+      // {
+        "user/password" = {
+          neededForUsers = true;
+        };
+        "weather/api_key" = {
+          mode = "0444";
+        };
+        "grafana/secret_key" = {
+          owner = "grafana";
+          restartUnits = [ "grafana.service" ];
+        };
       };
-      "weather/api_key" = {
-        mode = "0444";
-      };
-      "oracle/ip" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "huggingface/read_token" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "circleci/api_key" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "github/personal_access_token" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "perception/telegram_bot_key" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "perception/twitch_client_id" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "perception/twitch_client_secret" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "private/api_key" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "private/bot_key" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "grafana/secret_key" = {
-        owner = "grafana";
-        mode = "0400";
-        restartUnits = [ "grafana.service" ];
-      };
-      "firefox/developer_hub_key" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "pluggy/client_secret" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "etherscan/api_key" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "deepseek/api_key" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "civitai/key" = {
-        owner = "m";
-        mode = "0400";
-      };
-      "bitcoin/rpc_password" = {
-        owner = "m";
-        mode = "0400";
-      };
-    };
 
     templates."hosts-oracle" = {
       content = "${config.sops.placeholder."oracle/ip"} oracle\n";
       mode = "0444";
     };
   };
+
+  # docs/secrets.md promises this; sops as root runs any command, so a rule for
+  # it is a root shell as well as every secret.
+  config.assertions = [
+    {
+      assertion =
+        !lib.any (line: builtins.match ".*NOPASSWD:.*(sops|sss|ALL).*" line != null) (
+          lib.splitString "\n" config.security.sudo.configFile
+        );
+      message = "a passwordless sudo rule reaches sops: decrypting must ask for the operator password";
+    }
+  ];
 
   config.users.users.m.hashedPasswordFile = config.sops.secrets."user/password".path;
 

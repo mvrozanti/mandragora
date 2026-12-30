@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 
 let
   port = 4097;
@@ -125,7 +125,7 @@ in
         CLAUDE_BRIDGE_HOST = "0.0.0.0";
         CLAUDE_BRIDGE_PORT = toString port;
         CLAUDE_BRIDGE_PASSWORD_FILE = "/home/m/.local/state/claude-bridge/server-password";
-        CLAUDE_BRIDGE_DEEPSEEK_KEY = "/run/secrets/deepseek/api_key";
+        CLAUDE_BRIDGE_DEEPSEEK_KEY = config.sops.secrets."deepseek/api_key".path;
         CLAUDE_BRIDGE_CLI = "${pkgs.claude-code}/bin/claude";
         CLAUDE_BRIDGE_LOCAL_MODELS = builtins.toJSON localModels;
         PYTHONPATH = "${gpuLockRoot}";
@@ -137,7 +137,7 @@ in
         Restart = "on-failure";
         RestartSec = "5s";
       };
-      unitConfig.ConditionPathExists = "/run/secrets/deepseek/api_key";
+      unitConfig.ConditionPathExists = config.sops.secrets."deepseek/api_key".path;
     };
   };
 }

@@ -40,6 +40,19 @@ Secrets are slash-namespaced (`user/password`, `github/personal_access_token`,
 `perception/twitch_client_secret`, …). Run `sops filestatus` to confirm a
 file is encrypted without decrypting it.
 
+### What the password protects
+
+The password guards the encrypted files, not the running system. At boot
+sops-nix decrypts every declared secret into `/run/secrets`, and most of
+them belong to `m` so that `m`'s tools can use them. Any program running
+as `m`, an agent included, can read those without a password. Only a
+secret owned by another user, or one nothing declares, stays behind it.
+Give a secret `owner = "m"` only when something running as `m` reads it.
+
+`nix/modules/core/secrets.nix` refuses to build a system with a
+passwordless sudo rule for sops, and audit check `27-secret-paths` fails
+when a script reads a `/run/secrets` path that nothing declares.
+
 ### Adding, replacing, reading, deleting: `sss`
 
 | Command | Password | What it does |
@@ -49,11 +62,11 @@ file is encrypted without decrypting it.
 | `sss set <name>` | no | add or replace; value from stdin or a hidden prompt |
 | `sss edit [<name>]` | yes | open in the editor; no name opens `secrets.yaml` |
 | `sss get <name>` | yes | print the value |
-| `sss rm <name>` | only if it is in `secrets.yaml` | delete, after a confirmation on a terminal |
+| `sss rm <name>` | yes | delete, after a confirmation on a terminal |
 
 `sss set` writes `secrets/store/<name>.yaml`, one file per secret.
 Encrypting a new file needs only the public key in `.sops.yaml`, so an
-agent can write a secret without being able to read any. Adding to
+agent can add a secret without the private key. Adding to
 `secrets.yaml` would need the private key, because sops reuses that
 file's data key. `nix/modules/core/secrets.nix` points a declared secret
 at its own file when there is one, so a set value wins over an older one

@@ -2,7 +2,6 @@
 set -euo pipefail
 
 MAIN_REPO=/etc/nixos/mandragora
-AGE_KEY=/persistent/secrets/keys.txt
 OBS_LOG_DIR="${HOME}/.config/obs-studio/logs"
 
 # A wrong value here locks the operator out of the machine or out of recovery.
@@ -15,7 +14,7 @@ sss ls              list every secret by name (no password)
 sss set <name>      add or replace; value from stdin or a hidden prompt (no password)
 sss edit [<name>]   open in the editor (password)
 sss get <name>      print the value (password)
-sss rm <name>       delete, after a confirmation
+sss rm <name>       delete, after a confirmation (password)
 
 Names look like github/personal_access_token. A set value lives in its own file,
 secrets/store/<name>.yaml, and wins over the same name in secrets/secrets.yaml.
@@ -86,8 +85,13 @@ refuse_while_recording() {
   fi
 }
 
+# AGE_KEY is set by nix/modules/user/sss.nix, from the path sops-nix uses.
 root_sops() {
   sudo SOPS_AGE_KEY_FILE="$AGE_KEY" sops "$@"
+}
+
+decrypt_as() {
+  sudo mandragora-sops-decrypt yaml "$1" "$2"
 }
 
 valid_name() {
@@ -199,9 +203,10 @@ cmd_get() {
   file=$(require_file "$name")
   refuse_while_recording
   if [[ "$name" == vps/* ]]; then
-    root_sops decrypt "$file"
+    decrypt_as yaml "$file"
   else
-    root_sops decrypt --extract "$(index_of "$name")" "$file"
+    # shellcheck disable=SC2016
+    decrypt_as json "$file" | jq -j --arg name "$name" 'getpath($name / "/")'
     [[ ! -t 1 ]] || echo
   fi
 }
@@ -216,6 +221,7 @@ cmd_rm() {
   fi
   read -rp "delete $name? [y/N] " reply
   [[ "$reply" == [yY] ]] || die "kept"
+  sudo -v || die "kept"
   # A stored value can hide an older one in secrets.yaml, so go on until none is left.
   while [[ -n "$file" ]]; do
     if [[ "$file" == secrets/store/* ]]; then

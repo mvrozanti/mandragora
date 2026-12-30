@@ -12,7 +12,7 @@ let
   textSecretBlacklist = cfg.captureText.secretBlacklist;
   textBlacklistPath =
     if textSecretBlacklist != null then
-      "/run/secrets/keystats-text-blacklist"
+      config.sops.secrets.${textSecretBlacklist}.path
     else
       "/persistent/keystats/blacklist.txt";
 
@@ -24,7 +24,9 @@ let
   );
 
   textEnvExports = lib.optionalString textEnabled ''
-    export KEYSTATS_TEXT_DB_KEY_FILE="''${KEYSTATS_TEXT_DB_KEY_FILE:-/run/secrets/keystats-text-db-key}"
+    export KEYSTATS_TEXT_DB_KEY_FILE="''${KEYSTATS_TEXT_DB_KEY_FILE:-${
+      config.sops.secrets."keystats/text_db_key".path
+    }}"
     export KEYSTATS_TEXT_DB_PATH="''${KEYSTATS_TEXT_DB_PATH:-/persistent/keystats/text.db}"
     export KEYSTATS_TEXT_ALLOWLIST="''${KEYSTATS_TEXT_ALLOWLIST:-${textAllowlist}}"
     export KEYSTATS_TEXT_BLACKLIST_FILE="''${KEYSTATS_TEXT_BLACKLIST_FILE:-${textBlacklistPath}}"
@@ -34,7 +36,9 @@ let
     name = "keystats-capture";
     runtimeInputs = [ pkgs.sqlcipher ];
     text = ''
-      export KEYSTATS_DB_KEY_FILE="''${KEYSTATS_DB_KEY_FILE:-/run/secrets/keystats-db-key}"
+      export KEYSTATS_DB_KEY_FILE="''${KEYSTATS_DB_KEY_FILE:-${
+        config.sops.secrets."keystats/db_key".path
+      }}"
       export KEYSTATS_DB_PATH="''${KEYSTATS_DB_PATH:-/persistent/keystats/stats.db}"
       export KEYSTATS_HYPRLAND_SOCK="''${KEYSTATS_HYPRLAND_SOCK:-}"
       ${textEnvExports}
@@ -46,7 +50,9 @@ let
     name = "keystats-web";
     runtimeInputs = [ pkgs.sqlcipher ];
     text = ''
-      export KEYSTATS_DB_KEY_FILE="''${KEYSTATS_DB_KEY_FILE:-/run/secrets/keystats-db-key}"
+      export KEYSTATS_DB_KEY_FILE="''${KEYSTATS_DB_KEY_FILE:-${
+        config.sops.secrets."keystats/db_key".path
+      }}"
       export KEYSTATS_DB_PATH="''${KEYSTATS_DB_PATH:-/persistent/keystats/stats.db}"
       export KEYSTATS_WEB_HOST="''${KEYSTATS_WEB_HOST:-0.0.0.0}"
       export KEYSTATS_WEB_PORT="''${KEYSTATS_WEB_PORT:-6900}"
@@ -59,7 +65,9 @@ let
     name = "keystats-retention";
     runtimeInputs = [ pkgs.sqlcipher ];
     text = ''
-      export KEYSTATS_DB_KEY_FILE="''${KEYSTATS_DB_KEY_FILE:-/run/secrets/keystats-db-key}"
+      export KEYSTATS_DB_KEY_FILE="''${KEYSTATS_DB_KEY_FILE:-${
+        config.sops.secrets."keystats/db_key".path
+      }}"
       export KEYSTATS_DB_PATH="''${KEYSTATS_DB_PATH:-/persistent/keystats/stats.db}"
       export KEYSTATS_RAW_RETENTION_DAYS="''${KEYSTATS_RAW_RETENTION_DAYS:-90}"
       export KEYSTATS_WORD_DECAY_DAYS="''${KEYSTATS_WORD_DECAY_DAYS:-30}"
@@ -118,21 +126,18 @@ in
     sops.secrets = {
       "keystats/db_key" = {
         owner = "m";
-        mode = "0400";
         path = "/run/secrets/keystats-db-key";
       };
     }
     // lib.optionalAttrs textEnabled {
       "keystats/text_db_key" = {
         owner = "m";
-        mode = "0400";
         path = "/run/secrets/keystats-text-db-key";
       };
     }
     // lib.optionalAttrs (textEnabled && textSecretBlacklist != null) {
       ${textSecretBlacklist} = {
         owner = "m";
-        mode = "0400";
         path = "/run/secrets/keystats-text-blacklist";
       };
     };

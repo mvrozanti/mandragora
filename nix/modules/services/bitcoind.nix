@@ -28,26 +28,18 @@ let
   ];
 in
 {
-  sops.secrets."bitcoin/jade_xpub" = {
-    owner = "m";
-    mode = "0400";
-  };
-  sops.secrets."bitcoin/electrum_xpub1" = {
-    owner = "m";
-    mode = "0400";
-  };
-  sops.secrets."bitcoin/electrum_xpub2" = {
-    owner = "m";
-    mode = "0400";
-  };
-  sops.secrets."bitcoin/electrum_xpub3" = {
-    owner = "m";
-    mode = "0400";
-  };
-  sops.secrets."bitcoin/lended_sats" = {
-    owner = "m";
-    mode = "0400";
-  };
+  sops.secrets =
+    lib.genAttrs
+      [
+        "bitcoin/jade_xpub"
+        "bitcoin/electrum_xpub1"
+        "bitcoin/electrum_xpub2"
+        "bitcoin/electrum_xpub3"
+        "bitcoin/lended_sats"
+      ]
+      (_: {
+        owner = "m";
+      });
 
   # btc-wealth-flow reads config.services.bitcoind.main.rpc.users.m.passwordHMAC
   # for its own scan node's -rpcauth. Keep that option set but enable=false so

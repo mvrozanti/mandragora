@@ -1,10 +1,13 @@
+{ lib, ... }:
+
 {
-  sops.secrets."binance/api_key" = {
-    owner = "m";
-    mode = "0400";
-  };
-  sops.secrets."binance/secret_key" = {
-    owner = "m";
-    mode = "0400";
-  };
+  sops.secrets =
+    lib.genAttrs
+      [
+        "binance/api_key"
+        "binance/secret_key"
+      ]
+      (_: {
+        owner = "m";
+      });
 }

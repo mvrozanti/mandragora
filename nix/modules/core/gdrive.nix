@@ -54,7 +54,6 @@ in
 
     sops.secrets."gdrive/rclone_conf" = {
       owner = "root";
-      mode = "0400";
       restartUnits = [ "rclone-gdrive.service" ];
     };
 
