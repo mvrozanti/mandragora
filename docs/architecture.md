@@ -238,7 +238,7 @@ OS-level system concerns. Boot and storage (`boot.nix`, `storage.nix`,
 runtime (`graphics.nix`, `ai-local.nix`, `vm.nix`, `gdrive.nix`), and
 observability/maintenance (`monitoring.nix` — Prometheus + Grafana,
 `nix-auto-update.nix`, `vuln-scan.nix`, `oom-protection.nix`,
-`oom-forensics.nix`, `unit-health.nix`). `impermanence.nix` holds the reboot-survival whitelist;
+`oom-forensics.nix`, `memory-guard.nix`, `unit-health.nix`). `impermanence.nix` holds the reboot-survival whitelist;
 `secrets.nix` wires sops-nix and the age key path.
 
 ### Desktop (`nix/modules/desktop/`)

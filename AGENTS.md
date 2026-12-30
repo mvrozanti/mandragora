@@ -184,7 +184,10 @@ rationale, recipes, or the incident that produced the rule.
     it's download-only. Only if it can't wait, cage the build in a
     `MemoryMax`/`MemorySwapMax` scope (`cage`, heavy.slice) so it can't
     reach the oomd kill threshold. Every tmux pane/kitty window is already
-    a capped scope (10 G RAM + 6 G swap).
+    a capped scope (10 G RAM + 6 G swap). When the whole machine runs low anyway,
+    `memory-guard` stops the newest heavy job first, caged or not:
+    `memory-guard --list` shows the order, `journalctl -u memory-guard`
+    what it stopped. Never add a program's name to it.
 20. **A served UI follows the wallpaper** — never hard-code a hex in a
     served stylesheet; ship the canonical theme files and reference them.
     Full recipe and enforcement (audit `15-design-system-live`):
