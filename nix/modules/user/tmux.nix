@@ -1,9 +1,25 @@
-{ pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   tmuxCmdpick = pkgs.callPackage ../../pkgs/tmux-cmdpick { };
   tmuxEmoji = pkgs.callPackage ../../pkgs/tmux-emoji { };
   tmuxDirpick = pkgs.callPackage ../../pkgs/tmux-dirpick { };
+  windowSwitchIsSilent =
+    pkgs.runCommand "tmux-window-switch-is-silent"
+      {
+        nativeBuildInputs = [
+          pkgs.python3
+          config.programs.tmux.package
+        ];
+      }
+      "python3 ${../../../.config/tmux/test_window_switch_is_silent.py} ${
+        config.xdg.configFile."tmux/tmux.conf".source
+      } && touch $out";
 in
 {
   home.packages = [
@@ -11,6 +27,10 @@ in
     tmuxEmoji
     tmuxDirpick
   ];
+
+  # Makes the test a build input of the home generation, so a config that beeps
+  # on window switches cannot be switched to.
+  home.extraBuilderCommands = lib.optionalString pkgs.stdenv.hostPlatform.isLinux "test -e ${windowSwitchIsSilent}";
 
   home.file.".config/tmux/claude-resurrect.sh" = {
     source = ../../../.config/tmux/claude-resurrect.sh;
