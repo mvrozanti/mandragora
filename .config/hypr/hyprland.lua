@@ -52,6 +52,65 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("fcitx5 -d --replace")
 end)
 
+-- A nudged mouse must not light a dark room, a moved one must wake the panel.
+-- While dark the pointer waits mid-screen, since travel into a screen edge
+-- never reaches the cursor position, and focus is frozen so it cannot shift.
+local WAKE_TRAVEL_PX = 300
+local WAKE_SAMPLE_MS = 100
+local WAKE_REST_SAMPLES = 5
+local FOLLOW_MOUSE = 1
+local dark = nil
+
+local function dark_monitor()
+    for _, monitor in ipairs(hl.get_monitors()) do
+        if not monitor.dpms_status then
+            return monitor
+        end
+    end
+    return nil
+end
+
+local function wait_mid_screen(monitor)
+    hl.dispatch(hl.dsp.cursor.move({
+        x = math.floor(monitor.x + monitor.width / monitor.scale / 2),
+        y = math.floor(monitor.y + monitor.height / monitor.scale / 2),
+    }))
+    dark.last, dark.travel, dark.rest = hl.get_cursor_pos(), 0, 0
+end
+
+local function wake_on_mouse_travel()
+    local monitor = dark_monitor()
+    if not monitor then
+        if dark then
+            hl.dispatch(hl.dsp.cursor.move(dark.home))
+            hl.config({ input = { follow_mouse = FOLLOW_MOUSE } })
+            dark = nil
+        end
+        return
+    end
+    if not dark then
+        local pos = hl.get_cursor_pos()
+        dark = { home = { x = math.floor(pos.x), y = math.floor(pos.y) } }
+        hl.config({ input = { follow_mouse = 0 } })
+        wait_mid_screen(monitor)
+        return
+    end
+
+    local pos = hl.get_cursor_pos()
+    local moved = math.sqrt((pos.x - dark.last.x) ^ 2 + (pos.y - dark.last.y) ^ 2)
+    dark.last = pos
+    dark.travel = dark.travel + moved
+    dark.rest = moved > 0 and 0 or dark.rest + 1
+
+    if dark.travel >= WAKE_TRAVEL_PX then
+        hl.dispatch(hl.dsp.dpms({ action = "on" }))
+    elseif dark.travel > 0 and dark.rest >= WAKE_REST_SAMPLES then
+        wait_mid_screen(monitor)
+    end
+end
+
+hl.timer(wake_on_mouse_travel, { timeout = WAKE_SAMPLE_MS, type = "repeat" })
+
 hl.config({
     cursor = {
         inactive_timeout = 3,
@@ -64,7 +123,7 @@ hl.config({
         numlock_by_default = true,
         repeat_rate = 50,
         repeat_delay = 300,
-        follow_mouse = 1,
+        follow_mouse = FOLLOW_MOUSE,
         touchpad = {
             natural_scroll = false,
         },
@@ -116,7 +175,8 @@ hl.config({
         animate_mouse_windowdragging = true,
         focus_on_activate = false,
         on_focus_under_fullscreen = 0,
-        mouse_move_enables_dpms = true,
+        -- Its threshold is one pixel; wake_on_mouse_travel above replaces it.
+        mouse_move_enables_dpms = false,
         key_press_enables_dpms = true,
     },
 
