@@ -58,6 +58,10 @@ let
       n = "beware";
       s = ../../../agent-skills/beware;
     }
+    {
+      n = "vaccinate";
+      s = ../../../agent-skills/vaccinate;
+    }
   ];
 
   beware = pkgs.writers.writePython3Bin "beware" {
