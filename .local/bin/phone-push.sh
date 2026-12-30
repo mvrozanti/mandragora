@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [ $# -gt 0 ]; then
+  cat <<'USAGE'
+usage: phone-push   (no arguments: running it builds, checks and publishes the app)
+
+Set in the environment: PHONE_ADB_ADDR=<ip:port> installs over adb instead of
+publishing, PHONE_APK=<file> skips the build, PHONE_GATE_MODE=fast|full.
+USAGE
+  case "$1" in -h | --help) exit 0 ;; *) exit 2 ;; esac
+fi
+
 REPO="${MANDRAGORA_REPO:-/etc/nixos/mandragora}"
 APP="$REPO/nix/hosts/mandragora-phone/app"
 SLOT="${PHONE_APP_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mandragora-phone/app}"
