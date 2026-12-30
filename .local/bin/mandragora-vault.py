@@ -779,7 +779,10 @@ def verdict_problems(value, recent=True):
             return [f"'Vault: {value}' needs a reason of three or more words, e.g. Vault: none (only retunes a timeout)"]
         return []
     out = []
-    for ref in [x for x in (s.strip() for s in value.split(",")) if x]:
+    # A note's own name may hold a comma, so the whole line is tried as one path before it is split into several.
+    whole = value.strip()
+    refs = [whole] if resolve_note(whole)[0] else [x for x in (s.strip() for s in value.split(",")) if x]
+    for ref in refs:
         path, err = resolve_note(ref)
         if err:
             out.append(err)
