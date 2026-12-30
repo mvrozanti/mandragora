@@ -131,6 +131,8 @@ def init_db() -> None:
         "ALTER TABLE watchers ADD COLUMN match_rule TEXT",
         "ALTER TABLE watchers ADD COLUMN condition TEXT",
         "ALTER TABLE watchers ADD COLUMN watch_id INTEGER",
+        "ALTER TABLE watchers ADD COLUMN finished_at TEXT",
+        "ALTER TABLE events ADD COLUMN baseline INTEGER NOT NULL DEFAULT 0",
     ):
         try:
             c.execute(stmt)
@@ -148,6 +150,10 @@ def init_db() -> None:
     c.execute("CREATE INDEX IF NOT EXISTS watchers_group ON watchers(watch_group)")
     _migrate_must_mention_to_match(c)
     _migrate_conditions_to_watches(c)
+    c.execute(
+        "UPDATE watchers SET stop_after = (SELECT s.stop_after FROM watches s WHERE s.id = watch_id) "
+        "WHERE watch_id IN (SELECT id FROM watches)"
+    )
     c.close()
 
 
@@ -202,6 +208,25 @@ def create_watch(c: sqlite3.Connection, condition: str, stop_after: int = 0) -> 
         (condition, now_iso(), int(stop_after or 0)),
     )
     return int(c.execute("SELECT last_insert_rowid() AS id").fetchone()["id"])
+
+
+def set_stop_after(c: sqlite3.Connection, wid: int, stop_after: int) -> None:
+    # Once or repeat belongs to the watch, so it applies to every place the watch looks.
+    row = c.execute("SELECT watch_id FROM watchers WHERE id = ?", (wid,)).fetchone()
+    if row is None:
+        return
+    scope, key = ("watch_id", row["watch_id"]) if row["watch_id"] else ("id", wid)
+    c.execute(f"UPDATE watchers SET stop_after = ? WHERE {scope} = ?", (stop_after, key))
+    if stop_after == 0:
+        c.execute(
+            f"UPDATE watchers SET enabled = 1, finished_at = NULL WHERE {scope} = ? AND finished_at IS NOT NULL",
+            (key,),
+        )
+    if row["watch_id"]:
+        c.execute(
+            "UPDATE watches SET stop_after = ?, enabled = MAX(enabled, ?) WHERE id = ?",
+            (stop_after, 1 if stop_after == 0 else 0, row["watch_id"]),
+        )
 
 
 def bootstrap_release_sources() -> None:
@@ -335,14 +360,15 @@ def _spec_lint_dict(row: sqlite3.Row) -> dict | None:
 
 TRIGGER_PREDICATE = (
     "(w.ai_spec IS NULL OR e.ai_verdict = 'GO' OR e.escalated_at IS NOT NULL)"
+    " AND NOT (e.baseline = 1 AND w.push = 1)"
     " AND watch_counts(w.kind, e.raw, w.match_rule, e.title, e.summary, e.tags)"
 )
 
 
-def watcher_state(triggers: int, open_triggers: int) -> str:
+def watcher_state(open_triggers: int, finished: bool) -> str:
     if open_triggers:
         return "triggered"
-    if triggers:
+    if finished:
         return "done"
     return "waiting"
 
@@ -380,7 +406,8 @@ def watcher_dict(
         "unacked_count": unacked,
         "trigger_count": triggers,
         "open_trigger_count": open_triggers,
-        "state": watcher_state(triggers, open_triggers),
+        "finished": bool(row["finished_at"]),
+        "state": watcher_state(open_triggers, bool(row["finished_at"])),
     }
 
 
@@ -481,8 +508,11 @@ async def quick_watch(payload: dict) -> dict:
         raise HTTPException(400, "text is required")
     if len(text) > 2000:
         raise HTTPException(400, "text too long")
+    stop_after = payload.get("stop_after")
+    if stop_after is not None and (not isinstance(stop_after, int) or stop_after < 0):
+        raise HTTPException(400, "stop_after must be 0 (repeat) or a count")
     try:
-        result = await compose.quick_create(text)
+        result = await compose.quick_create(text, stop_after)
     except compose.llm.NoProviderAvailable as exc:
         raise HTTPException(503, str(exc))
     except ValueError as exc:
@@ -491,15 +521,18 @@ async def quick_watch(payload: dict) -> dict:
         log.warning("quick watch failed: %s", exc)
         raise HTTPException(502, f"could not build a watch: {exc}")
     created = []
+    taken = []
     c = conn()
     try:
+        c.execute("BEGIN IMMEDIATE")
+        watch_id = create_watch(c, text, result["plan"]["stop_after"])
         for row in result["rows"]:
             try:
                 c.execute(
                     "INSERT INTO watchers (kind, target, name, created_at, match_rule, push, "
-                    "stop_after, watch_group, condition) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)",
+                    "stop_after, watch_group, condition, watch_id) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
                     (row["kind"], row["target"], row["name"], now_iso(), row["match_rule"],
-                     row["stop_after"], row["watch_group"], row.get("condition")),
+                     row["stop_after"], row["watch_group"], row.get("condition"), watch_id),
                 )
                 created.append({**row, "id": c.execute(
                     "SELECT id FROM watchers WHERE kind = ? AND target = ?",
@@ -507,13 +540,27 @@ async def quick_watch(payload: dict) -> dict:
                 ).fetchone()["id"]})
             except sqlite3.IntegrityError:
                 log.info("quick watch: already watching %s:%s", row["kind"], row["target"])
+                taken.append(c.execute(
+                    "SELECT name, condition, finished_at, enabled FROM watchers WHERE kind = ? AND target = ?",
+                    (row["kind"], row["target"]),
+                ).fetchone())
+        c.execute("COMMIT" if created else "ROLLBACK")
     finally:
         c.close()
     if not created:
-        raise HTTPException(409, "already watching every source that fits")
-    return {"ok": True, "created": created, "provider": result["provider"],
-            "estimates": result["estimates"], "warnings": result["warnings"],
-            "template": result["template"], "args": result["args"]}
+        raise HTTPException(409, already_watched(taken))
+    return {"ok": True, "watch_id": watch_id, "stop_after": result["plan"]["stop_after"], "created": created,
+            "provider": result["provider"], "estimates": result["estimates"], "warnings": result["warnings"]}
+
+
+def already_watched(taken: list[sqlite3.Row]) -> str:
+    holder = taken[0]
+    label = holder["condition"] or holder["name"]
+    if holder["finished_at"]:
+        return f"you already have this as {label!r}, which fired and stopped: open it and choose watch again"
+    if not holder["enabled"]:
+        return f"you already have this as {label!r}, which is paused: open it and resume it"
+    return f"already watching that as {label!r}"
 
 
 @app.post("/api/watchers")
@@ -608,9 +655,14 @@ async def patch_watcher(wid: int, payload: dict) -> dict:
                 raise HTTPException(400, f"match_rule will not parse: {err}")
             fields.append("match_rule = ?")
             params.append(str(rule)[:500])
+    stop_after = None
     if "stop_after" in payload:
+        try:
+            stop_after = max(0, int(payload["stop_after"] or 0))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "stop_after must be 0 (repeat) or a count") from None
         fields.append("stop_after = ?")
-        params.append(max(0, int(payload["stop_after"] or 0)))
+        params.append(stop_after)
     if "ai_spec" in payload:
         spec = payload["ai_spec"]
         if spec in (None, ""):
@@ -628,6 +680,8 @@ async def patch_watcher(wid: int, payload: dict) -> dict:
     if cur.rowcount == 0:
         c.close()
         raise HTTPException(404, "watcher not found")
+    if stop_after is not None:
+        set_stop_after(c, wid, stop_after)
     row = c.execute("SELECT * FROM watchers WHERE id = ?", (wid,)).fetchone()
     counts = c.execute(
         f"""
@@ -675,7 +729,9 @@ async def toggle_watcher(wid: int) -> dict:
         c.close()
         raise HTTPException(404, "watcher not found")
     new_val = 0 if r["enabled"] else 1
-    c.execute("UPDATE watchers SET enabled = ? WHERE id = ?", (new_val, wid))
+    c.execute("UPDATE watchers SET enabled = ?, finished_at = NULL WHERE id = ?", (new_val, wid))
+    if new_val and r["watch_id"]:
+        c.execute("UPDATE watches SET enabled = 1 WHERE id = ?", (r["watch_id"],))
     c.close()
     return {"ok": True, "enabled": bool(new_val)}
 
@@ -699,8 +755,8 @@ async def poll_now(wid: int) -> dict:
         try:
             c.execute(
                 """
-                INSERT INTO events (watcher_id, external_id, title, summary, link, occurred_at, received_at, raw, last_reminder_at, tags)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO events (watcher_id, external_id, title, summary, link, occurred_at, received_at, raw, last_reminder_at, tags, baseline)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     wid,
@@ -713,6 +769,7 @@ async def poll_now(wid: int) -> dict:
                     json.dumps(ev.get("raw") or {})[:32768],
                     now_iso() if suppress else None,
                     (ev.get("tags") or "")[:1000],
+                    1 if suppress else 0,
                 ),
             )
             inserted += 1
@@ -838,7 +895,7 @@ async def recent_triggers(
     if open_only:
         where.append("e.acked_at IS NULL")
     if pushing:
-        where.append("w.push = 1 AND w.enabled = 1")
+        where.append("w.push = 1 AND (w.enabled = 1 OR w.finished_at IS NOT NULL)")
     c = conn()
     rows = c.execute(
         f"""

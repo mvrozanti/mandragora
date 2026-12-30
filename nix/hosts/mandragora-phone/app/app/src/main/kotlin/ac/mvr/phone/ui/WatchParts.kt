@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,11 +29,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ac.mvr.phone.logic.onceHint
 import ac.mvr.phone.net.WatchTrigger
 import java.time.Instant
 
@@ -96,6 +99,31 @@ internal fun TonalButton(text: String, enabled: Boolean, onTap: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = ButtonText, color = scheme.onSurface, maxLines = 1)
+    }
+}
+
+// Two halves of one switch, the chosen one filled, with what it means beside it.
+@Composable
+internal fun OnceOrRepeat(once: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onPick: (Boolean) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = Modifier.alpha(if (enabled) 1f else 0.4f).clip(RoundedCornerShape(999.dp)).background(scheme.surfaceContainerHigh)) {
+            listOf(true to "once", false to "repeat").forEach { (value, word) ->
+                val picked = value == once
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (picked) scheme.primary else scheme.surfaceContainerHigh)
+                        .selectable(selected = picked, enabled = enabled, role = Role.RadioButton) { if (!picked) onPick(value) }
+                        .padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(word, style = ButtonText.copy(fontSize = 14.sp), color = if (picked) scheme.onPrimary else scheme.onSurface, maxLines = 1)
+                }
+            }
+        }
+        Label(onceHint(once), modifier = Modifier.weight(1f))
     }
 }
 

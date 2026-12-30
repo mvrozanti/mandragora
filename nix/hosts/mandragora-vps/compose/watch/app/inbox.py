@@ -69,6 +69,8 @@ def body(ev: dict[str, Any]) -> str:
     reason = (ev.get("ai_reason") or "").strip()
     if reason:
         lines.append(f"why: {reason}")
+    if ev.get("is_last"):
+        lines.append("this watch was set to once and has stopped")
     return "\n".join(lines)
 
 

@@ -75,7 +75,7 @@ class WatchStore(private val store: Store) {
         keep.forEach { key -> find(key)?.let { loadHistory(it) } }
     }
 
-    fun openTriggerCount(list: List<Watcher>): Int = list.filter { it.push && it.enabled }.sumOf { it.openTriggerCount }
+    fun openTriggerCount(list: List<Watcher>): Int = list.filter { it.live }.sumOf { it.openTriggerCount }
 
     fun find(key: String): Watch? = watchersFlow.value?.let { list -> watches(list).firstOrNull { it.key == key } }
 
@@ -129,6 +129,12 @@ class WatchStore(private val store: Store) {
         refresh()
     }
 
+    // Once or repeat belongs to the whole watch: the server applies it to every place.
+    fun setOnce(watch: Watch, once: Boolean): Job = busy(watch.ids) {
+        readable { client.stopAfter(watch.places.first().id, if (once) 1 else 0) }
+        refresh()
+    }
+
     fun toggle(watcher: Long): Job = busy(setOf(watcher)) {
         readable { client.toggle(watcher) }
         refresh()
@@ -174,14 +180,16 @@ class WatchStore(private val store: Store) {
         refresh()
     }
 
-    fun compose(text: String): Job {
+    // onBuilt runs only when the watch exists, so a failed sentence stays in the box.
+    fun compose(text: String, once: Boolean, onBuilt: () -> Unit): Job {
         val sentence = text.trim()
         return store.act {
             if (sentence.isEmpty() || composingFlow.value) return@act
             composingFlow.value = true
             try {
-                val created = readable { client.compose(sentence) }
-                saidFlow.value = "watching: $sentence · ${plural(created.created.size, "place")}"
+                val created = readable { client.compose(sentence, if (once) 1 else 0) }
+                saidFlow.value = "watching, ${if (once) "once" else "repeat"}: $sentence · ${plural(created.created.size, "place")}"
+                onBuilt()
                 refresh()
             } finally {
                 composingFlow.value = false

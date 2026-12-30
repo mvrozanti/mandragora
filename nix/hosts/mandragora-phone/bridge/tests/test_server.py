@@ -737,6 +737,56 @@ def test_watch_proxy_only_forwards_watchs_api(bridge):
     assert (status, body["error"]) == (400, "only watch's api is proxied")
     status, _ = fetch(f"{bridge}/api/watch/api/../../etc")
     assert status == 400
+
+
+def test_only_watch_may_ask_the_model_and_a_busy_gpu_is_said(bridge, monkeypatch):
+    asked = []
+
+    class Ask(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_POST(self):
+            asked.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            body = b'{"error": "GPU is busy with a game"}'
+            self.send_response(409)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    ask = ThreadingHTTPServer(("127.0.0.1", 0), Ask)
+    threading.Thread(target=ask.serve_forever, daemon=True).start()
+    monkeypatch.setitem(server.PORTS, "ask", ask.server_port)
+    request = urllib.request.Request(f"{bridge}/api/complete", data=b'{"system": "s", "prompt": "p", "command": "x"}')
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        urllib.request.urlopen(request)
+    assert caught.value.code == 409 and "busy with a game" in caught.value.read().decode()
+    assert asked == [("/api/complete", {"system": "s", "prompt": "p"})]
+    assert server.complete({"prompt": "p"}, "192.0.2.9")[0] == 403
+    assert len(asked) == 1
+    ask.shutdown()
+
+
+def test_building_a_watch_from_a_sentence_gets_time_to_finish(monkeypatch):
+    waits = {}
+
+    class Conn:
+        def __init__(self, host, addr, timeout=20):
+            self.timeout = timeout
+
+        def request(self, method, path, body=None, headers=None):
+            waits[path] = self.timeout
+            raise OSError("no network in tests")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(server, "PinnedHTTPS", Conn)
+    monkeypatch.setattr(server, "vps_ip", lambda: "192.0.2.1")
+    for rest in ("api/compose/quick", "api/watchers"):
+        with pytest.raises(OSError):
+            server.watch_call("POST", rest, "", b"{}")
+    assert waits == {"/internal/api/compose/quick": 175, "/internal/api/watchers": 20}
 def test_an_empty_file_is_still_a_file(bridge, media_dir):
     index(bridge, "3")
     empty = server.hashlib.sha256(b"").hexdigest()

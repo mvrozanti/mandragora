@@ -104,6 +104,7 @@ fun WatchScreen(store: Store, onCollapse: () -> Unit) {
     val page by store.watch.page.collectAsStateWithLifecycle()
     val composing by store.watch.composing.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf("") }
+    var once by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     DisposableEffect(Unit) {
         store.watch.viewing.value = true
@@ -134,13 +135,16 @@ fun WatchScreen(store: Store, onCollapse: () -> Unit) {
         } else {
             WatchListBody(store, all, live, fresh, listState, Modifier.weight(1f).fillMaxWidth())
         }
-        if (composing) Label("building the watch", modifier = Modifier.padding(horizontal = 18.dp))
+        if (composing) Label("building the watch, up to a minute", modifier = Modifier.padding(horizontal = 18.dp))
+        OnceOrRepeat(once, reachable && !composing, Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp)) { once = it }
         PromptBar(
             value = draft,
             onChange = { draft = it },
             onSend = {
-                store.watch.compose(draft)
-                draft = ""
+                store.watch.compose(draft, once) {
+                    draft = ""
+                    once = false
+                }
             },
             placeholder = "what are you waiting for",
             enabled = reachable && !composing,

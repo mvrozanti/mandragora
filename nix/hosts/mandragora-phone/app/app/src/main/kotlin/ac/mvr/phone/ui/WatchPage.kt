@@ -76,6 +76,7 @@ private fun Place(store: Store, place: Watcher, single: Boolean, busy: Boolean, 
             val error = place.lastError
             when {
                 error != null -> Text(error, style = MaterialTheme.typography.bodySmall, color = scheme.error, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                place.finished -> Label("stopped after firing")
                 !place.enabled -> Label("paused")
                 place.lastPolledAt != null -> Label("polled ${agoIso(place.lastPolledAt)}")
                 else -> Label("not polled yet")
@@ -142,7 +143,8 @@ private fun WatchActions(store: Store, watch: Watch, live: Boolean, busy: Boolea
     ) {
         val usable = live && !busy
         Action("accept all", 1.25f, scheme.primary, scheme.onPrimary, usable && watch.open > 0, busy) { store.watch.ackWatch(watch) }
-        Action(if (watch.enabled) "pause" else "resume", 1f, scheme.surfaceContainerHigh, scheme.onSurface, usable) { store.watch.toggleWatch(watch) }
+        val switch = if (watch.enabled) "pause" else if (watch.finished) "watch again" else "resume"
+        Action(switch, 1.1f, scheme.surfaceContainerHigh, scheme.onSurface, usable) { store.watch.toggleWatch(watch) }
         Action("poll now", 1f, scheme.surfaceContainerHigh, scheme.onSurface, usable) { store.watch.pollWatch(watch) }
         Action(if (watch.single) "delete" else "delete all", 1f, scheme.errorContainer, scheme.onErrorContainer, usable) { store.watch.delete(watch) }
     }
@@ -177,6 +179,10 @@ internal fun WatchPage(store: Store, watch: Watch, reachable: Boolean, live: Boo
             }
             val notes = listOfNotNull("a feed · never notifies".takeIf { !watch.push }, "nags until accepted".takeIf { watch.nags })
             if (notes.isNotEmpty()) item(key = "notes") { Label(notes.joinToString(" · "), modifier = Modifier.padding(horizontal = 6.dp)) }
+            if (watch.push) item(key = "once") {
+                val busy = watch.ids.any { it in working }
+                OnceOrRepeat(watch.once, live && !busy, Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) { store.watch.setOnce(watch, it) }
+            }
             item(key = "h-places") { Section(if (watch.single) "watches one place" else "watches ${watch.places.size} places") }
             items(watch.places, key = { "p-${it.id}" }) { place -> Place(store, place, watch.single, place.id in working, live) }
             fired(store, watch, history[watch.key], live)

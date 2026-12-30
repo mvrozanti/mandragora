@@ -125,13 +125,17 @@ async def _push_pending(conn_factory) -> tuple[int, int]:
                w.requires_ack AS w_req, w.reminder_interval AS w_ri, w.ai_spec AS w_spec,
                w.push AS w_push, w.match_rule AS w_match
         FROM events e JOIN watchers w ON w.id = e.watcher_id
-        WHERE e.acked_at IS NULL AND w.enabled = 1 AND w.push = 1
+        WHERE e.acked_at IS NULL AND e.baseline = 0 AND w.push = 1
+          AND (w.enabled = 1 OR (w.finished_at IS NOT NULL AND e.notified_at IS NOT NULL))
         ORDER BY e.id ASC
         """
     ).fetchall()
     c.close()
     now_ts = datetime.now(timezone.utc).timestamp()
+    stopped: set[int] = set()
     for r in rows:
+        if r["w_id"] in stopped:
+            continue
         if not counts(r["w_kind"], r["raw"], r["w_match"], r["title"], r["summary"], r["tags"]):
             continue
         if r["w_spec"] and r["ai_verdict"] != "GO" and not r["escalated_at"]:
@@ -171,6 +175,7 @@ async def _push_pending(conn_factory) -> tuple[int, int]:
             "link": r["link"],
             "occurred_at": r["occurred_at"],
             "is_reminder": is_reminder,
+            "is_last": not is_reminder and _is_last(conn_factory, r["w_id"]),
             "ai_verdict": r["ai_verdict"],
             "ai_reason": r["ai_reason"],
             "escalated_at": r["escalated_at"],
@@ -196,7 +201,9 @@ async def _push_pending(conn_factory) -> tuple[int, int]:
                 c.execute("UPDATE events SET notified_at = ? WHERE id = ?", (now_iso(), r["id"]))
             finally:
                 c.close()
-            await _honour_stop_condition(conn_factory, r["w_id"])
+            # A reminder repeats an old item, so it must not use up a watch set to fire once.
+            if not is_reminder:
+                stopped |= _honour_stop_condition(conn_factory, r["w_id"])
         if is_reminder:
             reminded += 1
         c = conn_factory()
@@ -275,10 +282,15 @@ def group_delivery_count(conn_factory, watcher_id: int) -> tuple[int, int, str |
     return stop_after, int(delivered), group
 
 
-async def _honour_stop_condition(conn_factory, watcher_id: int) -> bool:
+def _is_last(conn_factory, watcher_id: int) -> bool:
+    stop_after, delivered, _ = group_delivery_count(conn_factory, watcher_id)
+    return stop_after > 0 and delivered + 1 >= stop_after
+
+
+def _honour_stop_condition(conn_factory, watcher_id: int) -> set[int]:
     stop_after, delivered, group = group_delivery_count(conn_factory, watcher_id)
     if stop_after <= 0 or delivered < stop_after:
-        return False
+        return set()
     c = conn_factory()
     try:
         wrow = c.execute("SELECT watch_id FROM watchers WHERE id = ?", (watcher_id,)).fetchone()
@@ -287,38 +299,37 @@ async def _honour_stop_condition(conn_factory, watcher_id: int) -> bool:
             rows = c.execute(
                 "SELECT id, name FROM watchers WHERE watch_id = ? AND enabled = 1", (watch_id,)
             ).fetchall()
-            c.execute("UPDATE watchers SET enabled = 0 WHERE watch_id = ?", (watch_id,))
             c.execute("UPDATE watches SET enabled = 0 WHERE id = ?", (watch_id,))
         elif group:
             rows = c.execute(
                 "SELECT id, name FROM watchers WHERE watch_group = ? AND enabled = 1", (group,)
             ).fetchall()
-            c.execute("UPDATE watchers SET enabled = 0 WHERE watch_group = ?", (group,))
         else:
             rows = c.execute(
                 "SELECT id, name FROM watchers WHERE id = ? AND enabled = 1", (watcher_id,)
             ).fetchall()
-            c.execute("UPDATE watchers SET enabled = 0 WHERE id = ?", (watcher_id,))
+        ids = {r["id"] for r in rows}
+        for wid in ids:
+            c.execute("UPDATE watchers SET enabled = 0, finished_at = ? WHERE id = ?", (now_iso(), wid))
+            # What else matched in the same poll stays listed but never pushes, not even when
+            # the watch is started again.
+            c.execute(
+                "UPDATE events SET last_reminder_at = ? WHERE watcher_id = ? AND last_reminder_at IS NULL",
+                (now_iso(), wid),
+            )
     finally:
         c.close()
-    if not rows:
-        return False
-    name = rows[0]["name"]
-    log.info("watch complete, stopping name=%s watchers=%s", name, [r["id"] for r in rows])
-    if inbox.enabled():
-        await inbox.broadcast(
-            f"{name}\nfired {delivered} time{'s' if delivered != 1 else ''} and has stopped",
-            title="watch complete",
-        )
-    return True
+    if ids:
+        log.info("watch complete, stopping name=%s watchers=%s", rows[0]["name"], sorted(ids))
+    return ids
 
 
 def _insert_event(c: sqlite3.Connection, watcher_id: int, ev: dict[str, Any], mark_seen: bool = False) -> None:
     try:
         c.execute(
             """
-            INSERT INTO events (watcher_id, external_id, title, summary, link, occurred_at, received_at, raw, last_reminder_at, tags)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO events (watcher_id, external_id, title, summary, link, occurred_at, received_at, raw, last_reminder_at, tags, baseline)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 watcher_id,
@@ -331,6 +342,7 @@ def _insert_event(c: sqlite3.Connection, watcher_id: int, ev: dict[str, Any], ma
                 json.dumps(ev.get("raw") or {})[:32768],
                 now_iso() if mark_seen else None,
                 (ev.get("tags") or "")[:1000],
+                1 if mark_seen else 0,
             ),
         )
     except sqlite3.IntegrityError:

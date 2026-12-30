@@ -14,6 +14,7 @@ services:
       - WATCH_JUDGE_ENABLED=0
       - WATCH_HEALTH_DIR=/health
       - WATCH_INBOX_URL=http://100.115.80.79:6688/api/inbox
+      - WATCH_LLM_DESKTOP_URL=http://100.115.80.79:6688/api/complete
     volumes:
       - ${WATCH_DATA_VOLUME:-./data}:/data
       - ./health:/health:ro

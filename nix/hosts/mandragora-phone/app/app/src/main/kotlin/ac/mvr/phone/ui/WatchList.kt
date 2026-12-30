@@ -103,6 +103,7 @@ private fun StateWord(watch: Watch, busy: Boolean) {
         watch.failing -> Text("failing", style = style, color = scheme.error)
         watch.state == WatchState.FIRED -> Text("${watch.needs} open", style = style, color = scheme.primary)
         watch.state == WatchState.FEED -> Text(if (watch.open > 0) "${watch.open} open" else "quiet", style = style, color = scheme.outline)
+        watch.state == WatchState.WAITING && watch.once -> Text("waiting · once", style = style, color = scheme.outline)
         else -> Text(watch.state.word, style = style, color = scheme.outline)
     }
 }
@@ -184,6 +185,7 @@ internal fun WatchListBody(store: Store, all: List<Watch>, live: Boolean, fresh:
         val rows = Rows(store, deleting, busy)
         item(key = "h-watching") { Section("watching · ${view.watching.size}") }
         lines(rows, view.watching, "w")
+        folded(rows, "done", "done · ${view.done.size} · fired once and stopped", view.done, folds)
         folded(rows, "feeds", "feeds · ${view.feeds.size} · never notify", view.feeds, folds)
         folded(rows, "paused", "paused · ${view.paused.size}", view.paused, folds)
     }

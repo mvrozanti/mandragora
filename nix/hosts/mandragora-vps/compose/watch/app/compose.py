@@ -53,19 +53,26 @@ def source_menu() -> str:
     return "\n".join(lines)
 
 
-def interpret_prompt(text: str) -> str:
+def interpret_prompt(text: str, rejected: list[str] | None = None) -> str:
+    tried = ""
+    if rejected:
+        tried = (
+            "\nTHESE WERE CHECKED AND DO NOT WORK, SO CHOOSE SOMETHING ELSE:\n"
+            + "\n".join(f"- {line}" for line in rejected) + "\n"
+        )
     return (
         "SOURCE KINDS YOU MAY USE:\n"
         f"{source_menu()}\n\n"
         "SENTENCE:\n"
         f"{text.strip()}\n"
+        f"{tried}"
     )
 
 
-async def interpret(text: str) -> tuple[dict, str]:
+async def interpret(text: str, rejected: list[str] | None = None) -> tuple[dict, str]:
     if not (text or "").strip():
         raise ValueError("say what you want to watch")
-    raw, provider = await llm.complete(SYSTEM_PROMPT, interpret_prompt(text))
+    raw, provider = await llm.complete(SYSTEM_PROMPT, interpret_prompt(text, rejected))
     try:
         doc = json.loads(raw)
     except json.JSONDecodeError:
@@ -178,6 +185,9 @@ async def preview(plan: dict) -> dict:
     checked = []
     for entry in plan["sources"]:
         probe = await probe_source(entry)
+        rule_ok, rule_error = matcher.is_valid(entry["match"]) if entry.get("match") else (True, None)
+        if not rule_ok:
+            probe = {**probe, "ok": False, "error": f"rule {entry['match']!r} does not parse: {rule_error}"}
         probe["judged"] = match_samples(entry, probe) if probe["ok"] else []
         if not probe["ok"]:
             warnings.append(f"{entry['kind']}:{entry['target']} — {probe['error']}")
@@ -248,10 +258,17 @@ def plan_rows(plan: dict, checked: list[dict]) -> list[dict]:
     return rows
 
 
-async def quick_create(text: str) -> dict:
-    plan, provider = await interpret(text)
-    result = await preview(plan)
-    rows = plan_rows(result["plan"], result["sources"])
+async def quick_create(text: str, stop_after: int | None = None) -> dict:
+    rejected: list[str] = []
+    for _ in range(2):
+        plan, provider = await interpret(text, rejected)
+        if stop_after is not None:
+            plan["stop_after"] = stop_after
+        result = await preview(plan)
+        rows = plan_rows(result["plan"], result["sources"])
+        if rows:
+            break
+        rejected = [f"{s['kind']} {s['target']}: {s['error']}" for s in result["sources"]]
     if not rows:
         raise ValueError(
             "nothing usable came out of that — "

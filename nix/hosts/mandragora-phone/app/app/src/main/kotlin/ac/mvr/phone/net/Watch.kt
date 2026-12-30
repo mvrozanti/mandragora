@@ -20,10 +20,16 @@ data class Watcher(
     val condition: String? = null,
     @SerialName("watch_id") val watchId: Long? = null,
     val push: Boolean = true,
+    // 0 repeats; 1 is "once": the server stops the watch after its first message and marks it finished.
+    @SerialName("stop_after") val stopAfter: Int = 0,
+    val finished: Boolean = false,
     @SerialName("trigger_count") val triggerCount: Int = 0,
     @SerialName("open_trigger_count") val openTriggerCount: Int = 0,
     val state: String = "waiting",
 ) {
+    // A place whose open items need you: it notifies, and nobody paused it.
+    val live: Boolean get() = push && (enabled || finished)
+
     val title: String get() = name.ifBlank { condition ?: "$kind · $target" }
 
     // What a delete takes: the whole watch, which every place it watches shares.
@@ -97,6 +103,14 @@ class WatchClient(private val base: () -> String) {
 
     suspend fun dropWatch(watch: Long): WatchDropped = json.decodeFromString(Http.delete(api("watches/$watch")))
 
-    suspend fun compose(text: String): WatchCreated =
-        json.decodeFromString(Http.post(api("compose/quick"), buildJsonObject { put("text", text) }, long = true))
+    suspend fun stopAfter(watcher: Long, count: Int): Watcher =
+        json.decodeFromString(Http.patch(api("watchers/$watcher"), buildJsonObject { put("stop_after", count) }))
+
+    suspend fun compose(text: String, stopAfter: Int): WatchCreated {
+        val body = buildJsonObject {
+            put("text", text)
+            put("stop_after", stopAfter)
+        }
+        return json.decodeFromString(Http.post(api("compose/quick"), body, long = true))
+    }
 }

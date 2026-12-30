@@ -3,6 +3,8 @@ package ac.mvr.phone.logic
 import ac.mvr.phone.net.WatchTrigger
 import ac.mvr.phone.net.Watcher
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WatchesTest {
@@ -40,9 +42,31 @@ class WatchesTest {
     fun stateFollowsTheWatchAsAWhole() {
         assertEquals(WatchState.PAUSED, watches(listOf(place(1).copy(enabled = false, openTriggerCount = 2))).single().state)
         assertEquals(WatchState.FEED, watches(listOf(place(1).copy(push = false, openTriggerCount = 2))).single().state)
-        assertEquals(WatchState.DONE, watches(listOf(place(1).copy(triggerCount = 4))).single().state)
+        assertEquals(WatchState.WAITING, watches(listOf(place(1).copy(triggerCount = 4))).single().state)
         assertEquals(WatchState.WAITING, watches(listOf(place(1))).single().state)
         assertEquals(WatchState.FIRED, watches(listOf(place(1, watch = 2).copy(enabled = false), place(3, watch = 2).copy(openTriggerCount = 1))).single().state)
+    }
+
+    @Test
+    fun aOnceWatchThatFiredNeedsYouThenIsDone() {
+        val fired = place(1, watch = 2).copy(enabled = false, finished = true, stopAfter = 1, triggerCount = 1, openTriggerCount = 1)
+        val other = place(3, watch = 2).copy(enabled = false, finished = true, stopAfter = 1)
+        val watch = watches(listOf(fired, other)).single()
+        assertEquals(WatchState.FIRED, watch.state)
+        assertEquals(listOf(10L), watch.openItems(listOf(trigger(10, 1))).map { it.id })
+        val accepted = watches(listOf(fired.copy(openTriggerCount = 0), other)).single()
+        assertEquals(WatchState.DONE, accepted.state)
+        assertTrue(accepted.once && accepted.finished)
+        assertEquals(listOf("watch-2"), watchList(listOf(accepted), emptyList()).done.map { it.key })
+        val running = watches(listOf(fired, other.copy(enabled = true, finished = false))).single()
+        assertFalse(running.finished)
+    }
+
+    @Test
+    fun theChoiceSaysWhatItMeans() {
+        assertEquals("one message, then it stops", onceHint(true))
+        assertEquals("a message every time", onceHint(false))
+        assertFalse(watches(listOf(place(1))).single().once)
     }
 
     @Test

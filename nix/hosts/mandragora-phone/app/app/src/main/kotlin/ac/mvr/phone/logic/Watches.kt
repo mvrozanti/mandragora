@@ -17,20 +17,24 @@ data class Watch(val key: String, val places: List<Watcher>) {
     val push: Boolean get() = places.any { it.push }
     val failing: Boolean get() = places.any { it.lastError != null }
     val nags: Boolean get() = places.any { it.requiresAck }
+    val once: Boolean get() = places.any { it.stopAfter > 0 }
+
+    // A once watch that has fired: stopped by itself, not paused by you.
+    val finished: Boolean get() = !enabled && places.any { it.finished }
     val ids: Set<Long> get() = places.mapTo(LinkedHashSet()) { it.id }
 
     // Only places that page you can need you; a feed's or a paused place's open items wait silently.
-    val pushingIds: Set<Long> get() = places.filter { it.enabled && it.push }.mapTo(HashSet()) { it.id }
-    val needs: Int get() = places.filter { it.enabled && it.push }.sumOf { it.openTriggerCount }
+    val pushingIds: Set<Long> get() = places.filter { it.live }.mapTo(HashSet()) { it.id }
+    val needs: Int get() = places.filter { it.live }.sumOf { it.openTriggerCount }
     val open: Int get() = places.sumOf { it.openTriggerCount }
     val fired: Int get() = places.sumOf { it.triggerCount }
 
     val state: WatchState
         get() = when {
-            !enabled -> WatchState.PAUSED
+            !enabled && !finished -> WatchState.PAUSED
             !push -> WatchState.FEED
             needs > 0 -> WatchState.FIRED
-            fired > 0 -> WatchState.DONE
+            finished -> WatchState.DONE
             else -> WatchState.WAITING
         }
 
@@ -40,9 +44,11 @@ data class Watch(val key: String, val places: List<Watcher>) {
     }
 }
 
+fun onceHint(once: Boolean): String = if (once) "one message, then it stops" else "a message every time"
+
 fun watches(list: List<Watcher>): List<Watch> = list.groupBy { it.dropKey }.map { (key, places) -> Watch(key, places) }
 
-data class WatchList(val needs: List<Watch>, val needsTotal: Int, val watching: List<Watch>, val feeds: List<Watch>, val paused: List<Watch>)
+data class WatchList(val needs: List<Watch>, val needsTotal: Int, val watching: List<Watch>, val done: List<Watch>, val feeds: List<Watch>, val paused: List<Watch>)
 
 // The list screen: what needs you first, newest group on top; then every other watch in the server's order.
 fun watchList(all: List<Watch>, open: List<WatchTrigger>): WatchList {
@@ -52,7 +58,8 @@ fun watchList(all: List<Watch>, open: List<WatchTrigger>): WatchList {
     return WatchList(
         needs = needs,
         needsTotal = needs.sumOf { it.needs },
-        watching = all.filter { it.state != WatchState.FEED && it.state != WatchState.PAUSED },
+        watching = all.filter { it.state == WatchState.FIRED || it.state == WatchState.WAITING },
+        done = all.filter { it.state == WatchState.DONE },
         feeds = all.filter { it.state == WatchState.FEED },
         paused = all.filter { it.state == WatchState.PAUSED },
     )

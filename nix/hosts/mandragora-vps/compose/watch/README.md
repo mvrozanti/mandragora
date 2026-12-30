@@ -20,9 +20,21 @@ Each watcher is a question you are waiting on, and it is in exactly one state:
 
 | state | meaning |
 |---|---|
-| **waiting** | nothing has fired yet |
+| **waiting** | it is looking, and nothing it found is still open |
 | **triggered** | something fired and you have not accepted it |
-| **done** | everything that fired has been accepted, in the web UI or the phone app's watch screen |
+| **done** | it was set to *once*, it fired, it stopped, and you accepted what fired |
+
+**Once or repeat** is chosen when the watch is made and can be changed on the watch at
+any time, on the page and in the phone app (`watches.stop_after`: 1 is once, 0 is
+repeat). *Once* sends one message, which says the watch has stopped, and then stops
+every place the watch looks in (`watchers.finished_at`). It still shows as triggered
+until accepted, and "watch again" restarts it. *Repeat* sends a message every time and
+goes back to waiting once everything is accepted. Repeat is the default: a wrong
+"repeat" costs an extra message, a wrong "once" goes quiet without saying so. Switching
+a finished watch to repeat restarts it; switching a paused one does not.
+
+What a source already carries at a watch's first poll (`events.baseline`) is not a
+trigger for a watch that notifies, so a new *once* watch is not used up by old news.
 
 A *trigger* is an event that could have reached you: one the watcher's `match_rule`
 lets through (every event, when it has none), that is not a GitHub prerelease, and, for
@@ -334,7 +346,7 @@ paperwhite AND jailbreak AND NOT ipod
 - `"quoted phrases"` match as a phrase, tolerating runs of whitespace.
 - An empty rule means everything the source emits reaches you.
 
-Set one with `/match <watcher_id> <rule>` or the web UI. An unparseable rule is
+Set one on the watch's page. An unparseable rule is
 rejected at the point you set it; a rule that somehow breaks at poll time lets the
 event through rather than swallowing it.
 
@@ -351,21 +363,21 @@ before `watches` existed, the condition was copied onto every source row — 18 
 holding 10 conditions — and "a new kindle jailbreak is released" was split across
 two different `watch_group` values, so nothing in the schema actually identified
 the watch. A `watches` table with `watchers.watch_id` pointing at it fixes the
-normalisation and makes the surface honest at the same time: `/list` and `/del`
-take a watch id, and a stop condition counts deliveries across the whole watch.
+normalisation and makes the surface honest at the same time: the page
+and the phone show watches, and a stop condition counts deliveries across the whole watch.
 
-You say the condition you are waiting on and nothing else:
+You say the condition you are waiting on, and once or repeat, and nothing else:
 
 ```
-/watch a battlefield game becomes playable on linux
-/watch severance season 3 is released
-/watch electrum has a security advisory
+a battlefield game becomes playable on linux        once
+severance season 3 is released                      once
+electrum has a security advisory                    repeat
 ```
 
 Where to look, and what counts as the condition being met given a pile of
 headlines and descriptions, is decided **once, at registration**, by the model.
-After that it is plumbing: `condition` is what the dashboard tile, `/list` and
-every notification say, and `kind`, `target` and `match_rule` are columns nobody
+After that it is plumbing: `condition` is what the tile, the phone and every
+notification say, and `kind`, `target` and `match_rule` are columns nobody
 should have to think about.
 
 There have been two failed attempts at a vocabulary here and both failed the same
@@ -373,9 +385,7 @@ way. Templates (`tv`, `advisory`, `feeds`…) needed a new entry the day
 `anticheat_game` landed. Source kinds needed the user to know that a TV season and
 a security advisory are different sorts of thing. Both were a second list to keep
 in sync, and a second thing to get wrong, on top of the one list that already
-exists in the code. Neither is user-facing now, and a test asserts that no source
-kind name appears in `HELP`, in the `/watch` prompt, in `/list`, or in the message
-confirming a watch was created.
+exists in the code. Neither is asked for now.
 
 **No model ever reads what is posted online.** That constraint is unchanged and is
 what makes registration-time interpretation affordable — the model runs once per
@@ -388,182 +398,28 @@ target must validate, `sources.target_exists` must find it on the real API, and 
 live fetch must return. Whatever fails is dropped; if nothing survives, no watch
 is created rather than one that cannot fire.
 
-Providers, tried in order and configured by key presence alone:
+When sources fail those checks the model is asked once more and told what failed;
+that is what turns a guessed repository into the real one.
 
-```
-WATCH_LLM_DEEPSEEK_KEY=sk-...       # tried first
-WATCH_LLM_ANTHROPIC_KEY=sk-ant-...  # tried if deepseek is absent or fails
-```
+The model is the desktop's own, free and with no key. The container posts the
+prompt to `WATCH_LLM_DESKTOP_URL`, the desktop's `phone-bridge`
+(`POST /api/complete`), which passes that one call on to `phone-ask`; phone-ask
+holds the GPU lock while the model answers and unloads it after, about ten seconds
+in all. When the desktop is off or its GPU is taken, no watch is made and the
+message says which. It must stay on the GPU behind that lock: with a model loaded
+into main memory for this, the desktop ran out of memory and hung on 2026-12-30.
 
-With neither, `/watch` says so. `/add <kind> <target>` and `/match <id> <rule>`
-still work as unadvertised repair tools — they are how you fix a watch whose rule
-the model got wrong, and the only way in if no provider is configured.
+`WATCH_LLM_DEEPSEEK_KEY` and `WATCH_LLM_ANTHROPIC_KEY` add paid providers after it,
+in that order. Neither is set.
 
-The prompt carries one hard-won instruction: **never restate what the source
-already scopes.** `paperwhite AND jailbreak` on a Kindle jailbreak forum measured
-at 20% recall, because announcements name models as `PW6` and never contain the
-generic word. Every extra term can only lose signal.
-
-## Match rules
-
-`match_rule` on a watcher is a boolean expression evaluated over the event's
-title and summary (`app/match.py`, no network, no dependencies):
-
-```
-electrum
-paperwhite AND jailbreak
-electrum AND (vulnerability OR exploit OR phishing)
-"browser extension" OR "claude in chrome"
-paperwhite AND jailbreak AND NOT ipod
-```
-
-- Whitespace means `AND`. `AND`/`OR`/`NOT` are operators only in uppercase, so a
-  lowercase `and` is a literal word.
-- Terms match on **word boundaries**, so `electrum` no longer matches
-  *Electrostatic* or *Electron* — the two things that cost 31 model calls on HN.
-- `"quoted phrases"` match as a phrase, tolerating runs of whitespace.
-- An empty rule means everything the source emits reaches you.
-
-Set one with `/match <watcher_id> <rule>` or the web UI. An unparseable rule is
-rejected at the point you set it; a rule that somehow breaks at poll time lets the
-event through rather than swallowing it.
-
-The old `must_mention` column migrates into `match_rule` automatically on startup.
-
-## Registering a watch by describing it
-
-`/watch tell me when a battlefield game runs on linux` — one sentence, and the
-watch exists. A model turns the sentence into sources; nothing else changes.
-**No model ever reads what is posted online.** Runtime matching stays keyword-only.
-The model runs once per watch you create.
-
-It picks from the **source kinds themselves** — the same list `/add` accepts and
-`SOURCE_EMITS` describes. There is deliberately no template or category layer in
-between: a taxonomy has to grow every time a source kind is added, and the one
-that briefly existed here already needed a seventh entry the day `anticheat_game`
-landed. The kinds are the vocabulary; anything else is a second thing to keep in
-sync and a second thing to get wrong.
-
-Its blast radius is a `{kind, target, match}` triple, and every part is checked
-before anything is saved: the kind must exist, `sources.validate_target` must
-accept the target, `sources.target_exists` must find it on the real API, and a
-live fetch must return. Sources that fail are dropped with a reason; if none
-survives, nothing is created rather than a watch that cannot fire. That is what
-caught an invented `electrum-maintainers/electrum` and a hallucinated NYT feed.
-
-Providers are tried in order, configured by key presence alone:
-
-```
-WATCH_LLM_DEEPSEEK_KEY=sk-...       # tried first
-WATCH_LLM_ANTHROPIC_KEY=sk-ant-...  # tried if deepseek is absent or fails
-```
-
-With neither set, a sentence says so and points at `/add <kind> <target>`, which
-needs no model. A **Claude Code subscription is not an API key** — the Anthropic
-leg stays inert until a real one exists.
-
-The reply carries the watcher ids, the rule, and a volume estimate measured from
-the items just fetched — `~3 msgs/month`, or *"nothing in the recent sample
-matches"* for a rule born dead. It gates nothing; the watch exists the moment you
-ask. `/match <id> <rule>` changes any rule afterwards.
+"Pick the source myself" on the page's form makes a watch with no model at all, and
+the match rule on a watch can be edited: that is how you fix a rule the model got
+wrong.
 
 The prompt carries one hard-won instruction: **never restate what the source
 already scopes.** `paperwhite AND jailbreak` on a Kindle jailbreak forum measured
 at 20% recall, because announcements name models as `PW6` and never contain the
 generic word. Every extra term can only lose signal.
-
-## Match rules
-
-`match_rule` on a watcher is a boolean expression evaluated over the event's
-title and summary (`app/match.py`, no network, no dependencies):
-
-```
-electrum
-paperwhite AND jailbreak
-electrum AND (vulnerability OR exploit OR phishing)
-"browser extension" OR "claude in chrome"
-paperwhite AND jailbreak AND NOT ipod
-```
-
-- Whitespace means `AND`. `AND`/`OR`/`NOT` are operators only in uppercase, so a
-  lowercase `and` is a literal word.
-- Terms match on **word boundaries**, so `electrum` no longer matches
-  *Electrostatic* or *Electron* — the two things that cost 31 model calls on HN.
-- `"quoted phrases"` match as a phrase, tolerating runs of whitespace.
-- An empty rule means everything the source emits reaches you.
-
-Set one with `/match <watcher_id> <rule>` or the web UI. An unparseable rule is
-rejected at the point you set it; a rule that somehow breaks at poll time lets the
-event through rather than swallowing it.
-
-The old `must_mention` column migrates into `match_rule` automatically on startup.
-
-## Registering a watch by describing it
-
-`/watch tell me when there is a new kindle jailbreak` — one sentence, and the
-watch exists. A model turns the sentence into a template plus arguments, and
-nothing else about the system changes: **no model ever reads what is posted
-online.** Runtime matching stays keyword-only. The model runs once per watch you
-create, perhaps ten times in this system's lifetime.
-
-The model may only *fill in* one of the templates below. It cannot invent a
-source kind, a template, or a field, so its blast radius is an argument list.
-Everything after it is the same validation the template path already used:
-`sources.validate_target`, then `sources.target_exists` against the real API,
-then a live fetch. Sources that fail are dropped with a reason; if none survives,
-no watch is created rather than a watch that cannot fire. This is what caught the
-invented `electrum-maintainers/electrum` and a hallucinated NYT feed URL.
-
-Providers are tried in order and configured by key presence alone:
-
-```
-WATCH_LLM_DEEPSEEK_KEY=sk-...       # tried first
-WATCH_LLM_ANTHROPIC_KEY=sk-ant-...  # tried if deepseek is absent or fails
-```
-
-With neither set, a sentence returns "no model provider configured" and the
-template form below keeps working untouched. A **Claude Code subscription is not
-an API key** — the Anthropic leg stays inert until a real key exists.
-
-The reply carries the watcher ids, the rule, and an estimate measured from the
-items just fetched — `~3 msgs/month`, or *"nothing in the recent sample matches"*
-for a rule that would be born dead. It does not gate anything; a watch is created
-the moment you ask. Change any rule afterwards with `/match <id> <rule>`.
-
-What this deliberately does not do is catch a rule that is *bad but not dead*.
-`paperwhite AND jailbreak` matched a few things and missed every announcement, at
-20% recall; only replaying history against known-good items exposed that, and no
-preview screen would have. The estimate catches the zero case and nothing subtler.
-
-## Templates: registering a watch by hand
-
-The hard part of this system was never the polling — it was registering a watch.
-Choosing a source kind, a target, a spec strict enough to decide and loose enough
-to match, and a literal gate, where any one being wrong produces silence that
-looks exactly like "it has not happened yet". Ten watchers died that way.
-
-So registration is a template plus a live check. `/watch` with no arguments lists
-them:
-
-| template | example |
-|---|---|
-| `tv` | `/watch tv severance 3` |
-| `advisory` | `/watch advisory spesmilo/electrum` |
-| `release` | `/watch release neovim/neovim 0.12` |
-| `feeds` | `/watch feeds electrum https://www.bleepingcomputer.com/feed/` |
-| `sub` | `/watch sub kindlejailbreak paperwhite AND jailbreak` |
-| `repo` | `/watch repo spesmilo/electrum` |
-
-Nothing saves until the plan is checked against reality: every target is
-format-validated, **existence-checked against the real API**
-(`sources.target_exists` — it catches invented repos, dead feeds, and the
-tag-only-repo trap where a project publishes tags but no Releases), then fetched
-live, and the match rule is run over real items with the result shown. All of it
-is instant and free.
-
-`stop_after` ends a watch once it has said its piece — 1 for a season releasing,
-0 for an ongoing condition — counted across every source in one plan via
-`watch_group`, so two sources answering one question stop together.
 
 ## Knowing whether it is working
 

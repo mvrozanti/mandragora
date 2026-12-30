@@ -407,9 +407,9 @@ def inbox_drop(body: dict) -> dict:
 
 
 class PinnedHTTPS(http.client.HTTPSConnection):
-    def __init__(self, host: str, addr: str):
+    def __init__(self, host: str, addr: str, timeout: float = 20):
         tls = ssl.create_default_context()
-        super().__init__(host, 443, timeout=20, context=tls)
+        super().__init__(host, 443, timeout=timeout, context=tls)
         self.tls = tls
         self.addr = addr
 
@@ -424,7 +424,8 @@ def watch_call(method: str, rest: str, query: str, body: bytes | None) -> tuple[
     addr = vps_ip()
     if not addr:
         raise OSError("no vps address in the tailnet manifest")
-    conn = PinnedHTTPS(WATCH_HOST, addr)
+    # A sentence becomes a watch through this desktop's own model, asked at most twice (see complete).
+    conn = PinnedHTTPS(WATCH_HOST, addr, timeout=175 if rest == "api/compose/quick" else 20)
     try:
         path = f"{WATCH_PREFIX}/{rest}" + (f"?{query}" if query else "")
         headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
@@ -433,6 +434,20 @@ def watch_call(method: str, rest: str, query: str, body: bytes | None) -> tuple[
         conn.request(method, path, body=body, headers=headers)
         response = conn.getresponse()
         return response.status, response.read(), response.getheader("Content-Type") or "application/json"
+    finally:
+        conn.close()
+
+
+def complete(body: dict, client: str) -> tuple[int, dict]:
+    # phone-ask also runs a shell, so its port stays closed to the VPS; only this one call goes through.
+    if client not in {"127.0.0.1", "::1", vps_ip()}:
+        return 403, {"error": "only watch asks for this"}
+    conn = http.client.HTTPConnection("127.0.0.1", PORTS["ask"], timeout=80)
+    try:
+        wanted = {key: str(body.get(key) or "") for key in ("system", "prompt")}
+        conn.request("POST", "/api/complete", body=json.dumps(wanted), headers={"Content-Type": "application/json"})
+        response = conn.getresponse()
+        return response.status, json.loads(response.read())
     finally:
         conn.close()
 
@@ -3064,6 +3079,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(mail_read(body))
             elif url.path == "/api/kill":
                 self.send_json(kill_unit(body))
+            elif url.path == "/api/complete":
+                status, answer = complete(body, self.client_address[0])
+                self.send_json(answer, status)
             elif url.path == "/api/gpu/free":
                 self.send_json(gpu_free(body))
             elif url.path == "/api/phone/audit":
