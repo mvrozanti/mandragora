@@ -3,6 +3,7 @@
 let
   guard = pkgs.writers.writePython3Bin "memory-guard" {
     flakeIgnore = [
+      "E203"
       "E501"
       "W503"
     ];
@@ -21,8 +22,6 @@ in
     description = "Stop the newest heavy job before the machine runs out of memory";
     wantedBy = [ "multi-user.target" ];
     environment = {
-      # Long runs that must outlive newer work: stopped only when nothing else is left.
-      MEMORY_GUARD_LAST = "btc-pipeline.service";
       MEMORY_GUARD_NOTIFY = "${notify}/bin/mandragora-notify";
       MANDRAGORA_NOTIFY_DESKTOP = "1";
       MANDRAGORA_NOTIFY_SOURCE = "memory";

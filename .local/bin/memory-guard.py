@@ -3,21 +3,29 @@
 Per-job limits cannot do this: each one bounds a single job, and several jobs
 that all respect theirs still add up to more than the machine has. This looks at
 the total, and picks by age: the job that was here first keeps running.
+
+No program, project or service is named here, and none may be added: a list of
+names protects yesterday's programs and needs upkeep for every new one. What may
+be stopped follows from what the kernel and systemd know about any process: when
+it started, what it holds, whether it has a window, whether someone is typing in it.
 """
 
 import ctypes
 import os
 import re
 import signal
+import socket
+import struct
 import subprocess
 import sys
+import termios
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 PROC = Path(os.environ.get("MEMORY_GUARD_PROC", "/proc"))
 CGROUPS = Path(os.environ.get("MEMORY_GUARD_CGROUPS", "/sys/fs/cgroup"))
-TRANSIENT = Path(os.environ.get("MEMORY_GUARD_TRANSIENT", "/run/user/1000/systemd/transient"))
+RUN = Path(os.environ.get("MEMORY_GUARD_RUN", "/run"))
 LOW_PCT = float(os.environ.get("MEMORY_GUARD_LOW_PCT", "5"))
 CRITICAL_PCT = float(os.environ.get("MEMORY_GUARD_CRITICAL_PCT", "3"))
 STALL_PCT = float(os.environ.get("MEMORY_GUARD_STALL_PCT", "20"))
@@ -25,17 +33,15 @@ STALL_AVAIL_PCT = float(os.environ.get("MEMORY_GUARD_STALL_AVAIL_PCT", "10"))
 MIN_JOB_MB = float(os.environ.get("MEMORY_GUARD_MIN_JOB_MB", "512"))
 GRACE = float(os.environ.get("MEMORY_GUARD_GRACE_SEC", "3"))
 SETTLE = float(os.environ.get("MEMORY_GUARD_SETTLE_SEC", "5"))
-LAST = set(os.environ.get("MEMORY_GUARD_LAST", "").split())
+STARTUP = float(os.environ.get("MEMORY_GUARD_STARTUP_SEC", "60"))
 ONLY = os.environ.get("MEMORY_GUARD_ONLY", "")
 NOTIFY = os.environ.get("MEMORY_GUARD_NOTIFY", "")
 QUIET_AFTER_EMPTY = 600
 
 TICKS = os.sysconf("SC_CLK_TCK")
-UNIT = re.compile(r"/user@\d+\.service/(?:.*/)?([^/]+\.(?:scope|service))$")
-PANE = re.compile(r"/app\.slice/((?:tmux-spawn|kitty)-[^/]+\.scope)$")
-WORKERS = re.compile(r"/system\.slice/(nix-daemon|ollama)\.service$")
-ANCHORS = {"claude", "tmux: server", "kitty", ".kitty-wrapped"}
-APP = re.compile(r"steam|^reaper$|^wine|^pv-|pressure-vessel|proton|\.exe$|Hyprland|firefox", re.I)
+USER_MANAGER = re.compile(r"^/user\.slice/user-\d+\.slice/user@(\d+)\.service/")
+UNIT = re.compile(r"^/?(?:[^/]+\.slice/)*([^/]+\.(?:service|scope))(?=/|$)")
+DISPLAY = re.compile(r"/wayland-[^/]*$|/\.X11-unix/X\d+$")
 EXPENDABLE_ADJ = 500
 
 
@@ -43,6 +49,10 @@ EXPENDABLE_ADJ = 500
 class Proc:
     pid: int
     ppid: int
+    pgrp: int
+    sid: int
+    tty: int
+    tpgid: int
     comm: str
     start: int
     cgroup: str
@@ -60,10 +70,6 @@ class Job:
     def mb(self):
         return sum(p.mb for p in self.procs)
 
-    @property
-    def last_resort(self):
-        return self.name in LAST
-
 
 def read_proc(pid):
     base = PROC / str(pid)
@@ -78,7 +84,10 @@ def read_proc(pid):
     )
     cgroup = (base / "cgroup").read_text().strip().rpartition("::")[2]
     adj = int((base / "oom_score_adj").read_text())
-    return Proc(int(pid), int(fields[1]), head.partition("(")[2], int(fields[19]), cgroup, held / 1024, adj)
+    ppid, pgrp, sid, tty, tpgid = map(int, fields[1:6])
+    return Proc(
+        int(pid), ppid, pgrp, sid, tty, tpgid, head.partition("(")[2], int(fields[19]), cgroup, held / 1024, adj
+    )
 
 
 def processes():
@@ -104,35 +113,102 @@ def command(tree):
     return (text or proc.comm)[:70]
 
 
-def derivation(tree):
-    for proc in tree:
+def open_files(proc):
+    base = PROC / str(proc.pid) / "fd"
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return
+    for name in names:
         try:
-            env = (PROC / str(proc.pid) / "environ").read_bytes()
+            yield name, os.readlink(base / name)
         except OSError:
             continue
-        built = re.search(rb"(?:^|\0)name=([^\0]+)", env)
-        if built:
-            return built.group(1).decode(errors="replace")
-    return command(tree)
 
 
-def kept_alive(cgroup):
-    """Desktop apps and the session carry systemd's own "avoid" mark."""
+def sockets(proc):
+    return {int(link[8:-1]) for _, link in open_files(proc) if link.startswith("socket:[")}
+
+
+def unix_connections():
+    """(own inode, path, peer inode) of every connected unix socket, from the kernel's sock_diag."""
+    dump, established, name_and_peer = 0x301, 1 << 1, 1 | 4
+    request = struct.pack("=BBHIIIII", socket.AF_UNIX, 0, 0, established, 0, name_and_peer, 0xFFFFFFFF, 0xFFFFFFFF)
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 4) as link:
+        link.settimeout(2)
+        link.send(struct.pack("=IHHII", 16 + len(request), 20, dump, 1, 0) + request)
+        while True:
+            data = link.recv(1 << 18)
+            while len(data) >= 16:
+                size, kind = struct.unpack_from("=IH", data)
+                if kind == 3:
+                    return
+                if kind == 2:
+                    raise OSError("sock_diag refused the request")
+                inode, path, peer, at = struct.unpack_from("=I", data, 20)[0], "", 0, 32
+                while at + 4 <= size:
+                    length, attr = struct.unpack_from("=HH", data, at)
+                    if attr == 0:
+                        path = data[at + 4 : at + length].strip(b"\0").decode(errors="replace")
+                    elif attr == 2:
+                        peer = struct.unpack_from("=I", data, at + 4)[0]
+                    at += max(4, (length + 3) & ~3)
+                yield inode, path, peer
+                data = data[(size + 3) & ~3 :]
+
+
+def on_the_desktop(cgroup):
+    """The login session: the display server and what it cannot live without."""
+    return "/session.slice/" in cgroup or (cgroup.startswith("/user.slice/") and not USER_MANAGER.match(cgroup))
+
+
+def window_sockets(procs):
+    """Client ends of connections to the login's own display; a headless display of some job does not count."""
     try:
-        return "user.oomd_avoid" in os.listxattr(CGROUPS / cgroup.lstrip("/"))
+        links = [(own, peer) for own, path, peer in unix_connections() if DISPLAY.search(path)]
+    except OSError as error:
+        print(f"memory-guard: cannot tell which programs have a window: {error}", file=sys.stderr, flush=True)
+        return set()
+    served = set().union(*(sockets(p) for p in procs.values() if on_the_desktop(p.cgroup)))
+    return {peer for own, peer in links if own in served}
+
+
+def takes_keys(proc):
+    """Its input is its terminal and it reads key by key, as an editor, a prompt or a chat does; a job never does."""
+    path = PROC / str(proc.pid) / "fd/0"
+    try:
+        if os.stat(path).st_rdev != proc.tty:
+            return False
+        handle = os.open(path, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
     except OSError:
         return False
-
-
-def stoppable(cgroup, name, procs):
-    """A caged job, a one-off started with systemd-run, or a service declared expendable."""
-    if name.startswith("app-") or kept_alive(cgroup) or any(APP.search(p.comm) for p in procs):
+    try:
+        return not termios.tcgetattr(handle)[3] & termios.ICANON
+    except termios.error:
         return False
-    return (
-        "/heavy.slice/" in cgroup
-        or (TRANSIENT / name).exists()
-        or all(p.adj >= EXPENDABLE_ADJ for p in procs)
-    )
+    finally:
+        os.close(handle)
+
+
+def hosted_terminals(proc):
+    for name, link in open_files(proc):
+        if link.endswith("ptmx"):
+            try:
+                info = (PROC / str(proc.pid) / "fdinfo" / name).read_text()
+            except OSError:
+                continue
+            index = re.search(r"^tty-index:\s+(\d+)", info, re.M)
+            if index:
+                minor = int(index.group(1))
+                yield (minor & 0xFF) | 136 << 8 | (minor & ~0xFF) << 12
+
+
+def ancestors(proc, members):
+    seen = set()
+    while proc.ppid in members and proc.ppid not in seen:
+        seen.add(proc.ppid)
+        proc = members[proc.ppid]
+        yield proc
 
 
 def subtree(root, children):
@@ -144,47 +220,106 @@ def subtree(root, children):
     return out
 
 
-def jobs(procs):
-    """Everything that may be stopped. Apps, games, services, shells and Claude sessions are not in it."""
-    found, units = [], {}
+def in_use(members):
+    """Programs someone is typing in, and the shells that handed them (or a running command) the terminal."""
+    out = set()
+    for proc in members.values():
+        if proc.tty and proc.sid in members and proc.pgrp == proc.tpgid:
+            if takes_keys(proc):
+                out.add(proc.pid)
+            out.update(p.pid for p in ancestors(proc, members) if p.tty == proc.tty and p.pgrp != p.tpgid)
+    return out
+
+
+def unit_of(cgroup):
+    """(its cgroup, its name, the user whose manager runs it or None) for a unit that is not the desktop itself."""
+    manager = USER_MANAGER.match(cgroup)
+    at = manager.end() if manager else 0
+    unit = UNIT.match(cgroup[at:])
+    if not unit or unit.group(1) == "init.scope" or on_the_desktop(cgroup):
+        return None
+    return cgroup[: at + unit.end()], unit.group(1), manager and manager.group(1)
+
+
+def one_off(name, uid):
+    """Started by a command and not by the configuration. Containers have a manager of their own."""
+    base = RUN / f"user/{uid}" if uid else RUN
+    try:
+        return "Delegate=yes" not in (base / "systemd/transient" / name).read_text(errors="replace")
+    except OSError:
+        return False
+
+
+def spared(cgroup):
+    """systemd's own "avoid" mark."""
+    try:
+        return "user.oomd_avoid" in os.listxattr(CGROUPS / cgroup.lstrip("/"))
+    except OSError:
+        return False
+
+
+def jobs_in(unit, members, windows, elsewhere):
+    cgroup, name, uid = unit
+    procs = members.values()
+    whole = "/heavy.slice/" in cgroup or one_off(name, uid) or all(p.adj >= EXPENDABLE_ADJ for p in procs)
+    if spared(cgroup) or not (whole or name.endswith(".service")):
+        return []
+
     children = {}
-    for proc in procs.values():
-        parent = procs.get(proc.ppid)
-        if parent and parent.cgroup == proc.cgroup:
+    for proc in procs:
+        if proc.ppid in members:
             children.setdefault(proc.ppid, []).append(proc)
 
-    for proc in procs.values():
-        parent = procs.get(proc.ppid)
-        inside = parent and parent.cgroup == proc.cgroup
-        worker = WORKERS.search(proc.cgroup)
-        if worker:
-            if inside and parent.ppid == 1:
-                tree = subtree(proc, children)
-                what = derivation(tree) if worker.group(1) == "nix-daemon" else command(tree)
-                found.append(Job(f"{worker.group(1)}: {what}", proc.start, tree))
-        elif PANE.search(proc.cgroup):
-            if not inside:
-                continue
-            tree = subtree(proc, children)
-            above = procs.get(parent.ppid)
-            anchored = parent.comm in ANCHORS or not above or above.cgroup != proc.cgroup
-            if anchored and not any(p.comm in ANCHORS or APP.search(p.comm) for p in tree):
-                found.append(Job(command(tree), proc.start, tree))
-        elif UNIT.search(proc.cgroup):
-            units.setdefault(proc.cgroup, []).append(proc)
+    typing = in_use(members)
+    shown = {p.pid for p in procs if windows and not windows.isdisjoint(sockets(p))}
+    if shown and not typing:
+        return []
+    watched = elsewhere | {members[pid].tty for pid in typing}
+    stays = typing | {p.pid for p in procs if p.adj < 0 or not watched.isdisjoint(hosted_terminals(p))}
+    for pid in shown:
+        stays.update(p.pid for p in subtree(members[pid], children))
+    if not whole:
+        born = min(p.start for p in procs)
+        stays.update(p.pid for p in procs if p.start - born <= STARTUP * TICKS)
+    if whole and not stays:
+        return [Job(f"{name} ({command(procs)})", min(p.start for p in procs), list(procs))]
 
-    for cgroup, members in units.items():
-        name = UNIT.search(cgroup).group(1)
-        if stoppable(cgroup, name, members):
-            label = f"{name} ({command(members)})" if name.startswith("run-") else name
-            found.append(Job(label, min(p.start for p in members), members))
+    for pid in list(stays):
+        stays.update(p.pid for p in ancestors(members[pid], members))
+    found = []
+    for proc in procs:
+        if proc.pid not in stays and (proc.ppid not in members or proc.ppid in stays):
+            tree = subtree(proc, children)
+            what = command(tree)
+            found.append(Job(what if whole else f"{name} ({what})", proc.start, tree))
+    return found
+
+
+def jobs(procs):
+    """Everything that may be stopped: work that was started, as opposed to what is open or always on.
+
+    A one-off, caged or self-declared expendable unit is a job as a whole. Where someone sits at a terminal, the
+    commands below it are the jobs. In a service, what it started long after its own start is a job (a build it was
+    asked for, a model it loaded) and the service itself stays.
+    """
+    units = {}
+    for proc in procs.values():
+        unit = unit_of(proc.cgroup)
+        if unit:
+            units.setdefault(unit, {})[proc.pid] = proc
+    heavy = {u: members for u, members in units.items() if sum(p.mb for p in members.values()) >= MIN_JOB_MB}
+    windows = window_sockets(procs) if heavy else set()
+    found = []
+    for unit, members in heavy.items():
+        elsewhere = {p.tty for p in procs.values() if p.tty and p.pid not in members}
+        found += jobs_in(unit, members, windows, elsewhere)
     return found
 
 
 def ranked(all_jobs):
-    """Newest first; jobs named in MEMORY_GUARD_LAST only once nothing else is left."""
+    """Newest first, whatever it is."""
     heavy = [j for j in all_jobs if j.mb >= MIN_JOB_MB and (not ONLY or ONLY in j.name)]
-    return sorted(heavy, key=lambda j: (j.last_resort, -j.start))
+    return sorted(heavy, key=lambda j: -j.start)
 
 
 def available_pct():
@@ -307,8 +442,7 @@ def show():
     order = ranked(jobs(processes()))
     print(f"{available_pct():.0f}% of memory available; stops at {LOW_PCT:.0f}%")
     for place, job in enumerate(order, 1):
-        note = "  [only if nothing else is left]" if job.last_resort else ""
-        print(f"{place}. {job.name}  {job.mb / 1024:.1f} GB, running for {age(job)}{note}")
+        print(f"{place}. {job.name}  {job.mb / 1024:.1f} GB, running for {age(job)}")
     if not order:
         print("no heavy job is running")
 
