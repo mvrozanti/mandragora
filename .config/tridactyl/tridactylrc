@@ -89,6 +89,7 @@ blacklistadd slither.com
 blacklistadd chatgpt.com
 blacklistadd web.whatsapp.com
 blacklistadd teams.microsoft.com
+blacklistadd music.mvr.ac
 
 bind <C-e> fillcmdline tab
 bind <C-1> open https://chess.com
