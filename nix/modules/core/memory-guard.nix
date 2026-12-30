@@ -1,21 +1,31 @@
 { pkgs, ... }:
 
 let
+  procfs = pkgs.callPackage ../../pkgs/procfs { };
+  source = builtins.readFile ../../../.local/bin/memory-guard.py;
+
   guard = pkgs.writers.writePython3Bin "memory-guard" {
+    libraries = [ procfs ];
     flakeIgnore = [
       "E203"
       "E501"
       "W503"
     ];
-  } (builtins.readFile ../../../.local/bin/memory-guard.py);
+  } source;
 
   tested =
     pkgs.runCommand "memory-guard" { }
-      "${pkgs.python3}/bin/python3 ${../../../.local/bin/memory-guard-test.py} ${../../../.local/bin/memory-guard.py} && ln -s ${guard} $out";
+      "${
+        pkgs.python3.withPackages (_: [ procfs ])
+      }/bin/python3 ${../../../.local/bin/memory-guard-test.py} ${../../../.local/bin/memory-guard.py} && ln -s ${guard} $out";
 
   notify = import ../../pkgs/mandragora-notify.nix { inherit pkgs; };
 in
 {
+  # The guard asks the kernel who has a window. Loading the module for that on demand would need memory at the very
+  # moment there is none.
+  boot.kernelModules = [ "unix_diag" ];
+
   environment.systemPackages = [ tested ];
 
   systemd.services.memory-guard = {

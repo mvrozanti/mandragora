@@ -103,7 +103,7 @@ antipattern; the story lives in memory or the vault.
 - **Don't** assume X11 tools, root daemons or interactive sudo — **do** stay on Wayland, prefer user services, know which sudo calls are passwordless (`sudo -v` never works in the harness). ×11
 - **Don't** forget the wiped root — **do** persist any state you touch and check it survives a reboot. ×4 (R5)
 - **Don't** hard-code volatile specifics (store paths, `~/.local/bin/x`, `/home/m`, the current model name, hex colours) — **do** use `writeShellScriptBin`, one source of truth, the theme palette. ×13 (R20)
-- **Don't** name programs, projects or services in a rule that protects the whole machine, not even as one exception — **do** decide from facts any process has (age, memory, window, terminal, systemd marks) and test with random names. ×2 (feedback_generic_rules_no_program_names)
+- **Don't** name programs, projects or services in a rule that protects the whole machine, not even as one exception — **do** decide from facts any process has (age, memory, window, terminal, systemd marks), hand the deciding code no names, and prove the tests catch a named exception by adding one to a copy. ×2 (feedback_generic_rules_no_program_names)
 - **Don't** leave a first-run wizard or onboarding dialog — **do** suppress it declaratively in the same commit. (feedback_new_gui_program_first_run_check, R8)
 - **Don't** touch disks, boot, firewall or SSH without a confirmed target and a rollback path. ×5
 - **Don't** expect an audit allowlist edit to reach the pre-commit hook before a rebuild. (feedback_audit_allowlist_needs_rebuild)

@@ -8,6 +8,10 @@ No program, project or service is named here, and none may be added: a list of
 names protects yesterday's programs and needs upkeep for every new one. What may
 be stopped follows from what the kernel and systemd know about any process: when
 it started, what it holds, whether it has a window, whether someone is typing in it.
+
+So the work is split. survey() reads the machine and turns every unit into plain
+facts. choose() and queue() decide, and are handed no name at all. Names come back
+only in the message. The tests hold all three to that.
 """
 
 import ctypes
@@ -20,29 +24,41 @@ import subprocess
 import sys
 import termios
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
-PROC = Path(os.environ.get("MEMORY_GUARD_PROC", "/proc"))
-CGROUPS = Path(os.environ.get("MEMORY_GUARD_CGROUPS", "/sys/fs/cgroup"))
-RUN = Path(os.environ.get("MEMORY_GUARD_RUN", "/run"))
-LOW_PCT = float(os.environ.get("MEMORY_GUARD_LOW_PCT", "5"))
-CRITICAL_PCT = float(os.environ.get("MEMORY_GUARD_CRITICAL_PCT", "3"))
-STALL_PCT = float(os.environ.get("MEMORY_GUARD_STALL_PCT", "20"))
-STALL_AVAIL_PCT = float(os.environ.get("MEMORY_GUARD_STALL_AVAIL_PCT", "10"))
-MIN_JOB_MB = float(os.environ.get("MEMORY_GUARD_MIN_JOB_MB", "512"))
-GRACE = float(os.environ.get("MEMORY_GUARD_GRACE_SEC", "3"))
-SETTLE = float(os.environ.get("MEMORY_GUARD_SETTLE_SEC", "5"))
-STARTUP = float(os.environ.get("MEMORY_GUARD_STARTUP_SEC", "60"))
-ONLY = os.environ.get("MEMORY_GUARD_ONLY", "")
+import procfs
+
+PROC = Path("/proc")
+CGROUPS = Path("/sys/fs/cgroup")
+RUN = Path("/run")
 NOTIFY = os.environ.get("MEMORY_GUARD_NOTIFY", "")
-QUIET_AFTER_EMPTY = 600
+
+LOW_PCT = 5
+CRITICAL_PCT = 3
+STALL_PCT = 20
+STALL_AVAIL_PCT = 10
+MIN_JOB_MB = 512
+GRACE_SEC = 3
+SETTLE_SEC = 5
+STARTUP_SEC = 60
+QUIET_AFTER_EMPTY_SEC = 600
+EXPENDABLE_ADJ = 500
 
 TICKS = os.sysconf("SC_CLK_TCK")
 USER_MANAGER = re.compile(r"^/user\.slice/user-\d+\.slice/user@(\d+)\.service/")
 UNIT = re.compile(r"^/?(?:[^/]+\.slice/)*([^/]+\.(?:service|scope))(?=/|$)")
 DISPLAY = re.compile(r"/wayland-[^/]*$|/\.X11-unix/X\d+$")
-EXPENDABLE_ADJ = 500
+
+SOCK_DIAG = 4
+SOCK_DIAG_BY_FAMILY = 20
+NLMSG_ERROR, NLMSG_DONE = 2, 3
+NLM_F_REQUEST, NLM_F_DUMP = 0x1, 0x300
+TCP_ESTABLISHED = 1
+UDIAG_SHOW_NAME, UDIAG_SHOW_PEER = 0x1, 0x4
+UNIX_DIAG_NAME, UNIX_DIAG_PEER = 0, 2
+NLMSG_HEADER, UNIX_DIAG_MESSAGE = 16, 16
+PTY_SLAVE_MAJOR = 136
 
 
 @dataclass
@@ -53,64 +69,68 @@ class Proc:
     sid: int
     tty: int
     tpgid: int
-    comm: str
     start: int
-    cgroup: str
     mb: float
-    adj: int = 0
+    adj: int
+
+
+@dataclass
+class Unit:
+    """A systemd unit as the choice sees it."""
+
+    by_hand: bool  # started by a command, caged, or marked expendable: one job as a whole
+    procs: dict[int, Proc]
+    typing: set[int]  # someone is at the keyboard
+    shown: set[int]  # has a window
+    hosts: set[int]  # runs terminals that others sit at
 
 
 @dataclass
 class Job:
     name: str
-    start: int
-    procs: list = field(default_factory=list)
+    procs: list[Proc]
 
     @property
     def mb(self):
-        return sum(p.mb for p in self.procs)
+        return held(self.procs)
+
+    @property
+    def start(self):
+        return began(self.procs)
 
 
 def read_proc(pid):
     base = PROC / str(pid)
-    stat = (base / "stat").read_text(errors="replace")
-    head, _, tail = stat.rpartition(")")
-    fields = tail.split()
-    held = sum(
-        int(kb)
-        for kb in re.findall(
-            r"^(?:RssAnon|RssShmem|VmSwap):\s+(\d+)", (base / "status").read_text(errors="replace"), re.M
-        )
-    )
-    cgroup = (base / "cgroup").read_text().strip().rpartition("::")[2]
-    adj = int((base / "oom_score_adj").read_text())
+    fields = procfs.stat(base)[1]
     ppid, pgrp, sid, tty, tpgid = map(int, fields[1:6])
-    return Proc(
-        int(pid), ppid, pgrp, sid, tty, tpgid, head.partition("(")[2], int(fields[19]), cgroup, held / 1024, adj
-    )
+    adj = int((base / "oom_score_adj").read_text())
+    return Proc(int(pid), ppid, pgrp, sid, tty, tpgid, int(fields[19]), procfs.held_kib(base) / 1024, adj)
 
 
 def processes():
-    out = {}
+    """({pid: process}, {pid: cgroup})"""
+    procs, cgroups = {}, {}
     for entry in os.listdir(PROC):
         if entry.isdigit():
             try:
-                out[int(entry)] = read_proc(entry)
+                proc, cgroup = read_proc(entry), procfs.cgroup(PROC / entry)
             except (OSError, IndexError, ValueError):
                 continue
-    return out
+            procs[proc.pid], cgroups[proc.pid] = proc, cgroup
+    return procs, cgroups
 
 
 def command(tree):
     """What the job is, told by its biggest process: store paths and wrappers cut away."""
-    proc = max(tree, key=lambda p: p.mb)
+    base = PROC / str(max(tree, key=lambda p: p.mb).pid)
     try:
-        raw = (PROC / str(proc.pid) / "cmdline").read_bytes()
-    except OSError:
-        raw = b""
+        raw = (base / "cmdline").read_bytes()
+        comm = procfs.stat(base)[0]
+    except (OSError, ValueError, IndexError):
+        raw, comm = b"", "?"
     words = raw.decode(errors="replace").replace("\0", " ").split()
     text = " ".join(w.rpartition("/")[2] or w for w in words)
-    return (text or proc.comm)[:70]
+    return (text or comm)[:70]
 
 
 def open_files(proc):
@@ -132,25 +152,28 @@ def sockets(proc):
 
 def unix_connections():
     """(own inode, path, peer inode) of every connected unix socket, from the kernel's sock_diag."""
-    dump, established, name_and_peer = 0x301, 1 << 1, 1 | 4
-    request = struct.pack("=BBHIIIII", socket.AF_UNIX, 0, 0, established, 0, name_and_peer, 0xFFFFFFFF, 0xFFFFFFFF)
-    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 4) as link:
+    flags, wanted = NLM_F_REQUEST | NLM_F_DUMP, UDIAG_SHOW_NAME | UDIAG_SHOW_PEER
+    anyone = 0xFFFFFFFF
+    request = struct.pack("=BBHIIIII", socket.AF_UNIX, 0, 0, 1 << TCP_ESTABLISHED, 0, wanted, anyone, anyone)
+    header = struct.pack("=IHHII", NLMSG_HEADER + len(request), SOCK_DIAG_BY_FAMILY, flags, 1, 0)
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, SOCK_DIAG) as link:
         link.settimeout(2)
-        link.send(struct.pack("=IHHII", 16 + len(request), 20, dump, 1, 0) + request)
+        link.send(header + request)
         while True:
             data = link.recv(1 << 18)
-            while len(data) >= 16:
+            while len(data) >= NLMSG_HEADER:
                 size, kind = struct.unpack_from("=IH", data)
-                if kind == 3:
+                if kind == NLMSG_DONE:
                     return
-                if kind == 2:
+                if kind == NLMSG_ERROR:
                     raise OSError("sock_diag refused the request")
-                inode, path, peer, at = struct.unpack_from("=I", data, 20)[0], "", 0, 32
+                inode = struct.unpack_from("=I", data, NLMSG_HEADER + 4)[0]
+                path, peer, at = "", 0, NLMSG_HEADER + UNIX_DIAG_MESSAGE
                 while at + 4 <= size:
                     length, attr = struct.unpack_from("=HH", data, at)
-                    if attr == 0:
+                    if attr == UNIX_DIAG_NAME:
                         path = data[at + 4 : at + length].strip(b"\0").decode(errors="replace")
-                    elif attr == 2:
+                    elif attr == UNIX_DIAG_PEER:
                         peer = struct.unpack_from("=I", data, at + 4)[0]
                     at += max(4, (length + 3) & ~3)
                 yield inode, path, peer
@@ -162,14 +185,14 @@ def on_the_desktop(cgroup):
     return "/session.slice/" in cgroup or (cgroup.startswith("/user.slice/") and not USER_MANAGER.match(cgroup))
 
 
-def window_sockets(procs):
+def window_sockets(procs, cgroups):
     """Client ends of connections to the login's own display; a headless display of some job does not count."""
     try:
         links = [(own, peer) for own, path, peer in unix_connections() if DISPLAY.search(path)]
     except OSError as error:
         print(f"memory-guard: cannot tell which programs have a window: {error}", file=sys.stderr, flush=True)
         return set()
-    served = set().union(*(sockets(p) for p in procs.values() if on_the_desktop(p.cgroup)))
+    served = set().union(*(sockets(p) for p in procs.values() if on_the_desktop(cgroups[p.pid])))
     return {peer for own, peer in links if own in served}
 
 
@@ -200,7 +223,7 @@ def hosted_terminals(proc):
             index = re.search(r"^tty-index:\s+(\d+)", info, re.M)
             if index:
                 minor = int(index.group(1))
-                yield (minor & 0xFF) | 136 << 8 | (minor & ~0xFF) << 12
+                yield (minor & 0xFF) | PTY_SLAVE_MAJOR << 8 | (minor & ~0xFF) << 12
 
 
 def ancestors(proc, members):
@@ -232,7 +255,7 @@ def in_use(members):
 
 
 def unit_of(cgroup):
-    """(its cgroup, its name, the user whose manager runs it or None) for a unit that is not the desktop itself."""
+    """(its cgroup, its name, the user whose manager runs it or None), or None for the desktop itself."""
     manager = USER_MANAGER.match(cgroup)
     at = manager.end() if manager else 0
     unit = UNIT.match(cgroup[at:])
@@ -258,68 +281,81 @@ def spared(cgroup):
         return False
 
 
-def jobs_in(unit, members, windows, elsewhere):
-    cgroup, name, uid = unit
-    procs = members.values()
-    whole = "/heavy.slice/" in cgroup or one_off(name, uid) or all(p.adj >= EXPENDABLE_ADJ for p in procs)
-    if spared(cgroup) or not (whole or name.endswith(".service")):
-        return []
+def survey(procs, cgroups):
+    """({key: unit}, {key: name}) of every unit big enough to matter that something may be taken from."""
+    found = {}
+    for pid, cgroup in cgroups.items():
+        unit = unit_of(cgroup)
+        if unit:
+            found.setdefault(unit, {})[pid] = procs[pid]
+    heavy = {unit: members for unit, members in found.items() if held(members.values()) >= MIN_JOB_MB}
+    windows = window_sockets(procs, cgroups) if heavy else set()
 
+    units, names = {}, {}
+    for key, ((cgroup, name, uid), members) in enumerate(heavy.items()):
+        expendable = all(p.adj >= EXPENDABLE_ADJ for p in members.values())
+        by_hand = "/heavy.slice/" in cgroup or one_off(name, uid) or expendable
+        if spared(cgroup) or not (by_hand or name.endswith(".service")):
+            continue
+        typing = in_use(members)
+        sat_at = {p.tty for p in procs.values() if p.tty and p.pid not in members} | {members[p].tty for p in typing}
+        shown = {pid for pid, p in members.items() if windows and not windows.isdisjoint(sockets(p))}
+        hosts = {pid for pid, p in members.items() if not sat_at.isdisjoint(hosted_terminals(p))}
+        units[key], names[key] = Unit(by_hand, members, typing, shown, hosts), name
+    return units, names
+
+
+def held(tree):
+    return sum(p.mb for p in tree)
+
+
+def began(tree):
+    return min(p.start for p in tree)
+
+
+def choose(unit):
+    """The jobs in a unit, each a list of processes: work that was started, not what is open or always on.
+
+    A unit started by hand is a job as a whole. Where someone sits at a terminal, the commands below it are the jobs.
+    In a service, what it started long after its own start is a job (a build it was asked for, a model it loaded) and
+    the service itself stays.
+    """
+    procs = unit.procs
+    if unit.shown and not unit.typing:
+        return []
     children = {}
-    for proc in procs:
-        if proc.ppid in members:
+    for proc in procs.values():
+        if proc.ppid in procs:
             children.setdefault(proc.ppid, []).append(proc)
 
-    typing = in_use(members)
-    shown = {p.pid for p in procs if windows and not windows.isdisjoint(sockets(p))}
-    if shown and not typing:
-        return []
-    watched = elsewhere | {members[pid].tty for pid in typing}
-    stays = typing | {p.pid for p in procs if p.adj < 0 or not watched.isdisjoint(hosted_terminals(p))}
-    for pid in shown:
-        stays.update(p.pid for p in subtree(members[pid], children))
-    if not whole:
-        born = min(p.start for p in procs)
-        stays.update(p.pid for p in procs if p.start - born <= STARTUP * TICKS)
-    if whole and not stays:
-        return [Job(f"{name} ({command(procs)})", min(p.start for p in procs), list(procs))]
+    stays = unit.typing | unit.hosts | {p.pid for p in procs.values() if p.adj < 0}
+    for pid in unit.shown:
+        stays.update(p.pid for p in subtree(procs[pid], children))
+    if not unit.by_hand:
+        born = began(procs.values())
+        stays.update(p.pid for p in procs.values() if p.start - born <= STARTUP_SEC * TICKS)
+    elif not stays:
+        return [list(procs.values())]
 
     for pid in list(stays):
-        stays.update(p.pid for p in ancestors(members[pid], members))
-    found = []
-    for proc in procs:
-        if proc.pid not in stays and (proc.ppid not in members or proc.ppid in stays):
-            tree = subtree(proc, children)
-            what = command(tree)
-            found.append(Job(what if whole else f"{name} ({what})", proc.start, tree))
-    return found
+        stays.update(p.pid for p in ancestors(procs[pid], procs))
+    tops = [p for p in procs.values() if p.pid not in stays and (p.ppid not in procs or p.ppid in stays)]
+    return [subtree(top, children) for top in tops]
 
 
-def jobs(procs):
-    """Everything that may be stopped: work that was started, as opposed to what is open or always on.
-
-    A one-off, caged or self-declared expendable unit is a job as a whole. Where someone sits at a terminal, the
-    commands below it are the jobs. In a service, what it started long after its own start is a job (a build it was
-    asked for, a model it loaded) and the service itself stays.
-    """
-    units = {}
-    for proc in procs.values():
-        unit = unit_of(proc.cgroup)
-        if unit:
-            units.setdefault(unit, {})[proc.pid] = proc
-    heavy = {u: members for u, members in units.items() if sum(p.mb for p in members.values()) >= MIN_JOB_MB}
-    windows = window_sockets(procs) if heavy else set()
-    found = []
-    for unit, members in heavy.items():
-        elsewhere = {p.tty for p in procs.values() if p.tty and p.pid not in members}
-        found += jobs_in(unit, members, windows, elsewhere)
-    return found
+def queue(units):
+    """[(unit key, job)] in the order they go: newest first, whatever it is."""
+    found = [(key, tree) for key, unit in units.items() for tree in choose(unit) if held(tree) >= MIN_JOB_MB]
+    return sorted(found, key=lambda job: -began(job[1]))
 
 
-def ranked(all_jobs):
-    """Newest first, whatever it is."""
-    heavy = [j for j in all_jobs if j.mb >= MIN_JOB_MB and (not ONLY or ONLY in j.name)]
-    return sorted(heavy, key=lambda j: -j.start)
+def in_line():
+    units, names = survey(*processes())
+    out = []
+    for key, tree in queue(units):
+        part = units[key].by_hand and len(tree) < len(units[key].procs)
+        out.append(Job(command(tree) if part else f"{names[key]} ({command(tree)})", tree))
+    return out
 
 
 def available_pct():
@@ -382,7 +418,7 @@ def stop(job):
         return alive
 
     send(signal.SIGTERM)
-    deadline = time.monotonic() + GRACE
+    deadline = time.monotonic() + GRACE_SEC
     while time.monotonic() < deadline and available_pct() >= CRITICAL_PCT / 2:
         if not send(0):
             break
@@ -404,19 +440,24 @@ def notify(text):
         )
 
 
-def relieve(avail):
-    order = ranked(jobs(processes()))
-    if not order:
-        return None
-    job = order[0]
+def report(line, avail):
+    job = line[0]
     text = (
         f"Memory was running out ({avail:.0f}% free), so the newest heavy job was stopped: "
         f"{job.name} ({job.mb / 1024:.1f} GB, running for {age(job)})."
     )
-    kept = ", ".join(f"{j.name} ({j.mb / 1024:.1f} GB)" for j in order[1:4])
-    stop(job)
-    notify(text + (f"\n\nStill running: {kept}" if kept else ""))
-    return job
+    kept = ", ".join(f"{j.name} ({j.mb / 1024:.1f} GB)" for j in line[1:4])
+    return text + (f"\n\nStill running: {kept}" if kept else "")
+
+
+def relieve(avail):
+    line = in_line()
+    if not line:
+        return None
+    text = report(line, avail)
+    stop(line[0])
+    notify(text)
+    return line[0]
 
 
 def watch():
@@ -429,17 +470,17 @@ def watch():
         if trigger.update(avail, stalled_pct()):
             if relieve(avail):
                 trigger = Trigger()
-                settled = time.monotonic() + SETTLE
+                settled = time.monotonic() + SETTLE_SEC
                 while time.monotonic() < settled and available_pct() < STALL_AVAIL_PCT:
                     time.sleep(0.25)
-            elif time.monotonic() - empty_since > QUIET_AFTER_EMPTY or not empty_since:
+            elif time.monotonic() - empty_since > QUIET_AFTER_EMPTY_SEC or not empty_since:
                 empty_since = time.monotonic()
                 notify(f"Memory is running out ({avail:.0f}% free) and no heavy job is left to stop.")
         time.sleep(1 if avail < 25 else 2)
 
 
 def show():
-    order = ranked(jobs(processes()))
+    order = in_line()
     print(f"{available_pct():.0f}% of memory available; stops at {LOW_PCT:.0f}%")
     for place, job in enumerate(order, 1):
         print(f"{place}. {job.name}  {job.mb / 1024:.1f} GB, running for {age(job)}")
