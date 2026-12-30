@@ -10,6 +10,7 @@ let
     inherit lib;
     stamp = config.mandragora.unitHealthStamp;
   };
+  models = builtins.fromJSON (builtins.readFile ../../snippets/local-llm-models.json);
   uid = "1000"; # users.users.m sets none, so there is nothing to read it from
 
   dropins = pkgs.linkFarm "service-lockdown-dropins" (
@@ -249,6 +250,22 @@ in
       ExecStart = "${pkgs.wl-clipboard}/bin/wl-copy --foreground";
       StandardOutput = "null";
     };
+    "watch-complete@" =
+      helper "One answer from the local model, for watch" {
+        ExecStart = "${
+          import ../../pkgs/ask-python.nix { inherit pkgs; }
+        }/bin/python ${../../hosts/mandragora-phone/ask/complete.py}";
+        RuntimeMaxSec = 90;
+        MemoryMax = "512M";
+      }
+      // {
+        path = [ "/run/current-system/sw" ]; # nvidia-smi, for the lock
+        environment = {
+          OLLAMA_MODEL = models.agentic;
+          PYTHONPATH = "${../../../.local/share/gpu-lock}";
+          MANDRAGORA_AGENT = "watch-complete";
+        };
+      };
     "office-pdf@" =
       helper "One office document to PDF" {
         ExecStart = script "office-pdf-serve" [ pkgs.coreutils ] (
@@ -274,6 +291,7 @@ in
     ytdl-tag = helperSocket "ytdl-tag/socket" "Song tagging for ytdl-web";
     phone-clipboard-paste = helperSocket "phone-clipboard/paste" "Clipboard to the phone";
     phone-clipboard-copy = helperSocket "phone-clipboard/copy" "Clipboard from the phone";
+    watch-complete = helperSocket "watch-complete/socket" "The local model, one prompt at a time, for watch";
     office-pdf = helperSocket "office-pdf/socket" "Office documents to PDF for the phone";
   };
 

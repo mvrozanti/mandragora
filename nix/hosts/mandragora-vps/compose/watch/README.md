@@ -403,9 +403,9 @@ that is what turns a guessed repository into the real one.
 
 The model is the desktop's own, free and with no key. The container posts the
 prompt to `WATCH_LLM_DESKTOP_URL`, the desktop's `phone-bridge`
-(`POST /api/complete`), which passes that one call on to `phone-ask`; phone-ask
-holds the GPU lock while the model answers and unloads it after, about ten seconds
-in all. When the desktop is off or its GPU is taken, no watch is made and the
+(`POST /api/complete`), which hands it to the `watch-complete` socket; the helper
+behind it holds the GPU lock while the model answers and unloads it after, about ten
+seconds in all. When the desktop is off or its GPU is taken, no watch is made and the
 message says which. It must stay on the GPU behind that lock: with a model loaded
 into main memory for this, the desktop ran out of memory and hung on 2026-12-30.
 

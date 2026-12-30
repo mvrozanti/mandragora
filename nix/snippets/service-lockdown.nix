@@ -158,6 +158,7 @@ let
         "${runtime}/phone-bus"
         "${runtime}/phone-clipboard"
         "${runtime}/pipewire-0"
+        "${runtime}/watch-complete"
       ];
       rw = [
         (p "Music")

@@ -35,8 +35,6 @@ LOCAL_LLM_MD = os.environ.get("PHONE_ASK_LOCAL_LLM_MD", "/etc/nixos/mandragora/d
 LEGACY_DB = Path(os.environ.get("PHONE_ASK_LEGACY_DB", "~/.local/share/llm-via-telegram/data/bot.db")).expanduser()
 VJ_BASE = os.environ.get("PHONE_ASK_VJ", "http://127.0.0.1:8100").rstrip("/")
 LOCK_NAME = "phone-ask:local"
-COMPLETE_LOCK_NAME = "phone-ask:watch"
-COMPLETE_TIMEOUT = 75
 THINK_LEVEL = os.environ.get("OLLAMA_THINK_LEVEL", "high")
 
 TIMELINE_FILE = STATE_DIR / "timeline.json"
@@ -207,33 +205,6 @@ def busy_message(busy: GpuBusy) -> str:
     if remaining is not None:
         return f"GPU is busy with {name}, ~{int(remaining)}s remaining. Try again then."
     return f"GPU is busy with {name}. Try again later."
-
-
-def complete(system: str, prompt: str) -> str:
-    """One JSON answer with no tools and no history: how watch turns a sentence into places to look."""
-    if not prompt.strip():
-        raise ValueError("prompt is empty")
-    payload = {
-        "model": OLLAMA_MODEL,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-        "format": "json",
-        "stream": False,
-        "keep_alive": "2m",
-        "think": False,
-        "options": {"num_ctx": 8192, "temperature": 0, "num_predict": 600},
-    }
-    request = urllib.request.Request(f"{OLLAMA_BASE_URL}/api/chat", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
-    with gpu_lock.acquire(COMPLETE_LOCK_NAME, expected_seconds=60):
-        asyncio.run(evict_others(OLLAMA_BASE_URL, OLLAMA_MODEL))
-        try:
-            with urllib.request.urlopen(request, timeout=COMPLETE_TIMEOUT) as response:
-                message = json.load(response).get("message") or {}
-        finally:
-            try:
-                asyncio.run(evict_model(OLLAMA_BASE_URL, OLLAMA_MODEL))
-            except Exception as exc:
-                log(f"ollama evict failed: {format_exc(exc)}")
-    return str(message.get("content") or "").strip()
 
 
 def web_search(query: str, max_results: int = 5) -> str:
@@ -966,16 +937,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(ask().set_think(None if on is None else bool(on)))
             elif url.path == "/api/launch":
                 self.send_json(ask().launch(str(body.get("id") or "")))
-            elif url.path == "/api/complete":
-                self.send_json({"text": complete(str(body.get("system") or ""), str(body.get("prompt") or ""))})
             else:
                 self.send_json({"error": "not found"}, 404)
         except ValueError as err:
             self.send_json({"error": str(err)}, 400)
-        except GpuBusy as busy:
-            self.send_json({"error": busy_message(busy)}, 409)
-        except OSError as err:
-            self.send_json({"error": f"the local model did not answer: {format_exc(err)}"}, 503)
 
 
 def main() -> None:

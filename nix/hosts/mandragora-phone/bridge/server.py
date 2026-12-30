@@ -178,6 +178,8 @@ SHARE_ROUTES = {
     "DELETE": re.compile(r"^api/(?:(?:inbox|drop)/[0-9a-f]{32}|paste/[A-Za-z0-9_-]{6,16})$"),
 }
 OFFICE_PDF = os.environ.get("PHONE_BRIDGE_OFFICE_PDF", "office-pdf")
+COMPLETE_SOCKET = os.environ.get("PHONE_BRIDGE_COMPLETE_SOCKET", "/run/user/1000/watch-complete/socket")
+COMPLETE_TIMEOUT = 80
 OFFICE_MAX = 100 * 1024 * 1024
 OFFICE_TIMEOUT = 100
 OFFICE_SUFFIXES = {"doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "ppt", "pptx", "odp"}
@@ -439,17 +441,21 @@ def watch_call(method: str, rest: str, query: str, body: bytes | None) -> tuple[
 
 
 def complete(body: dict, client: str) -> tuple[int, dict]:
-    # phone-ask also runs a shell, so its port stays closed to the VPS; only this one call goes through.
+    # A socket that runs one fixed command: the sandbox keeps this service away from phone-ask, which has a shell.
     if client not in {"127.0.0.1", "::1", vps_ip()}:
         return 403, {"error": "only watch asks for this"}
-    conn = http.client.HTTPConnection("127.0.0.1", PORTS["ask"], timeout=80)
-    try:
-        wanted = {key: str(body.get(key) or "") for key in ("system", "prompt")}
-        conn.request("POST", "/api/complete", body=json.dumps(wanted), headers={"Content-Type": "application/json"})
-        response = conn.getresponse()
-        return response.status, json.loads(response.read())
-    finally:
-        conn.close()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(COMPLETE_TIMEOUT)
+        conn.connect(COMPLETE_SOCKET)
+        conn.sendall(json.dumps({key: str(body.get(key) or "") for key in ("system", "prompt")}).encode())
+        conn.shutdown(socket.SHUT_WR)
+        raw = b""
+        while chunk := conn.recv(1 << 16):
+            raw += chunk
+    if not raw:
+        raise OSError("the desktop's model helper stopped without an answer")
+    answer = json.loads(raw)
+    return int(answer.pop("status", 200)), answer
 
 
 class BoundedReader:

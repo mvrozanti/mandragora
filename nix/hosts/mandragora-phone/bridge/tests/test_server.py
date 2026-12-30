@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import socketserver
 import threading
 import time
 import urllib.error
@@ -739,32 +740,34 @@ def test_watch_proxy_only_forwards_watchs_api(bridge):
     assert status == 400
 
 
-def test_only_watch_may_ask_the_model_and_a_busy_gpu_is_said(bridge, monkeypatch):
+def test_only_watch_may_ask_the_model_and_a_busy_gpu_is_said(bridge, monkeypatch, tmp_path):
     asked = []
 
-    class Ask(BaseHTTPRequestHandler):
-        def log_message(self, format, *args):
-            pass
+    class Helper(socketserver.StreamRequestHandler):
+        def handle(self):
+            asked.append(json.loads(self.rfile.read()))
+            if len(asked) < 3:
+                self.wfile.write([b'{"status": 200, "text": "{}"}', b'{"status": 409, "error": "busy with a game"}'][len(asked) - 1])
 
-        def do_POST(self):
-            asked.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
-            body = b'{"error": "GPU is busy with a game"}'
-            self.send_response(409)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+    helper = socketserver.UnixStreamServer(str(tmp_path / "socket"), Helper)
+    threading.Thread(target=helper.serve_forever, daemon=True).start()
+    monkeypatch.setattr(server, "COMPLETE_SOCKET", str(tmp_path / "socket"))
 
-    ask = ThreadingHTTPServer(("127.0.0.1", 0), Ask)
-    threading.Thread(target=ask.serve_forever, daemon=True).start()
-    monkeypatch.setitem(server.PORTS, "ask", ask.server_port)
-    request = urllib.request.Request(f"{bridge}/api/complete", data=b'{"system": "s", "prompt": "p", "command": "x"}')
-    with pytest.raises(urllib.error.HTTPError) as caught:
-        urllib.request.urlopen(request)
-    assert caught.value.code == 409 and "busy with a game" in caught.value.read().decode()
-    assert asked == [("/api/complete", {"system": "s", "prompt": "p"})]
+    def ask():
+        request = urllib.request.Request(f"{bridge}/api/complete", data=b'{"system": "s", "prompt": "p", "command": "x"}')
+        try:
+            with urllib.request.urlopen(request) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as err:
+            return err.code, json.load(err)
+
+    assert ask() == (200, {"text": "{}"})
+    assert ask() == (409, {"error": "busy with a game"})
+    assert ask()[0] == 503
+    assert asked == [{"system": "s", "prompt": "p"}] * 3
     assert server.complete({"prompt": "p"}, "192.0.2.9")[0] == 403
-    assert len(asked) == 1
-    ask.shutdown()
+    assert len(asked) == 3
+    helper.shutdown()
 
 
 def test_building_a_watch_from_a_sentence_gets_time_to_finish(monkeypatch):
