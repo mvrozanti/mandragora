@@ -1,6 +1,7 @@
 { pkgs, ... }:
 
 let
+  oom = import ../../snippets/oom-classes.nix;
   sync = pkgs.writeShellApplication {
     name = "music-site-sync";
     runtimeInputs = with pkgs; [
@@ -43,7 +44,7 @@ in
       CPUWeight = 20;
       IOSchedulingClass = "idle";
       MemoryMax = "14G";
-      OOMScoreAdjust = 500;
+      OOMScoreAdjust = oom.expendable;
     };
   };
 

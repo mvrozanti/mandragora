@@ -6,6 +6,7 @@
 }:
 
 let
+  oom = import ../../snippets/oom-classes.nix;
   cfg = config.mandragora.keystats;
   textEnabled = cfg.captureText.enable;
   textAllowlist = builtins.concatStringsSep "," cfg.captureText.allowedClasses;
@@ -177,7 +178,7 @@ in
         RestrictAddressFamilies = "AF_UNIX AF_NETLINK";
         MemoryMax = "256M";
         MemorySwapMax = "0";
-        OOMScoreAdjust = 500;
+        OOMScoreAdjust = oom.expendable;
       };
     };
 
@@ -228,7 +229,7 @@ in
           RestrictAddressFamilies = "AF_UNIX AF_INET AF_INET6";
           MemoryMax = "128M";
           MemorySwapMax = "0";
-          OOMScoreAdjust = 500;
+          OOMScoreAdjust = oom.expendable;
         };
       };
     };

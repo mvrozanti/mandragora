@@ -1,6 +1,7 @@
 { pkgs, ... }:
 
 let
+  oom = import ../../snippets/oom-classes.nix;
   # Built and linked by the project's own install.sh, so changing the hunt needs no switch.
   runtime = ".local/state/ca-hunt/runtime";
 in
@@ -32,7 +33,7 @@ in
         IOSchedulingClass = "idle";
         Nice = 19;
         MemorySwapMax = 0;
-        OOMScoreAdjust = 1000;
+        OOMScoreAdjust = oom.first;
         TimeoutStopSec = "20s";
       };
     };

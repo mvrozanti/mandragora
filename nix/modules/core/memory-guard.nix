@@ -1,6 +1,7 @@
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 
 let
+  oom = import ../../snippets/oom-classes.nix;
   procfs = pkgs.callPackage ../../pkgs/procfs { };
   source = builtins.readFile ../../../.local/bin/memory-guard.py;
 
@@ -22,6 +23,13 @@ let
   notify = import ../../pkgs/mandragora-notify.nix { inherit pkgs; };
 in
 {
+  assertions = [
+    {
+      assertion = lib.hasInfix "\nEXPENDABLE_ADJ = ${toString oom.expendable}\n" source;
+      message = "memory-guard.py: EXPENDABLE_ADJ is not the `expendable` of oom-classes.nix";
+    }
+  ];
+
   # The guard asks the kernel who has a window. Loading the module for that on demand would need memory at the very
   # moment there is none.
   boot.kernelModules = [ "unix_diag" ];
@@ -43,7 +51,7 @@ in
       RestartSec = 2;
       # It has to keep running exactly when nothing else can.
       Nice = -15;
-      OOMScoreAdjust = -1000;
+      OOMScoreAdjust = oom.never;
       LimitMEMLOCK = "infinity";
       MemoryMin = "48M";
       MemoryMax = "256M";

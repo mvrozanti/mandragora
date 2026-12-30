@@ -6,6 +6,7 @@
 }:
 
 let
+  oom = import ../../snippets/oom-classes.nix;
   cfg = config.mandragora.voiceRvc;
   project = "/home/m/Projects/voice-convert-core";
   rvcDir = "${project}/rvc";
@@ -88,7 +89,7 @@ in
         RestartSec = "15s";
         TimeoutStartSec = "10min";
         MemoryMax = "16G";
-        OOMScoreAdjust = 300;
+        OOMScoreAdjust = oom.beforeOrdinary;
       };
       unitConfig = {
         ConditionPathExists = [ "/dev/nvidia0" ];

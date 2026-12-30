@@ -6,6 +6,7 @@
 }:
 
 let
+  oom = import ../../snippets/oom-classes.nix;
   cfg = config.mandragora.voiceAlterCore;
   voiceAlterPkg = pkgs.callPackage ../../pkgs/voice-alter-core.nix { };
   supervisor = import ../../pkgs/idle-socket-supervisor.nix { inherit pkgs; };
@@ -115,7 +116,7 @@ in
           NoNewPrivileges = true;
           RestrictAddressFamilies = "AF_UNIX AF_INET AF_INET6";
           MemoryMax = "2G";
-          OOMScoreAdjust = 200;
+          OOMScoreAdjust = oom.ordinary;
         };
       };
     };

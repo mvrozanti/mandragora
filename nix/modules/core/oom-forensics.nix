@@ -1,6 +1,7 @@
 { pkgs, lib, ... }:
 
 let
+  oom = import ../../snippets/oom-classes.nix;
   tripwirePath = lib.makeBinPath [
     pkgs.gawk
     pkgs.coreutils
@@ -48,7 +49,7 @@ in
       Nice = 19;
       IOSchedulingClass = "idle";
       MemoryMax = "64M";
-      OOMScoreAdjust = -500;
+      OOMScoreAdjust = oom.watcher;
     };
   };
 }

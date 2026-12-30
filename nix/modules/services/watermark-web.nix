@@ -5,6 +5,7 @@
 }:
 
 let
+  oom = import ../../snippets/oom-classes.nix;
   cfg = config.mandragora.watermarkWeb;
   # The backend lives in a private project that owns its code and weights; it
   # installs this launcher, and the repo only declares how it is run and routed.
@@ -57,7 +58,7 @@ in
         serviceConfig = {
           ExecStart = "/run/current-system/sw/bin/idle-socket-supervisor ${launcher}";
           MemorySwapMax = 0;
-          OOMScoreAdjust = 1000;
+          OOMScoreAdjust = oom.first;
           Restart = "on-failure";
           RestartSec = "10s";
           TimeoutStartSec = "3min";

@@ -6,6 +6,7 @@
 }:
 
 let
+  oom = import ../../snippets/oom-classes.nix;
   cfg = config.mandragora.emotionWeb;
   emotionWebPkg = pkgs.callPackage ../../pkgs/emotion-web.nix { };
 in
@@ -42,7 +43,7 @@ in
           NoNewPrivileges = true;
           RestrictAddressFamilies = "AF_UNIX AF_INET AF_INET6";
           MemoryMax = "512M";
-          OOMScoreAdjust = 200;
+          OOMScoreAdjust = oom.ordinary;
         };
       };
     };

@@ -103,7 +103,8 @@
     '';
   };
 
-  systemd.services.display-manager.serviceConfig.OOMScoreAdjust = -900;
+  systemd.services.display-manager.serviceConfig.OOMScoreAdjust =
+    (import ../../snippets/oom-classes.nix).desktop;
 
   security.apparmor.enable = true;
 

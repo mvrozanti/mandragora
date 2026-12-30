@@ -1,13 +1,15 @@
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 
 let
+  oom = import ../../snippets/oom-classes.nix;
+  cageSource = builtins.readFile ../../../.local/bin/cage.sh;
   cage = pkgs.writeShellApplication {
     name = "cage";
     runtimeInputs = [
       pkgs.systemd
       pkgs.util-linux
     ];
-    text = builtins.readFile ../../../.local/bin/cage.sh;
+    text = cageSource;
   };
 
   heavyVictim = pkgs.linkFarm "heavy-slice-victim" [
@@ -38,6 +40,13 @@ let
   );
 in
 {
+  assertions = [
+    {
+      assertion = lib.hasInfix " choom -n ${toString oom.expendable} " cageSource;
+      message = "cage.sh does not start jobs at the `expendable` of oom-classes.nix";
+    }
+  ];
+
   systemd.services."user@".serviceConfig = {
     ManagedOOMMemoryPressure = "kill";
     ManagedOOMMemoryPressureLimit = "50%";

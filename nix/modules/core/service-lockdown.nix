@@ -6,6 +6,7 @@
 }:
 
 let
+  oom = import ../../snippets/oom-classes.nix;
   table = import ../../snippets/service-lockdown.nix {
     inherit lib;
     stamp = config.mandragora.unitHealthStamp;
@@ -275,7 +276,7 @@ in
         RuntimeMaxSec = 90;
         MemoryMax = "2G";
         MemorySwapMax = 0;
-        OOMScoreAdjust = 500;
+        OOMScoreAdjust = oom.expendable;
         Nice = 5;
       }
       // {
