@@ -6,7 +6,9 @@ let
   roleParams = {
     agentic = {
       label = "agentic";
-      contextWindow = 65536;
+      # Crush summarises at 80% and then starts the request over. Its own start
+      # is about 29k tokens, so 64k left too little room to ever finish a big one.
+      contextWindow = models.derived.${models.agentic}.num_ctx;
       maxTokens = 16384;
       attachments = false;
       reason = true;
