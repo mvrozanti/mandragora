@@ -158,8 +158,9 @@ The Kindle is an MPD *client*, so it cannot read the server's fifo, and an
 FFT on this CPU at 5 Hz is not free. The work happens on the desktop:
 
 - `vis/server.py`, run as `mandragora-mpd-vis`
-  (`nix/modules/services/mpd-vis.nix`), opens `/tmp/mpd.fifo` — the
-  `audio_output { type "fifo" }` block already in `.config/mpd/mpd.conf` —
+  (`nix/modules/services/mpd-vis.nix`), opens `/tmp/mpd-kindle.fifo` — its
+  own `audio_output { type "fifo" }` block in `.config/mpd/mpd.conf`, never
+  the one ncmpcpp reads, because a fifo gives each byte to one reader —
   non-blocking, takes 2048-frame Hann-windowed FFTs, folds the bins into 48
   log-spaced bands from 35 Hz to 16.5 kHz, applies a +5 dB/octave tilt so
   music's pink slope does not leave the top half of the panel dead, and

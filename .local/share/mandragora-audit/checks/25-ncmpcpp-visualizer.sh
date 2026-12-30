@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -uo pipefail
+. "$AUDIT_HOME/lib/common.sh"
+
+CHECK="${AUDIT_NAME:-ncmpcpp-visualizer}"
+MPD_CONF=.config/mpd/mpd.conf
+NC_CONF=.config/ncmpcpp/config
+violations=0
+
+fail() {
+  audit_fail "$CHECK" "$*"
+  violations=$((violations + 1))
+}
+
+if [ ! -f "$MPD_CONF" ] || [ ! -f "$NC_CONF" ]; then
+  audit_pass "$CHECK" "skipped (no mpd or ncmpcpp config)"
+  exit 0
+fi
+
+# "name<TAB>path" for every fifo output mpd declares.
+FIFOS=$(awk -F'"' '
+  /^[[:space:]]*audio_output/ { type = name = path = "" }
+  /^[[:space:]]*type[[:space:]]/ { type = $2 }
+  /^[[:space:]]*name[[:space:]]/ { name = $2 }
+  /^[[:space:]]*path[[:space:]]/ { path = $2 }
+  /^[[:space:]]*}/ && type == "fifo" { print name "\t" path }
+' "$MPD_CONF")
+
+nc_setting() { awk -F'"' -v key="$1" '$1 ~ "^" key "[[:space:]]*=" { print $2 }' "$NC_CONF"; }
+source=$(nc_setting visualizer_data_source)
+output=$(nc_setting visualizer_output_name)
+
+if ! printf '%s\n' "$FIFOS" | grep -Fxq "$output"$'\t'"$source"; then
+  fail "$NC_CONF: visualizer reads '$source' from output '$output', which $MPD_CONF does not declare as a fifo"
+fi
+
+while IFS=$'\t' read -r name path; do
+  [ -n "$path" ] || continue
+  mapfile -t readers < <(git grep -lF -- "$path" -- . ":!$MPD_CONF" ':!*.md' ':!*.example')
+  if [ "${#readers[@]}" -gt 1 ]; then
+    fail "$path ($name) has ${#readers[@]} readers: ${readers[*]}"
+  fi
+done <<<"$FIFOS"
+
+if ! git grep -qE 'ncmpcpp\.override \{[^}]*visualizerSupport = true' -- '*.nix'; then
+  fail "no .nix file installs ncmpcpp with visualizerSupport = true"
+fi
+
+if [ "$violations" -eq 0 ]; then
+  audit_pass "$CHECK" "ncmpcpp has its own mpd fifo and a visualizer build"
+  exit 0
+fi
+echo "    A fifo gives each byte to one reader: a second reader blanks the visualizer." >&2
+echo "    Give every reader its own audio_output { type \"fifo\" } in $MPD_CONF." >&2
+exit 1

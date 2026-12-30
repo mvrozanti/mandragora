@@ -31,7 +31,7 @@ port=6600
 #
 # The Kindle is an MPD *client*, so it cannot read the server's PCM fifo and
 # has no CPU budget for an FFT anyway. mandragora-mpd-vis runs on the
-# desktop (nix/modules/services/mpd-vis.nix), reads /tmp/mpd.fifo, does the
+# desktop (nix/modules/services/mpd-vis.nix), reads /tmp/mpd-kindle.fifo, does the
 # FFT there, and streams 48 band magnitudes as one 98-byte line per frame.
 # The same connection serves cover art already dithered to the panel's 16
 # grey levels, so the device only ever draws.

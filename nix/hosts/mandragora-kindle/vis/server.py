@@ -12,7 +12,7 @@ import time
 import numpy as np
 from PIL import Image
 
-FIFO = os.environ.get("MPD_VIS_FIFO", "/tmp/mpd.fifo")
+FIFO = os.environ["MPD_VIS_FIFO"]
 BIND = os.environ.get("MPD_VIS_BIND", "0.0.0.0")
 PORT = int(os.environ.get("MPD_VIS_PORT", "6612"))
 MPD_HOST = os.environ.get("MPD_VIS_MPD_HOST", "127.0.0.1")

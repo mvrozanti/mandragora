@@ -15,7 +15,7 @@ in
     wantedBy = [ "multi-user.target" ];
     restartTriggers = [ (builtins.readFile ../../hosts/mandragora-kindle/vis/server.py) ];
     environment = {
-      MPD_VIS_FIFO = "/tmp/mpd.fifo";
+      MPD_VIS_FIFO = "/tmp/mpd-kindle.fifo";
       MPD_VIS_BIND = "0.0.0.0";
       MPD_VIS_PORT = toString port;
       MPD_VIS_MPD_HOST = "127.0.0.1";

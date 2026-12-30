@@ -1,6 +1,7 @@
 unpack = table.unpack or unpack
 
-fifo_path = "/tmp/mpd.fifo"
+-- Off by default: using this effect needs its own fifo output in mpd.conf.
+fifo_path = "/tmp/mpd-keyleds.fifo"
 keys = keyleds.groups[keyleds.config.group] or keyleds.db
 width = tonumber(keyleds.config.width) or 13
 height = tonumber(keyleds.config.height) or 5

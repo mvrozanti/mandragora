@@ -137,7 +137,7 @@ let
         (p ".local/share/mpd")
         "${runtime}/mpd"
       ];
-      privateTmp = false; # the visualizer reads /tmp/mpd.fifo
+      privateTmp = false; # its fifos in /tmp are read from outside the sandbox
     };
     ofin-ask.ro = [
       (p ".local/state/ofin/runtime")
