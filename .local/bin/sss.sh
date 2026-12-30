@@ -20,7 +20,7 @@ sss rm <name>       delete, after a confirmation (password)
 
 Names look like github/personal_access_token. Each secret has its own file,
 secrets/store/<name>.yaml. secrets/secrets.yaml holds only the login password and
-the recovery key, which `set` refuses: a wrong value there locks you out.
+the recovery key, which `set` and `rm` refuse: losing one locks you out.
 USAGE
 }
 
@@ -101,10 +101,6 @@ valid_name() {
   [[ "$1" =~ ^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$ ]]
 }
 
-index_of() {
-  jq -rn --arg name "$1" '$name / "/" | map("[" + tojson + "]") | join("")'
-}
-
 # name <TAB> file relative to the repo. sops leaves key names in the clear.
 list_secrets() {
   local file name
@@ -138,6 +134,10 @@ require_file() {
   echo "$file"
 }
 
+refuse_lockout() { # $1 = name, $2 = its file
+  [[ "$2" != "$LOCKOUT_FILE"* ]] || die "$1 can lock you out: change it with 'sss edit $1'"
+}
+
 refuse_vps() {
   [[ "$1" != vps/* ]] || die "$1 is a whole VPS env file: change it with 'sss edit $1'"
 }
@@ -147,7 +147,7 @@ cmd_set() {
   valid_name "$name" || die "bad name '$name': use letters, digits, _ and -, with / between parts"
   refuse_vps "$name"
   current=$(file_of "$name")
-  [[ "$current" != "$LOCKOUT_FILE"* ]] || die "$name can lock you out: change it with 'sss edit $name'"
+  refuse_lockout "$name" "$current"
 
   file="$STORE/$name.yaml"
   mkdir -p "$(dirname "$file")"
@@ -215,6 +215,7 @@ cmd_rm() {
   local name=$1 file reply
   file=$(require_file "$name")
   refuse_vps "$name"
+  refuse_lockout "$name" "$file"
   [[ -t 0 ]] || die "rm asks for a confirmation, so it needs a terminal"
   if git --no-pager grep --color=never -nF "\"$name\"" -- 'nix/*.nix' >&2; then
     echo "^ still used there: the next build fails until those lines go" >&2
@@ -222,13 +223,8 @@ cmd_rm() {
   read -rp "delete $name? [y/N] " reply
   [[ "$reply" == [yY] ]] || die "kept"
   sudo -v || die "kept"
-  if [[ "$file" == "$LOCKOUT_FILE" ]]; then
-    root_sops unset "$file" "$(index_of "$name")"
-    git add -- "$file"
-  else
-    git rm -qf --ignore-unmatch -- "$file"
-    rm -f -- "$file"
-  fi
+  git rm -qf --ignore-unmatch -- "$file"
+  rm -f -- "$file"
   echo "deleted $name"
 }
 
@@ -260,6 +256,8 @@ one_name() {
 }
 
 cd "$(find_repo)"
+# Without it, nothing would mark its names as the ones to refuse.
+[[ -s "$LOCKOUT_FILE" ]] || die "$LOCKOUT_FILE is empty or gone; bring it back with: git -C $PWD restore --staged --worktree $LOCKOUT_FILE"
 
 case "${1:-}" in
   '') cmd_pick ;;

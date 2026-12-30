@@ -72,9 +72,12 @@ need it, because sops reuses that file's data key.
 a declaration needs no `sopsFile` line.
 
 `secrets/secrets.yaml` holds only `user/password` and
-`age_backup/lifeboat_key`, where a wrong value locks m out. `sss set`
-refuses any name in that file; change those with `sss edit`. Keep every
-other secret out of it.
+`age_backup/lifeboat_key`, where a wrong value locks m out. `sss set` and
+`sss rm` refuse any name in that file; change those with `sss edit`. Audit
+check `13-sops-encrypted` refuses a commit or a switch when the file lost
+one of them or gained anything else, so a script that wipes it cannot
+reach the system. Change a secret only through `sss`: writing sops output
+back over its own input empties the file.
 
 `sss` acts on the worktree it is run from, and on the main checkout from
 anywhere else. Files under `secrets/vps/` hold a whole env file each, so

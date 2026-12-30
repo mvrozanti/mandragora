@@ -73,6 +73,7 @@ refused "a value on the command line" "never goes on the command line" "$sss" se
 refused "a path escape" "bad name" bash -c "echo x | '$sss' set ../../x"
 refused "the login password" "can lock you out" bash -c "echo x | '$sss' set user/password"
 refused "the recovery key" "can lock you out" bash -c "echo x | '$sss' set age_backup/lifeboat_key"
+refused "deleting the recovery key" "can lock you out" "$sss" rm age_backup/lifeboat_key
 refused "a VPS file" "whole VPS env file" bash -c "echo x | '$sss' set vps/site"
 refused "rm without a terminal" "needs a terminal" "$sss" rm shop/api_key
 is "names after refusals" "$("$sss" ls | tr '\n' ' ')" "age_backup/lifeboat_key github/token shop/api_key user/password vps/site "
@@ -93,14 +94,15 @@ typed "'$sss' rm shop/file" n || true
 "$sss" ls | grep -qx shop/file || fail "answering n deleted it"
 typed "'$sss' rm github/token" y || fail "rm: $(cat "$work/out")"
 grep -q 'still used there' "$work/out" || fail "rm did not warn about the nix use"
-typed "'$sss' rm age_backup/lifeboat_key" y || fail "rm: $(cat "$work/out")"
-is "names after rm" "$("$sss" ls | tr '\n' ' ')" "shop/api_key shop/file user/password vps/site "
+is "names after rm" "$("$sss" ls | tr '\n' ' ')" "age_backup/lifeboat_key shop/api_key shop/file user/password vps/site "
 is "neighbour after rm" "$("$sss" get user/password)" hash
 
 # A name in both files is an error, not a silent winner.
 cp secrets/secrets.yaml "$work/before"
 SOPS_AGE_KEY_FILE=$work/key sops set secrets/secrets.yaml '["shop"]["api_key"]' '"stale"'
 refused "a name in both files" "is in both" "$sss" get shop/api_key
+: > secrets/secrets.yaml
+refused "the login password once its file is wiped" "empty or gone" bash -c "echo x | '$sss' set user/password"
 cp "$work/before" secrets/secrets.yaml
 
 # Nothing goes on screen while OBS records. obs is a copy of bash under that name.
@@ -160,6 +162,6 @@ pick new/one 1 C-d
 see 'delete new/one?'
 tm send-keys -t t y Enter
 see 'deleted new/one'
-is "names after the picker" "$("$sss" ls | tr '\n' ' ')" "shop/api_key shop/file user/password vps/site "
+is "names after the picker" "$("$sss" ls | tr '\n' ' ')" "age_backup/lifeboat_key shop/api_key shop/file user/password vps/site "
 
 echo "sss: all checks passed"

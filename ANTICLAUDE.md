@@ -55,7 +55,7 @@ antipattern; the story lives in memory or the vault.
 - **Don't** turn an offhand gripe into an architecture review — **do** answer it small. (feedback_dont_escalate_offhand_remarks)
 - **Don't** drop the condition from a scoped instruction ("off while X runs") — **do** encode the condition in code, commit and memory. (feedback_scoped_instruction_keeps_its_condition)
 - **Don't** build N design directions — **do** build one proposal to the stated constraints. (feedback_one_proposal_not_a_deck)
-- **Don't** park an in-scope problem you found "for later" — **do** fix it now. ×2
+- **Don't** park an in-scope problem you found "for later", or warn m not to trip over it ("don't run X") — **do** fix it now, so that it cannot happen. ×3
 
 ## Communication
 

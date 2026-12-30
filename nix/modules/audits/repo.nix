@@ -22,6 +22,7 @@ let
         pkgs.deadnix
         pkgs.shellcheck
         pkgs.nixfmt
+        pkgs.yq
       ]
     }:$PATH
     exec ${pkgs.bash}/bin/bash "$AUDIT_HOME/audit.sh" "$@"

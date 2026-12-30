@@ -16,6 +16,22 @@ fi
 
 violations=0
 
+# Losing one of these locks the operator out, so the version about to be
+# committed must hold both, encrypted, and nothing else.
+LOCKOUT=secrets/secrets.yaml
+want=$'age_backup/lifeboat_key encrypted\nuser/password encrypted'
+have=$(git -C "$MANDRAGORA_REPO" show ":$LOCKOUT" 2>/dev/null | yq -r '
+  select(.sops.mac != null) | del(.sops) | paths(scalars) as $p
+  | ($p | map(tostring) | join("/")) + " "
+    + (if getpath($p) | tostring | startswith("ENC[") then "encrypted" else "PLAIN" end)
+' 2>/dev/null | sort)
+if [ "$have" != "$want" ]; then
+  audit_fail "$CHECK" "$LOCKOUT must hold user/password and age_backup/lifeboat_key, encrypted, and nothing else"
+  echo "  It holds: $(printf '%s' "${have:-nothing readable}" | tr '\n' ',')" >&2
+  echo "  Bring back the last good one with:  git restore --staged --worktree $LOCKOUT" >&2
+  violations=$((violations + 1))
+fi
+
 while IFS= read -r rel; do
   [ -z "$rel" ] && continue
   case "$rel" in secrets/*) ;; *) continue ;; esac
