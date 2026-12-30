@@ -60,28 +60,58 @@ let
     }
   );
 
-  crush = pkgs.writeShellApplication {
-    name = "crush";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.flock
-      pkgs.gawk
-    ];
-    runtimeEnv = {
-      # Its tests start real processes and are fragile in the macOS build sandbox.
-      CRUSH_BIN = lib.getExe (pkgs.crush.overrideAttrs { doCheck = false; });
-      LLAMA_SERVER = lib.getExe' pkgs.llama-cpp "llama-server";
-      MODEL_DIR = modelDir;
-      MODEL_URL = "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a";
-      MODEL_FILES = lib.concatMapStringsSep "\n" (f: "${f.name} ${toString f.size} ${f.sha256}") (
-        lib.attrValues files
-      );
-      MODEL_PRESET = toString preset;
-      MODEL_PORT = toString port;
-      MODEL_LOG = "${home}/Library/Logs/mandragora-model.log";
+  # Opens a program on the model: asks before the first download and starts the
+  # server if needed. Both programs share the one server, and so its memory.
+  withModel =
+    name: bin: env:
+    pkgs.writeShellApplication {
+      inherit name;
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.flock
+        pkgs.gawk
+      ];
+      runtimeEnv = {
+        APP_NAME = name;
+        APP_BIN = bin;
+        LLAMA_SERVER = lib.getExe' pkgs.llama-cpp "llama-server";
+        MODEL_DIR = modelDir;
+        MODEL_URL = "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a";
+        MODEL_FILES = lib.concatMapStringsSep "\n" (f: "${f.name} ${toString f.size} ${f.sha256}") (
+          lib.attrValues files
+        );
+        MODEL_PRESET = toString preset;
+        MODEL_PORT = toString port;
+        MODEL_LOG = "${home}/Library/Logs/mandragora-model.log";
+      }
+      // env;
+      text = builtins.readFile ../../../.local/bin/mac-model.sh;
     };
-    text = builtins.readFile ../../../.local/bin/crush-macos.sh;
-  };
+
+  # Its tests start real processes and are fragile in the macOS build sandbox.
+  crush = withModel "crush" (lib.getExe (pkgs.crush.overrideAttrs { doCheck = false; })) { };
+
+  # Claude Code on the local model, like `muse` on the desktop.
+  muse =
+    withModel "muse"
+      (toString (pkgs.writeShellScript "muse-inner" (builtins.readFile ../../../.local/bin/muse.sh)))
+      {
+        MUSE_BASE_URL = "http://127.0.0.1:${toString port}";
+        MUSE_MODEL = id;
+        MUSE_CONTEXT = toString context;
+        # The shared settings come from a machine where more is allowed.
+        MUSE_SETTINGS = toString (
+          pkgs.writeText "muse-settings.json" (builtins.toJSON { permissions.defaultMode = "default"; })
+        );
+        # Work code stays on the Mac: no usage reports.
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+        # A line that differs between conversations, at the very start of the
+        # prompt: with it the server has to read everything after it again.
+        CLAUDE_CODE_ATTRIBUTION_HEADER = "0";
+        # Reading a long conversation can take longer than the usual 10 minutes.
+        API_TIMEOUT_MS = "3600000";
+        API_FORCE_IDLE_TIMEOUT = "0";
+      };
 
   crushConfig = {
     "$schema" = "https://charm.land/crush.json";
@@ -137,7 +167,10 @@ let
 in
 {
   home-manager.users.${user} = {
-    home.packages = [ crush ];
+    home.packages = [
+      crush
+      muse
+    ];
     home.file.".config/crush/crush.json".source = pkgs.writeText "crush.json" (
       builtins.toJSON crushConfig
     );
