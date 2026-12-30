@@ -90,7 +90,10 @@ rationale, recipes, or the incident that produced the rule.
    when it records a constraint, decision, or incident the code can't
    express; don't restate the code, don't strip existing comments.
 4. **Zero plain-text secrets** — sops-nix + age for everything. Never
-   open, read, log, or grep `secrets/`. The knowledge vault is bound by
+   open, read, log, or grep `secrets/`. To add or replace a secret, pipe
+   it into `sss set <name>` from your worktree (value on stdin, never as
+   an argument) and declare it in `nix/`; `sss ls` lists the names.
+   Reading and deleting are m's. The knowledge vault is bound by
    the same rule and is the easier place to forget it: it is served
    publicly at `demo.mvr.ac` with indexing allowed, so a note may
    describe a mechanism, an incident, or a threat model, but never

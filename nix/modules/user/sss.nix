@@ -1,0 +1,35 @@
+{ pkgs, ... }:
+
+let
+  sss = pkgs.writeShellApplication {
+    name = "sss";
+    runtimeInputs = with pkgs; [
+      coreutils
+      findutils
+      fzf
+      gawk
+      git
+      gnugrep
+      gnused
+      jq
+      procps
+      sops
+      yq
+    ];
+    text = builtins.readFile ../../../.local/bin/sss.sh;
+  };
+
+  # The tested copy is the one installed, so an sss that leaks or loses a
+  # secret cannot be switched to.
+  sssTested = pkgs.runCommand "sss-tested" {
+    nativeBuildInputs = with pkgs; [
+      age
+      git
+      sops
+      util-linux
+    ];
+  } "bash ${../../../.local/bin/sss_test.sh} ${sss}/bin/sss && ln -s ${sss} $out";
+in
+{
+  home.packages = [ sssTested ];
+}

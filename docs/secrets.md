@@ -23,7 +23,7 @@ encrypted to that one identity, with no per-file configuration.
 | Private identity | `/persistent/secrets/keys.txt` (root, `0600`, desktop only) |
 | Nix wiring | `nix/modules/core/secrets.nix` (`sops.age.keyFile`) |
 | Reference syntax | `config.sops.secrets."<path>".path` |
-| Edit wrapper | `.local/bin/sss.sh` (wraps `sudo sops`; asks the operator password) |
+| Secrets tool | `sss` (`.local/bin/sss.sh`, see below) |
 | Decrypt helper | `mandragora-sops-decrypt <in> <out> <file>` (decrypt-only; asks the operator password) |
 
 No sops path is passwordless under sudo. Root `sops` can run commands
@@ -34,11 +34,36 @@ removed. The `mandragora-sops-decrypt` helper, which can *only* decrypt
 calling user, so it cannot read a root-only file), was the one caller
 that still ran it without a password — but nothing automated needs it,
 so its passwordless rule was dropped too. The hand-run `sync-env.sh`
-and the `sss` editor both ask for the operator password now.
+and every `sss` command that decrypts ask for the operator password now.
 
 Secrets are slash-namespaced (`user/password`, `github/personal_access_token`,
 `perception/twitch_client_secret`, …). Run `sops filestatus` to confirm a
 file is encrypted without decrypting it.
+
+### Adding, replacing, reading, deleting: `sss`
+
+| Command | Password | What it does |
+|---|---|---|
+| `sss` | per action | picker over every secret: edit, replace, show, delete, add |
+| `sss ls` | no | names only |
+| `sss set <name>` | no | add or replace; value from stdin or a hidden prompt |
+| `sss edit [<name>]` | yes | open in the editor; no name opens `secrets.yaml` |
+| `sss get <name>` | yes | print the value |
+| `sss rm <name>` | only if it is in `secrets.yaml` | delete, after a confirmation on a terminal |
+
+`sss set` writes `secrets/store/<name>.yaml`, one file per secret.
+Encrypting a new file needs only the public key in `.sops.yaml`, so an
+agent can write a secret without being able to read any. Adding to
+`secrets.yaml` would need the private key, because sops reuses that
+file's data key. `nix/modules/core/secrets.nix` points a declared secret
+at its own file when there is one, so a set value wins over an older one
+in `secrets.yaml` with no `sopsFile` line.
+
+`sss` acts on the worktree it is run from, and on the main checkout from
+anywhere else. It refuses to `set` `user/password` and
+`age_backup/lifeboat_key`, where a wrong value locks m out; those go
+through `sss edit`. Files under `secrets/vps/` hold a whole env file each,
+so they are edit-only too, and `sync-env.sh --push` sends them.
 
 **No host other than `mandragora-desktop` holds a decryption identity.**
 There are no SSH-key-derived recipients and no per-host age keys. Adding a
@@ -83,6 +108,7 @@ files, so the two drivers do not interfere.
 - **NEVER** ask for a password in plain text.
 - **NEVER** propose a Nix module that contains a string like `password = "123456";`.
 - **ALWAYS** check for the existence of a corresponding `sops.secrets` entry before configuring a service that requires authentication.
+- **ADD or REPLACE** a secret with `<command that prints it> | sss set <name>`, from your worktree. Never put the value in an argument, a file, or a commit message.
 - **NEVER** read, print, or log the contents of `secrets/`, or of any `.env` on `mandragora-vps`. Use `sync-env.sh --verify` to check them instead.
 
 ## 6. Key Recovery (The "Lifeboat")

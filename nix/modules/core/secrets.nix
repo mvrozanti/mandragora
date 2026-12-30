@@ -1,4 +1,9 @@
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   oracleHostsInject = pkgs.writeShellApplication {
@@ -11,7 +16,23 @@ let
   };
 in
 {
-  sops = {
+  # `sss set` writes one file per secret, because adding to secrets.yaml needs
+  # the private key and a new file needs only the public one. That file wins.
+  options.sops.secrets = lib.mkOption {
+    type = lib.types.attrsOf (
+      lib.types.submodule (
+        { name, ... }:
+        let
+          own = ../../../secrets/store + "/${name}.yaml";
+        in
+        {
+          config = lib.mkIf (builtins.pathExists own) { sopsFile = lib.mkDefault own; };
+        }
+      )
+    );
+  };
+
+  config.sops = {
     defaultSopsFile = ../../../secrets/secrets.yaml;
     defaultSopsFormat = "yaml";
 
@@ -100,9 +121,9 @@ in
     };
   };
 
-  users.users.m.hashedPasswordFile = config.sops.secrets."user/password".path;
+  config.users.users.m.hashedPasswordFile = config.sops.secrets."user/password".path;
 
-  system.activationScripts.oracle-in-hosts = {
+  config.system.activationScripts.oracle-in-hosts = {
     text = "${oracleHostsInject}/bin/oracle-hosts-inject";
     deps = [ "setupSecrets" ];
   };

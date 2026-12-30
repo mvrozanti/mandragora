@@ -44,6 +44,7 @@ in
   imports = [
     ../shared/home-cli.nix
     ./zsh.nix
+    ./sss.nix
     ./tmux.nix
     ./yazi.nix
     ./services.nix
@@ -358,7 +359,6 @@ in
     (pkgs.writeShellScriptBin "mandragora-commit-push" (
       builtins.readFile ../../../.local/bin/mandragora-commit-push.sh
     ))
-    (pkgs.writeShellScriptBin "sss" (builtins.readFile ../../../.local/bin/sss.sh))
     (pkgs.writeShellScriptBin "mandragora-diff" (
       builtins.readFile ../../../.local/bin/mandragora-diff.sh
     ))
