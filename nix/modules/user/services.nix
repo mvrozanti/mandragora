@@ -254,6 +254,48 @@ in
     };
   };
 
+  systemd.user.services.nuclear-siren = {
+    Unit = {
+      Description = "Follow the nuclear alarm on watch.mvr.ac: siren and a notification until accepted";
+      After = [
+        "graphical-session.target"
+        "network-online.target"
+      ];
+      Wants = [ "network-online.target" ];
+    };
+    Service = {
+      Type = "simple";
+      Environment = [
+        "NUCLEAR_SIREN_SOUND=${../../hosts/mandragora-phone/app/app/src/main/res/raw/siren.ogg}"
+        "NUCLEAR_SIREN_VPS_IP=${(builtins.fromJSON (builtins.readFile ../../snippets/tailnet.json)).vps.ip}"
+      ];
+      ExecStart = "${
+        pkgs.writeShellApplication {
+          name = "nuclear-siren";
+          bashOptions = [
+            "nounset"
+            "pipefail"
+          ];
+          runtimeInputs = with pkgs; [
+            curl
+            jq
+            gawk
+            mpv
+            libnotify
+            wireplumber
+            coreutils
+          ];
+          text = builtins.readFile ../../../.local/bin/nuclear-siren.sh;
+        }
+      }/bin/nuclear-siren";
+      Restart = "always";
+      RestartSec = 5;
+    };
+    Install = {
+      WantedBy = [ "default.target" ];
+    };
+  };
+
   systemd.user.services.usb-watch = {
     Unit = {
       Description = "Reapply keyboard settings on USB add (Hyprland)";
