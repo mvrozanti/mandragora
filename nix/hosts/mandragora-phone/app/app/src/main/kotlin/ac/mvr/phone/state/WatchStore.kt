@@ -129,6 +129,12 @@ class WatchStore(private val store: Store) {
         refresh()
     }
 
+    fun testAlarm(watch: Watch): Job = busy(watch.ids) {
+        readable { client.testAlarm() }
+        saidFlow.value = "test alarm sent · accept it here or on the desktop"
+        refresh()
+    }
+
     // Once or repeat belongs to the whole watch: the server applies it to every place.
     fun setOnce(watch: Watch, once: Boolean): Job = busy(watch.ids) {
         readable { client.stopAfter(watch.places.first().id, if (once) 1 else 0) }

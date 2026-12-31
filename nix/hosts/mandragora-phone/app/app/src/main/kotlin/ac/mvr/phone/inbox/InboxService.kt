@@ -43,16 +43,17 @@ class BootReceiver : BroadcastReceiver() {
 
 class InboxActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Alerts.ACTION_ACCEPT) return
+        if (intent.action != Alerts.ACTION_ACCEPT && intent.action != Alerts.ACTION_QUIET) return
         val event = intent.getLongExtra(Alerts.EXTRA_EVENT, -1L)
         val item = intent.getLongExtra(Alerts.EXTRA_ITEM, -1L)
         if (event < 0) return
-        Alerts.cancel(context, item)
+        val siren = intent.action == Alerts.ACTION_QUIET
+        if (!siren) Alerts.cancel(context, item)
         val pending = goAsync()
         val store = context.store
         store.scope.launch {
             try {
-                store.watch.ack(event)
+                if (siren) store.alarm.accept(event) else store.watch.ack(event)
             } finally {
                 pending.finish()
             }

@@ -18,6 +18,7 @@ data class Watch(val key: String, val places: List<Watcher>) {
     val failing: Boolean get() = places.any { it.lastError != null }
     val nags: Boolean get() = places.any { it.requiresAck }
     val once: Boolean get() = places.any { it.stopAfter > 0 }
+    val siren: Boolean get() = places.any { it.kind == ALARM_KIND }
 
     // A once watch that has fired: stopped by itself, not paused by you.
     val finished: Boolean get() = !enabled && places.any { it.finished }

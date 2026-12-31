@@ -99,6 +99,8 @@ class WatchClient(private val base: () -> String) {
 
     suspend fun poll(watcher: Long): WatchPolled = json.decodeFromString(Http.post(api("watchers/$watcher/poll"), null, long = true))
 
+    suspend fun testAlarm(): WatchAcked = json.decodeFromString(Http.post(api("alarm/test"), null))
+
     suspend fun dropWatcher(watcher: Long): WatchDropped = json.decodeFromString(Http.delete(api("watchers/$watcher")))
 
     suspend fun dropWatch(watch: Long): WatchDropped = json.decodeFromString(Http.delete(api("watches/$watch")))

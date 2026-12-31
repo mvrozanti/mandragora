@@ -332,6 +332,7 @@ data class InboxItem(
     val ref: JsonObject? = null,
 ) {
     val alert: Boolean get() = level == "alert"
+    val siren: Boolean get() = level == "siren"
 }
 
 @Serializable

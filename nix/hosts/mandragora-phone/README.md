@@ -360,6 +360,15 @@ else but are not listed here: they live on the watch screen, where accepting
 one also takes its notification away, and no watch notification is posted
 while the watch screen is open.
 
+The nuclear alarm is the exception to all of it: an item of level `siren`
+shakes the phone without a pause and loops a siren at full alarm volume until
+it is accepted here or on the desktop. On vibrate it only shakes; on silent, and
+in do-not-disturb when alarms are let through, it still sounds. A swiped-away notification comes
+back within twelve seconds, and a restart of the app picks the alarm up again.
+The phone asks the watch server itself when the desktop is unreachable, so it
+rings with the desktop off. The siren is synthesized by `app/siren/make-siren.py`
+and is the same file the desktop plays.
+
 | Tap | Does | Lands |
 |---|---|---|
 | a row | expands or collapses its whole text, and on a folded line the earlier messages | inbox |
@@ -368,7 +377,7 @@ while the watch screen is open.
 | "dismiss" | drops the row, every message of a folded line, on the desktop too | inbox |
 | "clear all", first tap | arms it for 4 s; it reads "tap again" | inbox |
 | "clear all", second tap | drops every row | inbox |
-| a notification | opens the inbox, or the screen it names; "accept" on a watch alert accepts it without opening the app | the app |
+| a notification | opens the inbox, or the screen it names; "accept" on a watch alert accepts it without opening the app; "accept" on the nuclear alarm stops the siren here and on the desktop | the app |
 
 The mail screen (the desktop's Hotmail, read through the bridge; the desktop
 stays the only mail client and the phone holds no credentials, so there is no
@@ -557,6 +566,8 @@ let through, the same gate push uses, so they match what could have paged.
 | the check on a trigger (watch's page) | accepts it; the line reads "accepted" | the watch's page |
 | "accept all" (bottom row) | accepts every open trigger of the watch | the watch's page |
 | "once" / "repeat" (watch's page) | changes the whole watch, every place; a finished watch set to repeat starts looking again, a paused one stays paused | the watch's page |
+| "test the siren" (the nuclear alarm's page), first tap | arms it for 4 s; it reads "tap again" | the watch's page |
+| "test the siren", second tap | sounds the alarm on the phone and the desktop, marked TEST; it stops when accepted or after two minutes | the watch's page |
 | "watch again" (bottom row, a once watch that fired) | starts it again, still once | the watch's page |
 | "pause" / "resume" (bottom row) | stops or restarts polling every place of the watch; a watch with one place still running reads "pause" | the watch's page |
 | "poll now" (bottom row) | polls every place at once; the line on top says how many new of how many fetched | the watch's page |

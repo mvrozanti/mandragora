@@ -90,7 +90,8 @@ class InboxStore(private val store: Store) {
             return
         }
         val fresh = view.items.filter { it.id > notified && it.id > view.read }
-        fresh.filterNot { showing(it) }.forEach { Alerts.post(store.appContext, it) }
+        fresh.filter { it.siren }.maxByOrNull { it.id }?.let { store.alarm.pushed(it) }
+        fresh.filterNot { it.siren || showing(it) }.forEach { Alerts.post(store.appContext, it) }
         if (view.last > notified) store.prefs.inboxNotified = view.last
         itemsFlow.value.filter { it.id <= view.read && !it.isWatchCopy() }.forEach { Alerts.cancel(store.appContext, it.id) }
     }

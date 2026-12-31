@@ -127,6 +127,10 @@ class Prefs(context: Context) {
         get() = sp.getLong("inboxNotified", -1L)
         set(value) = sp.edit().putLong("inboxNotified", value).apply()
 
+    var alarmAccepted: Long
+        get() = sp.getLong("alarmAccepted", 0L)
+        set(value) = sp.edit().putLong("alarmAccepted", value).apply()
+
     var pluginFolders: Set<String>
         get() = sp.getStringSet("pluginFolders", null)?.toSet().orEmpty()
         set(value) {

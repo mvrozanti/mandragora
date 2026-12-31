@@ -684,6 +684,12 @@ def test_inbox_keeps_reads_and_drops_items(bridge, inbox):
     assert server.inbox_data["next"] == 3 and server.inbox_data["read"] == 2
 
 
+def test_inbox_passes_a_siren_on_to_the_phone(bridge, inbox):
+    status, _ = post_json(f"{bridge}/api/inbox", {"source": "watch", "text": "nuclear alarm", "level": "siren", "ref": {"event": 9}})
+    assert status == 200
+    assert fetch(f"{bridge}/api/inbox?after=0")[1]["items"][0]["level"] == "siren"
+
+
 def test_inbox_refuses_bad_posts_and_long_polls_until_something_arrives(bridge, inbox):
     assert post_json(f"{bridge}/api/inbox", {"text": "  "})[0] == 400
     assert post_json(f"{bridge}/api/inbox", {"text": "x", "level": "loud"})[0] == 400

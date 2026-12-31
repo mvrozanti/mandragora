@@ -7,6 +7,8 @@ plugins {
 }
 
 val desktopIp: String = System.getenv("MANDRAGORA_DESKTOP_IP") ?: "100.115.80.79"
+val watchUrl: String = System.getenv("MANDRAGORA_WATCH_URL") ?: "https://watch.mvr.ac/internal"
+val watchIp: String = System.getenv("MANDRAGORA_WATCH_IP") ?: "100.84.78.83"
 val buildMinute: Int = (System.currentTimeMillis() / 60_000L).toInt()
 val gitLabel: String = runCatching {
     providers.exec { commandLine("git", "describe", "--always", "--dirty") }.standardOutput.asText.get().trim()
@@ -25,6 +27,8 @@ android {
         versionName = gitLabel
         buildConfigField("String", "DESKTOP_IP", "\"$desktopIp\"")
         buildConfigField("int", "BRIDGE_PORT", "6688")
+        buildConfigField("String", "WATCH_URL", "\"$watchUrl\"")
+        buildConfigField("String", "WATCH_IP", "\"$watchIp\"")
     }
 
     signingConfigs {

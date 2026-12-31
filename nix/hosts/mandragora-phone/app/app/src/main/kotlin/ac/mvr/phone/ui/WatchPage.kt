@@ -24,7 +24,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -41,8 +45,10 @@ import ac.mvr.phone.net.WatchTrigger
 import ac.mvr.phone.net.Watcher
 import ac.mvr.phone.state.Store
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 
 private const val SHOWN = 30
+private const val ARMED_MS = 4_000L
 
 @Composable
 private fun PageHeader(reachable: Boolean, onBack: () -> Unit) {
@@ -128,6 +134,29 @@ private fun LazyListScope.fired(store: Store, watch: Watch, history: List<WatchT
     }
 }
 
+// Two taps, because it is as loud as the real thing on the phone and the desktop.
+@Composable
+private fun SirenTest(enabled: Boolean, onTest: () -> Unit) {
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(armed) {
+        if (armed) {
+            delay(ARMED_MS)
+            armed = false
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TonalButton(if (armed) "tap again" else "test the siren", enabled) {
+            if (armed) onTest()
+            armed = !armed
+        }
+        Label("loud · here and on the desktop", modifier = Modifier.weight(1f))
+    }
+}
+
 // The watch's four actions in one row at the bottom, or its countdown while a delete waits.
 @Composable
 private fun WatchActions(store: Store, watch: Watch, live: Boolean, busy: Boolean, deletingUntil: Long?) {
@@ -179,7 +208,8 @@ internal fun WatchPage(store: Store, watch: Watch, reachable: Boolean, live: Boo
             }
             val notes = listOfNotNull("a feed · never notifies".takeIf { !watch.push }, "nags until accepted".takeIf { watch.nags })
             if (notes.isNotEmpty()) item(key = "notes") { Label(notes.joinToString(" · "), modifier = Modifier.padding(horizontal = 6.dp)) }
-            if (watch.push) item(key = "once") {
+            if (watch.siren) item(key = "siren") { SirenTest(watch.enabled && live && watch.ids.none { it in working }) { store.watch.testAlarm(watch) } }
+            if (watch.push && !watch.siren) item(key = "once") {
                 val busy = watch.ids.any { it in working }
                 OnceOrRepeat(watch.once, live && !busy, Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) { store.watch.setOnce(watch, it) }
             }

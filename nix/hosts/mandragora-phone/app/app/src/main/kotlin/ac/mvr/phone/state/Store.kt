@@ -138,6 +138,7 @@ class Store(private val app: Application, val desktopIp: String = BuildConfig.DE
     val mail = MailStore(this)
     val voice = VoiceStore(this)
     val watch = WatchStore(this)
+    val alarm = AlarmStore(this)
     val viewer = ViewerStore(this)
     val share = ShareStore(this)
     val files = FilesStore(this)
@@ -318,6 +319,8 @@ class Store(private val app: Application, val desktopIp: String = BuildConfig.DE
         scope.launch { foreground.collectLatest { fg -> if (fg) code.watchList() } }
         scope.launch { loopMedia() }
         scope.launch { inbox.listen() }
+        scope.launch { alarm.follow() }
+        scope.launch { alarm.sound() }
         scope.launch { loopWhileForeground(60_000) { mail.load() } }
         scope.launch { loopWhileForeground(30_000) { voice.refresh() } }
         scope.launch { loopWhileForeground(30_000) { watch.refresh() } }

@@ -17,6 +17,7 @@ import ac.mvr.phone.MainActivity
 import ac.mvr.phone.R
 import ac.mvr.phone.logic.senderName
 import ac.mvr.phone.logic.watchEvent
+import ac.mvr.phone.net.Alarm
 import ac.mvr.phone.net.InboxItem
 import ac.mvr.phone.net.MailMessage
 
@@ -25,11 +26,15 @@ object Alerts {
     const val MAIL_ID = 7002
     private const val TAG = "inbox"
     private const val TAG_MAIL = "mail"
+    private const val TAG_SIREN = "siren"
     private const val CHANNEL_ALERT = "alerts"
     private const val CHANNEL_INFO = "messages"
     private const val CHANNEL_LISTENER = "listener"
     private const val CHANNEL_MAIL = "mail"
+    private const val CHANNEL_SIREN = "siren"
+    private const val SIREN_ID = 7003
     const val ACTION_ACCEPT = "ac.mvr.phone.inbox.ACCEPT"
+    const val ACTION_QUIET = "ac.mvr.phone.inbox.QUIET"
     const val EXTRA_EVENT = "event"
     const val EXTRA_ITEM = "item"
 
@@ -42,6 +47,12 @@ object Alerts {
                 NotificationChannel(CHANNEL_LISTENER, "listening", NotificationManager.IMPORTANCE_MIN).apply {
                     description = "keeps the alert listener alive"
                     setShowBadge(false)
+                },
+                NotificationChannel(CHANNEL_SIREN, "nuclear alarm", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "a nuclear attack is reported; the app sounds the siren and shakes the phone itself"
+                    setSound(null, null)
+                    enableVibration(false)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 },
                 NotificationChannel(CHANNEL_MAIL, "mail", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "new mail on the desktop" },
             ),
@@ -111,6 +122,39 @@ object Alerts {
             .setCategory(NotificationCompat.CATEGORY_EMAIL)
             .setContentIntent(screen(context, "mail", MAIL_ID))
         runCatching { NotificationManagerCompat.from(context).notify(TAG_MAIL, MAIL_ID, builder.build()) }
+    }
+
+    fun siren(context: Context, alarm: Alarm) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val accept = PendingIntent.getBroadcast(
+            context,
+            SIREN_ID,
+            Intent(context, InboxActionReceiver::class.java).setAction(ACTION_QUIET).putExtra(EXTRA_EVENT, alarm.event),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_SIREN)
+            .setSmallIcon(R.drawable.ic_launcher_mono)
+            .setContentTitle(alarm.title)
+            .setContentText(alarm.text.lineSequence().firstOrNull().orEmpty())
+            .setStyle(NotificationCompat.BigTextStyle().bigText(alarm.text))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            // Ungrouped, Android folds it in with the inbox listener and hides "accept".
+            .setGroup(TAG_SIREN)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(screen(context, "watch", SIREN_ID))
+            .addAction(0, "accept", accept)
+        runCatching { NotificationManagerCompat.from(context).notify(TAG_SIREN, SIREN_ID, builder.build()) }
+    }
+
+    fun quiet(context: Context) {
+        NotificationManagerCompat.from(context).cancel(TAG_SIREN, SIREN_ID)
     }
 
     fun cancel(context: Context, id: Long) {

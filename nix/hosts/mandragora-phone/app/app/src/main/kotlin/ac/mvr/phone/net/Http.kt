@@ -37,17 +37,23 @@ object Http {
         execute(Request.Builder().url(url).post(body).build(), sending)
     }
 
-    suspend fun get(url: String, headers: Map<String, String> = emptyMap(), long: Boolean = false): String = withContext(Dispatchers.IO) {
+    suspend fun get(url: String, headers: Map<String, String> = emptyMap(), long: Boolean = false, using: OkHttpClient? = null): String = withContext(Dispatchers.IO) {
         val builder = Request.Builder().url(url)
         headers.forEach { (k, v) -> builder.header(k, v) }
-        execute(builder.build(), if (long) patient else client)
+        execute(builder.build(), using ?: if (long) patient else client)
     }
 
-    suspend fun post(url: String, body: JsonElement?, headers: Map<String, String> = emptyMap(), long: Boolean = false): String = withContext(Dispatchers.IO) {
+    suspend fun post(
+        url: String,
+        body: JsonElement?,
+        headers: Map<String, String> = emptyMap(),
+        long: Boolean = false,
+        using: OkHttpClient? = null,
+    ): String = withContext(Dispatchers.IO) {
         val payload = (body?.toString() ?: "").toRequestBody(jsonType)
         val builder = Request.Builder().url(url).post(payload)
         headers.forEach { (k, v) -> builder.header(k, v) }
-        execute(builder.build(), if (long) patient else client)
+        execute(builder.build(), using ?: if (long) patient else client)
     }
 
     suspend fun patch(url: String, body: JsonElement?, headers: Map<String, String> = emptyMap()): String = withContext(Dispatchers.IO) {
