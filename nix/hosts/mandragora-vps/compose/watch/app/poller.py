@@ -32,6 +32,8 @@ BACKOFF_CAP_SECONDS = int(os.environ.get("WATCH_BACKOFF_CAP", "21600"))
 REDDIT_PER_CYCLE = int(os.environ.get("WATCH_REDDIT_PER_CYCLE", "1"))
 ALERT_PENDING = int(os.environ.get("WATCH_ALERT_PENDING", "200"))
 ALERT_INTERVAL = int(os.environ.get("WATCH_ALERT_INTERVAL", "21600"))
+# nuclear.py polls and delivers this kind itself: five minutes is too slow for it.
+OWN_LOOP_KIND = "nuclear_alarm"
 
 
 def now_iso() -> str:
@@ -66,9 +68,9 @@ async def poll_once(conn_factory) -> dict[str, int]:
     stats = {"watchers": 0, "events": 0, "errors": 0, "pushed": 0, "reminders": 0, "alerts": 0}
     c = conn_factory()
     rows = c.execute(
-        "SELECT * FROM watchers WHERE enabled = 1 "
+        "SELECT * FROM watchers WHERE enabled = 1 AND kind != ? "
         "AND (retry_after IS NULL OR retry_after <= ?)",
-        (now_iso(),),
+        (OWN_LOOP_KIND, now_iso()),
     ).fetchall()
     c.close()
     rows = ration_reddit(rows)
@@ -125,10 +127,11 @@ async def _push_pending(conn_factory) -> tuple[int, int]:
                w.requires_ack AS w_req, w.reminder_interval AS w_ri, w.ai_spec AS w_spec,
                w.push AS w_push, w.match_rule AS w_match
         FROM events e JOIN watchers w ON w.id = e.watcher_id
-        WHERE e.acked_at IS NULL AND e.baseline = 0 AND w.push = 1
+        WHERE e.acked_at IS NULL AND e.baseline = 0 AND w.push = 1 AND w.kind != ?
           AND (w.enabled = 1 OR (w.finished_at IS NOT NULL AND e.notified_at IS NOT NULL))
         ORDER BY e.id ASC
-        """
+        """,
+        (OWN_LOOP_KIND,),
     ).fetchall()
     c.close()
     now_ts = datetime.now(timezone.utc).timestamp()

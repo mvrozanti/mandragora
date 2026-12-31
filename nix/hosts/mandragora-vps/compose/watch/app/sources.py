@@ -1230,16 +1230,16 @@ def _parse_feed(text: str, cursor: str | None) -> tuple[list[dict[str, Any]], st
 def _parse_rss_date(s: str) -> float | None:
     if not s:
         return None
+    from datetime import datetime, timezone
     from email.utils import parsedate_to_datetime
-    try:
-        return parsedate_to_datetime(s).timestamp()
-    except (TypeError, ValueError):
-        pass
-    try:
-        from datetime import datetime
-        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
+    for parse in (parsedate_to_datetime, lambda text: datetime.fromisoformat(text.replace("Z", "+00:00"))):
+        try:
+            moment = parse(s)
+        except (TypeError, ValueError):
+            continue
+        # A date without a zone (or with -0000) is UTC, not the machine's local time.
+        return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp()
+    return None
 
 
 def _strip_html(s: str) -> str:

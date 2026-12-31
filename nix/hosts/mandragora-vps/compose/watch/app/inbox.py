@@ -9,6 +9,7 @@ log = logging.getLogger("watch.inbox")
 INBOX_URL = os.environ.get("WATCH_INBOX_URL", "").strip()
 TIMEOUT = 15.0
 SUMMARY_MAX = 300
+SIREN_KIND = "nuclear_alarm"
 
 DELIVERED = "delivered"
 REFUSED = "refused"
@@ -47,6 +48,8 @@ async def broadcast(text: str, title: str = "watch", level: str = "info", link: 
 
 
 def headline(watcher: Any, ev: dict[str, Any]) -> str:
+    if watcher["kind"] == SIREN_KIND:
+        return "nuclear alarm"
     badges = []
     if ev.get("is_reminder"):
         badges.append("reminder")
@@ -74,13 +77,19 @@ def body(ev: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def level(watcher: Any) -> str:
+    if watcher["kind"] == SIREN_KIND:
+        return "siren"
+    return "alert" if watcher["requires_ack"] else "info"
+
+
 def event_payload(watcher: Any, ev: dict[str, Any]) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "source": "watch",
         "title": headline(watcher, ev),
         "text": body(ev),
         "open": "watch",
-        "level": "alert" if watcher["requires_ack"] else "info",
+        "level": level(watcher),
         "ref": {"event": ev.get("id"), "watcher": watcher["id"]},
     }
     if ev.get("link"):

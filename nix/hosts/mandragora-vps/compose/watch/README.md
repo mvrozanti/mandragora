@@ -90,6 +90,7 @@ skipped source looks exactly like a working one. See the vault note
 | `tvmaze_season`   | TVmaze `/shows/:id?embed=seasons`, one season's status   |
 | `anticheat_game`  | areweanticheatyet `games.json`, Linux status per title   |
 | `vuln_inventory`  | `http://vuln/` host scan reports + CISA KEV catalog      |
+| `nuclear_alarm`   | 16 news feeds, Google News and the US weather service's alerts, once a minute, in its own loop |
 
 Twitter intentionally skipped — nitter is unreliable, RSSHub self-host
 is the planned route. Add a `twitter_*` kind in `sources.py` when
@@ -325,6 +326,45 @@ hour; `failing` units were already paged by the host and stay quiet here.
 
 The seeded watcher (`bootstrap_health_watch`, ack-required) uses
 `health:stale OR health:silent`.
+
+### `nuclear_alarm` — a siren until someone accepts
+
+One watcher (`nuclear.py`, registered once by `bootstrap`; deleting it is final) that
+rings the phone and the desktop until it is accepted on either. It is a news alarm, not
+early warning: it knows what outlets have published, so minutes after the fact.
+
+It rings when **either** holds:
+
+- the US National Weather Service relays a Civil Danger Warning, or a similar civil
+  alert, whose text names a missile or nuclear attack, and is not a test or a
+  cancellation;
+- two different outlets carry two different headlines, at most 15 minutes apart, that
+  each report a strike as having happened (`STRIKE_RE`) and carry none of the words of
+  talk, tests, history, fiction or denial (`TALK_RE`).
+
+After a restart only headlines dated within the last hour count. News repeats itself for
+hours, so once an alarm is accepted headlines cannot ring again until 6 h after it was
+raised, and an official warning until 1 h after. Fewer than five outlets answering for 30 minutes sends a plain
+alert, "nuclear alarm is blind".
+
+**The alarm is one state, held here**, not a message sent once: the newest event of
+this watcher nobody accepted.
+
+| call | does |
+|---|---|
+| `GET /api/alarm?known=<event>&wait=<seconds>` | answers `{"event": id or 0, "alarm": …}`, at once when it differs from `known`, else when it changes or `wait` ends |
+| `POST /api/events/<id>/ack` | accepts it, which stops every device |
+| `POST /api/alarm/test` | rings everything with a message that says TEST; ends by itself after two minutes |
+
+The desktop (`nuclear-siren`, a user service) keeps that long poll open. The phone gets
+a `siren` item through the desktop's inbox, and asks this server itself when the desktop
+is unreachable and while it is ringing. Both keep ringing when the server goes away, and
+both deliver an accept made offline once it is back.
+
+Rules were tuned on 11,782 real headlines about nuclear weapons from 2022 to 2026, then
+run on 3,699 unseen ones: no alarm in either, even with a day-long window. Whether a real
+attack is caught rests on invented headlines (`STRIKES` in `tests/test_nuclear.py`),
+since there is nothing real to test on. A new false match goes into `NOT_STRIKES` first.
 
 ## Match rules
 

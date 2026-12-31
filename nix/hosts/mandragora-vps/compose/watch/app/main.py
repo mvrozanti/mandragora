@@ -15,6 +15,7 @@ import poller
 import sources
 import stats
 import inbox
+import nuclear
 
 
 logging.basicConfig(
@@ -328,10 +329,13 @@ async def lifespan(app: FastAPI):
     bootstrap_vuln_watch()
     bootstrap_health_watch()
     bootstrap_ea_app_watch()
+    nuclear.bootstrap(conn, create_watch)
     if not inbox.enabled():
         log.error("inbox unconfigured: WATCH_INBOX_URL is unset, nothing will notify the phone")
     TASKS.update(
         poller=asyncio.create_task(poller.run_forever(conn)),
+        nuclear=asyncio.create_task(nuclear.run_forever(conn)),
+        nuclear_delivery=asyncio.create_task(nuclear.deliver_forever(conn)),
     )
     try:
         yield
@@ -744,6 +748,9 @@ async def poll_now(wid: int) -> dict:
         c.close()
         raise HTTPException(404, "watcher not found")
     c.close()
+    if r["kind"] == nuclear.KIND:
+        result = await nuclear.look(conn)
+        return {"ok": True, "inserted": result["raised"], "fetched": result["answering"]}
     try:
         events, new_cursor = await sources.fetch(r["kind"], r["target"], r["cursor"])
     except Exception as exc:
@@ -782,6 +789,19 @@ async def poll_now(wid: int) -> dict:
     )
     c.close()
     return {"ok": True, "inserted": inserted, "fetched": len(events)}
+
+
+@app.get("/api/alarm")
+async def alarm_state(known: int | None = None, wait: float = 0.0) -> dict:
+    return await nuclear.wait_state(conn, known, wait)
+
+
+@app.post("/api/alarm/test")
+async def alarm_test() -> dict:
+    alarm = nuclear.raise_test(conn)
+    if alarm is None:
+        raise HTTPException(409, "the nuclear alarm is paused or deleted")
+    return {"ok": True, "alarm": alarm}
 
 
 @app.get("/api/events")

@@ -126,7 +126,7 @@
     if (g.failing) out.push('<span class="mv-pill is-down">failing</span>');
     if (waits) out.push('<span class="mv-pill is-warn">retrying ' + until(waits.retry_after) + "</span>");
     if (g.push) out.push('<span class="mv-pill">' + (g.once ? "once" : "repeat") + "</span>");
-    if (g.nags) out.push('<span class="mv-pill is-warn">nags hourly</span>');
+    if (g.nags) out.push('<span class="mv-pill is-warn">' + (g.places[0].kind === SIREN ? "siren" : "nags hourly") + "</span>");
     if (g.places.some(function (w) { return w.ai_spec; })) out.push('<span class="mv-pill is-down" title="set by the retired ai judge; nothing from this place is sent until you save its rule again">muted by old spec</span>');
     return out.join("");
   };
@@ -213,6 +213,10 @@
       '</div><span class="wa-hint">' + (once ? "one message, then it stops" : "a message every time it happens") + "</span></div>";
   };
 
+  var SIREN = "nuclear_alarm";
+  var SIREN_RULE = "sounds when two news outlets report a nuclear strike within 15 minutes, or on an official US missile or nuclear " +
+    "attack warning. after you accept, headlines stay quiet for 6 hours.";
+
   var placeHTML = function (g, w) {
     var kind = state.kinds[w.kind] || {};
     return '<div class="wa-place">' +
@@ -221,13 +225,14 @@
         (backingOff(w) ? " · backing off, retrying " + until(w.retry_after) : "") + "</p>" : "") +
       '<p class="wa-emits">' + (w.enabled ? "checked " + ago(w.last_polled_at) : w.finished ? "stopped after firing" : "paused") +
       (kind.emits ? " · gives us " + esc(kind.emits) : "") + "</p>" +
+      (w.kind === SIREN ? '<p class="wa-emits">' + SIREN_RULE + "</p></div>" :
       '<div class="wa-field"><label for="rule-' + w.id + '">match rule</label>' +
       '<input class="wa-input" id="rule-' + w.id + '" value="' + esc(w.match_rule || "") +
       '" placeholder="blank and everything this source emits is sent"></div>' +
       '<div class="wa-acts"><button class="wa-btn" data-act="saverule" data-arg="' + w.id + '">save rule</button>' +
       (g.places.length > 1 && !g.finished ? '<button class="wa-btn" data-act="toggleplace" data-arg="' + w.id + '">' +
         (w.enabled ? "pause this place" : "resume this place") + "</button>" : "") +
-      "</div></div>";
+      "</div></div>");
   };
 
   var panelHTML = function (g) {
@@ -241,20 +246,22 @@
       return '<button class="wa-btn' + (cls ? " " + cls : "") + '" data-act="' + name + '" data-arg="' + g.key + '">' + word + "</button>";
     };
 
+    var siren = g.places[0].kind === SIREN;
     return '<div class="wa-panel">' +
-      (g.push ? '<div><p class="wa-panel__label">tell me</p>' + modeHTML("mode", g.key, g.once) + "</div>" : "") +
+      (g.push && !siren ? '<div><p class="wa-panel__label">tell me</p>' + modeHTML("mode", g.key, g.once) + "</div>" : "") +
       '<div class="wa-acts">' +
       (g.open ? act("acceptall", "accept all " + g.open, "primary") : "") +
       act("toggle", g.enabled ? "pause" : g.finished ? "watch again" : "resume", g.finished && !g.open ? "primary" : "") +
       act("poll", "check now") +
-      act("push", g.push ? "stop notifying" : "notify me") +
-      act("reqack", g.nags ? "stop nagging" : "nag hourly until accepted") +
+      (siren ? (g.enabled ? act("testalarm", "test the siren") : "") :
+        act("push", g.push ? "stop notifying" : "notify me") +
+        act("reqack", g.nags ? "stop nagging" : "nag hourly until accepted")) +
       act("del", "delete", "danger") + "</div>" +
       '<div><p class="wa-panel__label">what fired it</p>' + trig + "</div>" +
       '<div><p class="wa-panel__label">' + (g.places.length > 1 ? "looks in " + g.places.length + " places" : "looks in") + "</p>" +
       g.places.map(function (w) { return placeHTML(g, w); }).join("") +
-      '<p class="wa-emits">A match rule is checked against the title, summary and tags. Words must all appear; AND, OR, NOT and ' +
-      '(parentheses) combine them; "quoted phrases" match as a phrase.</p></div></div>';
+      (siren ? "" : '<p class="wa-emits">A match rule is checked against the title, summary and tags. Words must all appear; AND, OR, NOT and ' +
+      '(parentheses) combine them; "quoted phrases" match as a phrase.</p>') + "</div></div>";
   };
 
   var renderGrid = function () {
@@ -384,6 +391,10 @@
     },
     poll: function (arg) {
       withBusy(each(find(arg).places, function (w) { return api("POST", "/api/watchers/" + w.id + "/poll"); }), "checked");
+    },
+    testalarm: function () {
+      if (!window.confirm("sound the siren on the desktop and the phone now? it stops when you accept it, or after 2 minutes")) return;
+      withBusy(api("POST", "/api/alarm/test"), "test alarm sent");
     },
     toggle: function (arg) {
       var g = find(arg);
