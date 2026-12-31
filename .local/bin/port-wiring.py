@@ -7,8 +7,10 @@ that crashed or is restarting keeps it. The kernel says which unit opened each s
 (nix/pkgs/port-guard) refuses the ports given to it here.
 
 usage: port-wiring.py <json: {"<port>": "user|system <unit>"}> <json: {"<port the VPS sends requests to>": "<by what>"}>
-                      <state file> <guard's directory> [--first]
---first: at boot and before a switch restarts anything. Only fills the guard, and forgets what was redefined.
+                      <state file> <guard's directory> [--boot | --before-restarts]
+--boot: only fills the guard with what is known. Asks systemd nothing: the user's session waits for this to finish, and
+        asking for it would wait for the session.
+--before-restarts: the same while a switch is under way, forgetting the servers it redefined.
 """
 
 import json
@@ -224,7 +226,7 @@ class Guard:
 
 
 def main():
-    first = "--first" in sys.argv
+    boot, switching = "--boot" in sys.argv, "--before-restarts" in sys.argv
     declared = {int(port): owner for port, owner in json.loads(Path(sys.argv[1]).read_text()).items()}
     sent = {int(port): files for port, files in json.loads(Path(sys.argv[2]).read_text()).items()}
     state, guard = Path(sys.argv[3]), Guard(sys.argv[4])
@@ -233,8 +235,9 @@ def main():
     except (FileNotFoundError, ValueError):
         learned = {}
     problems = []
-    if first:
-        kept, reserved = before_restarts(declared, learned, describe({o for o, _ in learned.values()}, tolerant=True))
+    if boot or switching:
+        facts = describe({owner for owner, _ in learned.values()}, tolerant=True) if switching else {}
+        kept, reserved = before_restarts(declared, learned, facts)
     else:
         held, known = listeners()
         owners = {who for _, _, who in held} | set(declared.values()) | {owner for owner, _ in learned.values()}

@@ -105,7 +105,8 @@ in
         Type = "oneshot";
         RemainAfterExit = true;
         ExecStart = "${lib.getExe guard} load";
-        ExecStartPost = "${run} --first";
+        ExecStartPost = "${run} --boot";
+        TimeoutStartSec = "30s";
         ExecStop = "${lib.getExe guard} unload";
       };
     };
@@ -113,7 +114,7 @@ in
     # A port that changes hands has to change hands in the guard before the new owner is started.
     system.activationScripts.port-wiring = {
       deps = [ "etc" ];
-      text = "[ ! -e ${pins}/guarded ] || PATH=${lib.makeBinPath tools}:$PATH USER_MANAGER=${environment.USER_MANAGER} ${run} --first || true";
+      text = "[ ! -e ${pins}/guarded ] || PATH=${lib.makeBinPath tools}:$PATH USER_MANAGER=${environment.USER_MANAGER} ${run} --before-restarts || true";
     };
 
     systemd.services.port-wiring = {

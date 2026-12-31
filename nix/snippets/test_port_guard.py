@@ -95,7 +95,7 @@ class Machine(unittest.TestCase):
         os.waitpid(child, 0)
         self.units["server.service"] = "activating"
 
-    def look(self, declared=None, first=False):
+    def look(self, declared=None, boot=False):
         """One run of the watcher: real sockets, real guard, and systemd as this test describes it."""
         for name, state in self.units.items():
             unit = WORK / name
@@ -109,14 +109,17 @@ class Machine(unittest.TestCase):
             f'#!/bin/sh\ncase "$*" in *list-sockets*) echo "[]"; exit;; esac\nwhile [ "$1" != -- ]; do shift; done; shift\n'
             f'for u; do cat "{WORK}/$u.shown" 2>/dev/null || printf "Id=%s\\nLoadState=not-found\\nActiveState=inactive\\nTransient=no\\nFragmentPath=\\nStateChangeTimestampMonotonic=0\\n" "$u"; echo; done\n'
         )
+        if boot:
+            stub.write_text("#!/bin/sh\nsleep 60\n")  # Nothing answers yet, and waiting for it would hang the boot.
         stub.chmod(0o755)
         (WORK / "declared.json").write_text(json.dumps(declared or {}))
         (WORK / "sent.json").write_text("{}")
         done = subprocess.run(
-            [WIRING, WORK / "declared.json", WORK / "sent.json", WORK / "state.json", PINS, *(["--first"] if first else [])],
+            [WIRING, WORK / "declared.json", WORK / "sent.json", WORK / "state.json", PINS, *(["--boot"] if boot else [])],
             capture_output=True,
             text=True,
             env={**os.environ, "PATH": f"{WORK}:{os.environ['PATH']}"},
+            timeout=10,
         )
         self.assertNotIn("Traceback", done.stderr)
         return done.stderr.splitlines()
@@ -141,7 +144,7 @@ class Machine(unittest.TestCase):
 
     def test_a_declared_port_is_kept_before_the_server_ever_ran(self):
         self.units["server.service"] = "activating"
-        self.look({"7000": "system server.service"}, first=True)
+        self.look({"7000": "system server.service"}, boot=True)
         self.assertEqual(attempt(SCOPE, 7000), "EADDRINUSE")
         self.assertEqual(attempt(SYSTEM, 7000), "ok")
 
@@ -149,7 +152,7 @@ class Machine(unittest.TestCase):
         self.crash(self.serve_and_learn())
         subprocess.run([GUARD, "load"], check=True)
         self.assertEqual(attempt(SCOPE, 7000), "ok")
-        self.look(first=True)
+        self.look(boot=True)
         self.assertEqual(attempt(SCOPE, 7000), "EADDRINUSE")
 
     def serve_and_learn(self):

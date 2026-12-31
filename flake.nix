@@ -256,6 +256,9 @@
           tmux-cmdpick = (nixpkgs.legacyPackages.${system}.callPackage ./nix/pkgs/tmux-cmdpick { }).tests;
           mtop = (nixpkgs.legacyPackages.${system}.callPackage ./nix/pkgs/mtop { }).tests;
           memory-guard = import ./nix/tests/memory-guard.nix { pkgs = nixpkgs.legacyPackages.${system}; };
+          port-guard-boot = import ./nix/tests/port-guard-boot.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+          };
           tmux-dirpick = (nixpkgs.legacyPackages.${system}.callPackage ./nix/pkgs/tmux-dirpick { }).tests;
         };
 
