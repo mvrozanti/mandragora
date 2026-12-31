@@ -4,7 +4,10 @@ Deterministic, errors-only test suite that enforces AGENTS.md
 non-negotiables mechanically. Sibling to the runtime health checks in
 `nix/modules/audits/{default,cve-scan}.nix` (disk, SMART, units, thermals,
 strays) — those audit the *running system*; this audits the *repo*
-before changes land.
+before changes land. `nix/modules/audits/port-wiring.nix` checks every minute
+that each server's port is answered by that server, and pages when another
+program has it. New servers need no entry: ports declared in the config are read
+from it, the others are learned while the server runs.
 
 Anti-goal: no LLMs in the audit loop. Shell + standard CLI tools plus
 purpose-built linters (`statix`, `deadnix`, `shellcheck`, `hyprctl`);

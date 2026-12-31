@@ -1,5 +1,6 @@
 import asyncio
 import os
+import random
 import shlex
 import signal
 import socket
@@ -11,20 +12,33 @@ LISTEN_FD = 3
 LISTEN_FDS = int(os.environ.get("LISTEN_FDS", "0") or "0")
 
 UPSTREAM_ADDR = os.environ.get("UPSTREAM_ADDR", "127.0.0.1")
-# "auto" picks a free port on every start and writes it over @UPSTREAM_PORT@ in the
-# child's arguments and environment. A number is for services whose port a firewall
-# rule names.
-UPSTREAM_PORT = os.environ.get("UPSTREAM_PORT", "18000")
+# "auto", or a range like 28093-28100 when a firewall rule has to name the ports. A free
+# one is picked on every start and written over @UPSTREAM_PORT@ in the child's arguments
+# and environment. One fixed port is refused: another program can have it.
+UPSTREAM_PORT = os.environ.get("UPSTREAM_PORT", "auto")
 PORT_MARK = "@UPSTREAM_PORT@"
 IDLE_TIMEOUT = float(os.environ.get("IDLE_TIMEOUT", "900"))
 STARTUP_TIMEOUT = float(os.environ.get("STARTUP_TIMEOUT", "180"))
 BUSY_CHECK = shlex.split(os.environ.get("BUSY_CHECK", ""))
 
 
-def free_port():
-    with socket.socket() as sock:
-        sock.bind((UPSTREAM_ADDR, 0))
-        return sock.getsockname()[1]
+def free_port(wanted):
+    low, dash, high = wanted.partition("-")
+    if wanted == "auto":
+        candidates = [0]
+    elif dash and int(low) < int(high):
+        candidates = random.sample(range(int(low), int(high) + 1), int(high) - int(low) + 1)
+    else:
+        sys.exit(f'UPSTREAM_PORT is {wanted}: use "auto" or a range, another program can have a single port')
+    for port in candidates:
+        with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind(("", port))
+            except OSError:
+                continue
+            return sock.getsockname()[1]
+    sys.exit(f"other programs hold every port in {wanted}, so the service could not start")
 
 
 def listening_sockets(port):
@@ -73,7 +87,7 @@ def holds_any(pid, sockets):
 class IdleSupervisor:
     def __init__(self):
         self.child = None
-        self.port = free_port() if UPSTREAM_PORT == "auto" else int(UPSTREAM_PORT)
+        self.port = free_port(UPSTREAM_PORT)
         self.last_activity = time.monotonic()
         self.exit_code = 0
 
@@ -81,7 +95,10 @@ class IdleSupervisor:
         port = str(self.port)
         self.child = subprocess.Popen(
             [arg.replace(PORT_MARK, port) for arg in sys.argv[1:]],
-            env={k: v.replace(PORT_MARK, port) for k, v in os.environ.items()},
+            env={
+                **{k: v.replace(PORT_MARK, port) for k, v in os.environ.items()},
+                "UPSTREAM_PORT": port,
+            },
         )
 
     def busy(self):

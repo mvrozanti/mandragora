@@ -120,10 +120,10 @@ in
           VTAG_SIDECAR_ROOTS = sidecarRoots;
           VTAG_SEARCH_ROOTS = libraryRoots;
           VTAG_HUB_LISTEN_HOST = "127.0.0.1";
-          VTAG_HUB_LISTEN_PORT = "18093";
+          VTAG_HUB_LISTEN_PORT = "@UPSTREAM_PORT@";
           VTAG_HUB_VTAG_BIN = "${memePkgs.meme}/bin/meme";
           UPSTREAM_ADDR = "127.0.0.1";
-          UPSTREAM_PORT = "18093";
+          UPSTREAM_PORT = "28093-28100";
           IDLE_TIMEOUT = "900";
           STARTUP_TIMEOUT = "60";
           BUSY_CHECK = "${pkgs.procps}/bin/pgrep -f '^[^ ]+ [^ ]+-meme-src/(cli|find)[.]py'";

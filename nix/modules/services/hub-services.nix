@@ -28,8 +28,58 @@ let
       // optionalAttrs (svc.maxRuntime != null) { RuntimeMaxSec = svc.maxRuntime; };
   };
   withDefaults = svc: recursiveUpdate (defaultsFor svc) svc.systemd;
+
+  scopes = {
+    system = config.systemd;
+    inherit (config.systemd) user;
+  };
+
+  # Every unit that runs behind the supervisor, whoever declares it.
+  supervised = lib.concatMapAttrs (
+    scope: units:
+    mapAttrs'
+      (
+        name: unit:
+        nameValuePair "${scope} ${name}" {
+          command = toString unit.serviceConfig.ExecStart;
+          environment = lib.mapAttrs (_: toString) (filterAttrs (_: v: v != null) unit.environment);
+        }
+      )
+      (
+        filterAttrs (
+          _: u: lib.hasInfix "/bin/idle-socket-supervisor " (toString (u.serviceConfig.ExecStart or ""))
+        ) units.services
+      )
+  ) scopes;
+  supervisedJson = pkgs.writeText "supervised-units.json" (
+    builtins.unsafeDiscardStringContext (builtins.toJSON supervised)
+  );
+
+  # Which unit each declared port belongs to.
+  claims =
+    mapAttrsToList (name: s: {
+      port = toString s.port;
+      unit = "${if s.userService then "user" else "system"} ${name}.service";
+    }) enabled
+    ++ lib.concatLists (
+      mapAttrsToList (
+        scope: units:
+        lib.concatLists (
+          mapAttrsToList (
+            name: s:
+            map (stream: {
+              port = lib.last (lib.splitString ":" stream);
+              unit = "${scope} ${s.socketConfig.Service or "${name}.service"}";
+            }) (lib.filter (stream: builtins.match "(.*:)?[0-9]+" stream != null) s.listenStreams)
+          ) units.sockets
+        )
+      ) scopes
+    );
+  owners = lib.mapAttrs (_: cs: unique (map (c: c.unit) cs)) (lib.groupBy (c: c.port) claims);
 in
 {
+  imports = [ ../audits/port-wiring.nix ];
+
   options.mandragora.hub.services = mkOption {
     default = { };
     description = ''
@@ -110,6 +160,22 @@ in
   };
 
   config = {
+    assertions = mapAttrsToList (port: units: {
+      assertion = lib.length units == 1;
+      message = "Port ${port} is declared by more than one server: ${lib.concatStringsSep ", " units}. Only one can have it, and it would get the others' requests.";
+    }) owners;
+
+    mandragora.portOwners = lib.mapAttrs (_: lib.head) owners;
+
+    system.checks = [
+      (pkgs.runCommand "supervised-services-are-wired-to-themselves"
+        {
+          nativeBuildInputs = [ pkgs.python3 ];
+        }
+        "python3 ${../../snippets/test_idle_socket_supervisor.py} units ${supervisor}/bin/idle-socket-supervisor ${supervisedJson} && touch $out"
+      )
+    ];
+
     environment.systemPackages = [ supervisor ];
     systemd.services = mapAttrs' (name: svc: nameValuePair name (withDefaults svc)) systemSvcs;
     systemd.user.services = mapAttrs' (

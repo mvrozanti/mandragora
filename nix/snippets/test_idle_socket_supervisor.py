@@ -1,16 +1,17 @@
-"""A service behind idle-socket-supervisor must start, and answer for itself, when another program has its port.
+"""A service behind idle-socket-supervisor must start, and answer for itself, whatever other programs do with ports.
 
-On 2026-12-31 another program held the OCR service's inner port. OCR crashed every ten seconds, and in between the
-supervisor took that program for OCR and handed it the requests, screenshots included.
+On 2026-12-31 another program held a service's inner port. The service crashed every ten seconds, and in between the
+supervisor took that program for the service and handed it the requests, private files included.
 
-usage: test_idle_socket_supervisor.py supervisor <path of the program>
-       test_idle_socket_supervisor.py unit <json: {"name", "command", "environment"} of a real unit>
+usage: test_idle_socket_supervisor.py supervisor <the supervisor>
+       test_idle_socket_supervisor.py units <the supervisor> <json: {"<unit>": {"command", "environment"}}>
 """
 
 import http.client
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -21,7 +22,7 @@ import threading
 import time
 import unittest
 
-WHAT, TARGET = sys.argv[1:3]
+WHAT, SUPERVISOR, *UNITS = sys.argv[1:]
 BASH = shutil.which("bash")
 STRANGER = b"answer from a stranger"
 CHILD = b"answer from the service"
@@ -43,6 +44,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+"""
+
+# Stands in for a unit's real program: serves on the port the supervisor picked, and says whether the real program
+# would have learned that port from its own arguments or settings.
+STAND_IN = r"""
+import http.server, os, re, sys
+port = os.environ.pop("UPSTREAM_PORT")
+told = any(re.search(rf"(?<![0-9]){port}(?![0-9])", text) for text in [*sys.argv[1:], *os.environ.values()])
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"answer from the service" if told else b"the service is never told which port to use")
+    def log_message(self, *args):
+        pass
+http.server.ThreadingHTTPServer(("127.0.0.1", int(port)), Handler).serve_forever()
 """
 
 
@@ -77,8 +94,9 @@ class Stranger:
                 conn.sendall(b"HTTP/1.0 200 OK\r\n\r\n" + STRANGER)
 
     def close(self):
-        self.sock.shutdown(socket.SHUT_RDWR)
-        self.sock.close()
+        if self.sock.fileno() != -1:
+            self.sock.shutdown(socket.SHUT_RDWR)
+            self.sock.close()
 
 
 def get(port, path="/", timeout=20):
@@ -145,12 +163,11 @@ class Case(unittest.TestCase):
             pass
         proc.wait()
 
-    def start_fake(self, port, delay=0.0, shape="direct"):
+    def start_fake(self, ports="auto", delay=0.0, shape="direct"):
         note = os.path.join(self.dir, f"note-{time.monotonic_ns()}")
-        inner = "@UPSTREAM_PORT@" if port == "auto" else str(port)
         proc = self.start(
-            [TARGET, sys.executable, self.fake, inner, note, str(delay), shape],
-            {"UPSTREAM_PORT": str(port), "STARTUP_TIMEOUT": "20", "IDLE_TIMEOUT": "60"},
+            [SUPERVISOR, sys.executable, self.fake, "@UPSTREAM_PORT@", note, str(delay), shape],
+            {"UPSTREAM_PORT": ports, "STARTUP_TIMEOUT": "20", "IDLE_TIMEOUT": "60"},
         )
         return proc, note
 
@@ -173,23 +190,34 @@ class Case(unittest.TestCase):
             self.assertEqual(stranger.seen, [], "another program was handed the service's requests")
 
 
-class RealUnit(Case):
-    def test_starts_while_other_programs_hold_its_ports(self):
-        """The unit as it is deployed, with every port it names already taken, and 18090, which was the one."""
-        with open(TARGET) as file:
-            unit = json.load(file)
-        named = {
-            int(value)
-            for key, value in unit["environment"].items()
-            if "PORT" in key and re.fullmatch(r"[0-9]{4,5}", value)
-        }
-        strangers = [self.stranger(port) for port in named | {18090}]
-        self.start(unit["command"], unit["environment"])
-        answer = get(self.port, "/healthz")
-        self.assertEqual(
-            answer, b"ok\n", f"{unit['name']} does not start when another program has its port\n{self.log()[-1500:]}"
-        )
-        self.assert_not_leaked(*strangers)
+class Units(Case):
+    """Every unit of this machine that runs behind the supervisor, with its real settings and a stand-in program."""
+
+    def test_answers_while_other_programs_hold_every_port_it_names(self):
+        with open(UNITS[0]) as file:
+            units = json.load(file)
+        self.assertTrue(units, "no unit runs behind the supervisor, so this tested nothing")
+        for name, unit in units.items():
+            with self.subTest(unit=name):
+                self.check(unit)
+
+    def check(self, unit):
+        stand_in = os.path.join(self.dir, "stand-in.py")
+        with open(stand_in, "w") as file:
+            file.write(STAND_IN)
+        arguments = shlex.split(unit["command"])[2:]
+        text = " ".join([*arguments, *unit["environment"].values()])
+        named = {int(n) for n in re.findall(r"(?<![0-9.])[0-9]{4,5}(?![0-9.])", text) if 1024 <= int(n) <= 65535}
+        strangers = [self.stranger(port) for port in named]
+        proc = self.start([SUPERVISOR, sys.executable, stand_in, *arguments], unit["environment"])
+        try:
+            self.assertEqual(get(self.port, timeout=6), CHILD, self.log()[-600:])
+            self.assert_not_leaked(*strangers)
+        finally:
+            self.stop(proc)
+            for stranger in strangers:
+                stranger.close()
+            open(os.path.join(self.dir, "log"), "w").close()
 
 
 class Supervisor(Case):
@@ -198,43 +226,58 @@ class Supervisor(Case):
         self.assertEqual(get(stranger.sock.getsockname()[1]), STRANGER)
         self.assertEqual(len(stranger.seen), 1)
 
-    def test_serves_on_a_fixed_port(self):
-        self.start_fake(free_port())
+    def test_takes_the_one_free_port_of_its_range(self):
+        ports = self.ports_in_a_row(4)
+        strangers = [self.stranger(port) for port in ports[:2] + ports[3:]]
+        self.start_fake(f"{ports[0]}-{ports[3]}")
         self.assertEqual(get(self.port), CHILD, self.log())
+        self.assert_not_leaked(*strangers)
+
+    def ports_in_a_row(self, count):
+        while True:
+            first = free_port()
+            try:
+                for port in range(first, first + count):
+                    with socket.socket() as sock:
+                        sock.bind(("127.0.0.1", port))
+                return list(range(first, first + count))
+            except (OSError, OverflowError):
+                continue
+
+    def test_a_single_port_is_refused(self):
+        proc, _ = self.start_fake(str(free_port()))
+        self.assertNotEqual(proc.wait(timeout=20), 0)
+        self.assertIn("another program can have a single port", self.log())
 
     def test_serves_from_a_grandchild(self):
-        self.start_fake("auto", shape="nested")
+        self.start_fake(shape="nested")
         self.assertEqual(get(self.port), CHILD, self.log())
 
-    def test_a_taken_fixed_port_is_named_and_never_forwarded_to(self):
-        port = free_port()
-        stranger = self.stranger(port)
-        answers = []
-        visitor = threading.Thread(target=lambda: answers.append(get(self.port, timeout=4)), daemon=True)
-        visitor.start()
-        proc, _ = self.start_fake(port)
+    def test_a_range_with_no_port_left_is_named_and_never_forwarded_to(self):
+        ports = self.ports_in_a_row(2)
+        strangers = [self.stranger(port) for port in ports]
+        proc, _ = self.start_fake(f"{ports[0]}-{ports[1]}")
         self.assertNotEqual(proc.wait(timeout=20), 0)
-        visitor.join()
-        self.assertNotIn(STRANGER, answers)
-        self.assert_not_leaked(stranger)
-        self.assertRegex(self.log(), f"port {port} is held by another program")
+        self.assertNotEqual(get(self.port, timeout=1), STRANGER)
+        self.assert_not_leaked(*strangers)
+        self.assertIn(f"other programs hold every port in {ports[0]}-{ports[1]}", self.log())
 
     def test_port_taken_while_the_service_starts(self):
         """The visitor waits, the first start is lost, the restart serves them."""
         answers = []
         visitor = threading.Thread(target=lambda: answers.append(get(self.port, timeout=30)), daemon=True)
         visitor.start()
-        proc, note = self.start_fake("auto", delay=1.0)
+        proc, note = self.start_fake(delay=1.0)
         stranger = self.stranger(self.note(note)[0])
         self.assertNotEqual(proc.wait(timeout=20), 0)
         self.assert_not_leaked(stranger)
-        self.start_fake("auto")
+        self.start_fake()
         visitor.join()
         self.assertEqual(answers, [CHILD], self.log())
         self.assert_not_leaked(stranger)
 
     def test_port_taken_after_the_service_died(self):
-        _, note = self.start_fake("auto")
+        _, note = self.start_fake()
         self.assertEqual(get(self.port), CHILD, self.log())
         port, pid = self.note(note)
         os.kill(pid, signal.SIGKILL)
@@ -250,4 +293,4 @@ class Supervisor(Case):
 
 
 if __name__ == "__main__":
-    unittest.main(argv=[sys.argv[0], {"supervisor": "Supervisor", "unit": "RealUnit"}[WHAT]])
+    unittest.main(argv=[sys.argv[0], {"supervisor": "Supervisor", "units": "Units"}[WHAT]])

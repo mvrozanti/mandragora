@@ -13,7 +13,6 @@ let
   rpcUser = "m";
   rpcPort = 18443;
   publicPort = 8420;
-  processorPort = 18420;
   supervisor = import ../../pkgs/idle-socket-supervisor.nix { inherit pkgs; };
   rpcAuth = "${rpcUser}:${config.services.bitcoind.main.rpc.users.${rpcUser}.passwordHMAC}";
   execLine = argv: lib.replaceStrings [ "$" ] [ "$$" ] (lib.escapeShellArgs argv);
@@ -48,7 +47,7 @@ let
     "--scan-url"
     "http://127.0.0.1:${toString scanPort}"
     "--listen"
-    "127.0.0.1:${toString processorPort}"
+    "127.0.0.1:@UPSTREAM_PORT@"
   ];
 in
 {
@@ -94,7 +93,7 @@ in
       path = [ config.systemd.package ];
       environment = {
         UPSTREAM_ADDR = "127.0.0.1";
-        UPSTREAM_PORT = toString processorPort;
+        UPSTREAM_PORT = "28420-28427";
         IDLE_TIMEOUT = "900";
         STARTUP_TIMEOUT = "60";
         BUSY_CHECK = "${config.systemd.package}/bin/systemctl --user is-active --quiet btc-flow-scan.service";

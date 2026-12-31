@@ -158,17 +158,32 @@ let
     9000 # chess: clickhouse
     9091 # transmission, for its rpc bridge
     11434 # ollama
-    18093 # meme, behind its idle supervisor
-    18420 # btc-wealth-flow, behind its idle supervisor
     18430 # btc-scan-status (compute tab scan/backlog)
     18443 # btc-wealth-flow scan node
   ];
+
+  # A supervised service talks to its own child over loopback.
+  innerPorts = lib.filter (p: p != null) (
+    lib.mapAttrsToList (
+      name: _: config.systemd.user.services.${name}.environment.UPSTREAM_PORT or null
+    ) table.user
+    ++ lib.mapAttrsToList (
+      name: _: config.systemd.services.${name}.environment.UPSTREAM_PORT or null
+    ) table.system
+  );
 
   lockedSlice = {
     description = "Network-facing services confined by service-lockdown.nix";
   };
 in
 {
+  assertions = [
+    {
+      assertion = !(lib.elem "auto" innerPorts);
+      message = "A service in locked.slice has UPSTREAM_PORT=auto, but the firewall there needs to know its ports: give it a range such as 28093-28100.";
+    }
+  ];
+
   systemd.packages = [ dropins ];
 
   systemd.slices.locked = lockedSlice // {
@@ -187,7 +202,9 @@ in
       "user@${uid}.service"
     ];
     environment = {
-      LOCKED_LOOPBACK_PORTS = lib.concatMapStringsSep " " toString loopbackPorts;
+      LOCKED_LOOPBACK_PORTS = lib.concatStringsSep " " (
+        map toString loopbackPorts ++ map (lib.replaceStrings [ "-" ] [ ":" ]) innerPorts
+      );
       LOCKED_SLICES = "locked.slice user.slice/user-${uid}.slice/user@${uid}.service/locked.slice";
     };
     serviceConfig = {
