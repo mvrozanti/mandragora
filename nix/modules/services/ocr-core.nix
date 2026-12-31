@@ -47,11 +47,11 @@ in
         requires = [ "ocr-core.socket" ];
         environment = {
           OCR_LISTEN_HOST = cfg.listenHost;
-          OCR_LISTEN_PORT = "18090";
+          OCR_LISTEN_PORT = "18190";
           OCR_MODEL = cfg.model;
           OLLAMA_BASE_URL = "http://127.0.0.1:11434";
           UPSTREAM_ADDR = "127.0.0.1";
-          UPSTREAM_PORT = "18090";
+          UPSTREAM_PORT = "18190";
           IDLE_TIMEOUT = "600";
           STARTUP_TIMEOUT = "300";
         };

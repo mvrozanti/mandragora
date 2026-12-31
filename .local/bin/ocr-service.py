@@ -3,7 +3,7 @@
 
 Runs behind idle-socket-supervisor: binds a loopback HTTP port, is spawned on
 first connection and SIGTERM'd after IDLE_TIMEOUT. The supervisor proxies the
-public tailnet socket (0.0.0.0:8090) to this loopback port (127.0.0.1:18090).
+public tailnet socket (0.0.0.0:8090) to this loopback port (127.0.0.1:18190).
 
 Endpoints:
   GET  /           tiny upload page
@@ -26,7 +26,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN_HOST = os.environ.get("OCR_LISTEN_HOST", "127.0.0.1")
-LISTEN_PORT = int(os.environ.get("OCR_LISTEN_PORT", "18090"))
+LISTEN_PORT = int(os.environ.get("OCR_LISTEN_PORT", "18190"))
 MODEL = os.environ.get("OCR_MODEL", "qwen2.5vl:7b")
 OLLAMA_BASE = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 MAX_BODY = int(os.environ.get("OCR_MAX_BODY", str(25 * 1024 * 1024)))
