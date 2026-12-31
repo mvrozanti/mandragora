@@ -3,7 +3,7 @@
 
 Runs behind idle-socket-supervisor: binds a loopback HTTP port, is spawned on
 first connection and SIGTERM'd after IDLE_TIMEOUT. The supervisor proxies the
-public tailnet socket (0.0.0.0:8090) to this loopback port (127.0.0.1:18190).
+public tailnet socket (0.0.0.0:8090) to a loopback port it picks on every start.
 
 Endpoints:
   GET  /           tiny upload page

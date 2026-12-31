@@ -11,20 +11,78 @@ LISTEN_FD = 3
 LISTEN_FDS = int(os.environ.get("LISTEN_FDS", "0") or "0")
 
 UPSTREAM_ADDR = os.environ.get("UPSTREAM_ADDR", "127.0.0.1")
-UPSTREAM_PORT = int(os.environ.get("UPSTREAM_PORT", "18000"))
+# "auto" picks a free port on every start and writes it over @UPSTREAM_PORT@ in the
+# child's arguments and environment. A number is for services whose port a firewall
+# rule names.
+UPSTREAM_PORT = os.environ.get("UPSTREAM_PORT", "18000")
+PORT_MARK = "@UPSTREAM_PORT@"
 IDLE_TIMEOUT = float(os.environ.get("IDLE_TIMEOUT", "900"))
 STARTUP_TIMEOUT = float(os.environ.get("STARTUP_TIMEOUT", "180"))
 BUSY_CHECK = shlex.split(os.environ.get("BUSY_CHECK", ""))
 
 
+def free_port():
+    with socket.socket() as sock:
+        sock.bind((UPSTREAM_ADDR, 0))
+        return sock.getsockname()[1]
+
+
+def listening_sockets(port):
+    found = set()
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(table) as file:
+                rows = [line.split() for line in file.readlines()[1:]]
+        except OSError:
+            continue
+        for row in rows:
+            if row[3] == "0A" and int(row[1].rsplit(":", 1)[1], 16) == port:
+                found.add(f"socket:[{row[9]}]")
+    return found
+
+
+def process_tree(root):
+    children = {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/stat") as file:
+                parent = int(file.read().rpartition(")")[2].split()[1])
+        except OSError:
+            continue
+        children.setdefault(parent, []).append(int(pid))
+    tree = [root]
+    for pid in tree:
+        tree.extend(children.get(pid, []))
+    return tree
+
+
+def holds_any(pid, sockets):
+    try:
+        fds = os.listdir(f"/proc/{pid}/fd")
+    except OSError:
+        return False
+    for fd in fds:
+        try:
+            if os.readlink(f"/proc/{pid}/fd/{fd}") in sockets:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 class IdleSupervisor:
     def __init__(self):
         self.child = None
+        self.port = free_port() if UPSTREAM_PORT == "auto" else int(UPSTREAM_PORT)
         self.last_activity = time.monotonic()
         self.exit_code = 0
 
     def start_child(self):
-        self.child = subprocess.Popen(sys.argv[1:])
+        port = str(self.port)
+        self.child = subprocess.Popen(
+            [arg.replace(PORT_MARK, port) for arg in sys.argv[1:]],
+            env={k: v.replace(PORT_MARK, port) for k, v in os.environ.items()},
+        )
 
     def busy(self):
         if not BUSY_CHECK:
@@ -36,6 +94,21 @@ class IdleSupervisor:
 
     def child_alive(self):
         return self.child is not None and self.child.poll() is None
+
+    # Connecting proves only that someone listens. On 2026-12-31 that was another
+    # program, and it was handed the screenshots meant for the OCR service.
+    def child_listens(self):
+        sockets = listening_sockets(self.port)
+        return bool(sockets) and any(
+            holds_any(pid, sockets) for pid in process_tree(self.child.pid)
+        )
+
+    def report_early_exit(self):
+        if listening_sockets(self.port):
+            print(
+                f"port {self.port} is held by another program, so the service could not start",
+                file=sys.stderr,
+            )
 
     def stop_child(self):
         if self.child is None or self.child.poll() is not None:
@@ -51,14 +124,12 @@ class IdleSupervisor:
         deadline = time.monotonic() + STARTUP_TIMEOUT
         while time.monotonic() < deadline:
             if not self.child_alive():
+                self.report_early_exit()
                 self.exit_code = self.child.returncode or 1
                 return False
-            try:
-                _, writer = await asyncio.open_connection(UPSTREAM_ADDR, UPSTREAM_PORT)
-                writer.close()
+            if self.child_listens():
                 return True
-            except OSError:
-                await asyncio.sleep(0.2)
+            await asyncio.sleep(0.2)
         self.exit_code = 1
         return False
 
@@ -76,9 +147,13 @@ class IdleSupervisor:
 
     async def proxy(self, client_reader, client_writer):
         self.last_activity = time.monotonic()
+        # Once the child is dead its port is anyone's.
+        if not self.child_alive():
+            client_writer.close()
+            return
         try:
             upstream_reader, upstream_writer = await asyncio.open_connection(
-                UPSTREAM_ADDR, UPSTREAM_PORT
+                UPSTREAM_ADDR, self.port
             )
         except OSError:
             client_writer.close()

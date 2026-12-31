@@ -98,11 +98,11 @@ in
         requires = [ "voice-alter-core.socket" ];
         environment = {
           VOICE_ALTER_LISTEN_HOST = cfg.listenHost;
-          VOICE_ALTER_LISTEN_PORT = "18095";
+          VOICE_ALTER_LISTEN_PORT = "@UPSTREAM_PORT@";
           VOICE_ALTER_RVC_WS = "ws://127.0.0.1:8098/ws";
           VOICE_ALTER_RVC_HEALTH = "http://127.0.0.1:8098/healthz";
           UPSTREAM_ADDR = "127.0.0.1";
-          UPSTREAM_PORT = "18095";
+          UPSTREAM_PORT = "auto";
           IDLE_TIMEOUT = "600";
           STARTUP_TIMEOUT = "300";
         };

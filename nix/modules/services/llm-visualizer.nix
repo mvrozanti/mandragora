@@ -33,14 +33,14 @@ in
       PYTHONIOENCODING = "utf-8";
       OLLAMA_URL = "http://localhost:11434";
       UPSTREAM_ADDR = "127.0.0.1";
-      UPSTREAM_PORT = "18000";
+      UPSTREAM_PORT = "auto";
       IDLE_TIMEOUT = "900";
       STARTUP_TIMEOUT = "180";
     };
     serviceConfig = {
       Type = "simple";
       WorkingDirectory = backendDir;
-      ExecStart = "${supervisor}/bin/idle-socket-supervisor ${pkgs.uv}/bin/uv run --project ${projectDir} uvicorn main:app --host 127.0.0.1 --port 18000";
+      ExecStart = "${supervisor}/bin/idle-socket-supervisor ${pkgs.uv}/bin/uv run --project ${projectDir} uvicorn main:app --host 127.0.0.1 --port @UPSTREAM_PORT@";
     };
   };
 
@@ -54,13 +54,13 @@ in
     description = "llm-visualizer frontend — static production build on :3001 (on-demand)";
     environment = {
       UPSTREAM_ADDR = "127.0.0.1";
-      UPSTREAM_PORT = "18001";
+      UPSTREAM_PORT = "auto";
       IDLE_TIMEOUT = "900";
       STARTUP_TIMEOUT = "60";
     };
     serviceConfig = {
       Type = "simple";
-      ExecStart = "${supervisor}/bin/idle-socket-supervisor ${pkgs.python3}/bin/python -m http.server 18001 --bind 127.0.0.1 --directory ${buildDir}";
+      ExecStart = "${supervisor}/bin/idle-socket-supervisor ${pkgs.python3}/bin/python -m http.server @UPSTREAM_PORT@ --bind 127.0.0.1 --directory ${buildDir}";
     };
   };
 }

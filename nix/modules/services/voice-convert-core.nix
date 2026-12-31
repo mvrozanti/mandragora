@@ -86,9 +86,9 @@ in
           RVC_PITCH = "0";
           RVC_IDLE_TIMEOUT = "120";
           VOICE_CONVERT_LISTEN_HOST = "127.0.0.1";
-          VOICE_CONVERT_LISTEN_PORT = "18098";
+          VOICE_CONVERT_LISTEN_PORT = "@UPSTREAM_PORT@";
           UPSTREAM_ADDR = "127.0.0.1";
-          UPSTREAM_PORT = "18098";
+          UPSTREAM_PORT = "auto";
           IDLE_TIMEOUT = "600";
           STARTUP_TIMEOUT = "300";
         };

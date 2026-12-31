@@ -49,9 +49,9 @@ in
         path = [ "/run/current-system/sw" ];
         environment = {
           UNMARK_HOST = "127.0.0.1";
-          UNMARK_PORT = "16693";
+          UNMARK_PORT = "@UPSTREAM_PORT@";
           UPSTREAM_ADDR = "127.0.0.1";
-          UPSTREAM_PORT = "16693";
+          UPSTREAM_PORT = "auto";
           IDLE_TIMEOUT = toString cfg.idleTimeout;
           STARTUP_TIMEOUT = "120";
         };
