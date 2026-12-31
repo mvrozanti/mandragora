@@ -4,10 +4,28 @@ Deterministic, errors-only test suite that enforces AGENTS.md
 non-negotiables mechanically. Sibling to the runtime health checks in
 `nix/modules/audits/{default,cve-scan}.nix` (disk, SMART, units, thermals,
 strays) — those audit the *running system*; this audits the *repo*
-before changes land. `nix/modules/audits/port-wiring.nix` checks every minute
-that each server's port is answered by that server, and pages when another
-program has it. New servers need no entry: ports declared in the config are read
-from it, the others are learned while the server runs.
+before changes land.
+
+`nix/modules/audits/port-wiring.nix` keeps every server's address its own. New
+servers need no entry: ports declared in the config are read from it, the others
+are learned while the server or container runs.
+
+- **The kernel refuses a server's TCP port to every other program**
+  (`port-guard`), also while the server is down. The other program gets "Address
+  already in use" although nothing listens; `journalctl -u port-wiring` says who
+  was refused and whose port it is. A server stopped with `systemctl stop` gives
+  its port up within a minute. To run a copy by hand in place of one that is
+  failing, start it under its name:
+  `systemd-run --user --scope --unit=<server> <command>`.
+- **Every minute it checks who answers**, and pages when another program or
+  container has a server's port, when a declared server runs but is silent, or
+  when the VPS sends requests to a port no server here owns.
+- **On the VPS** no two containers may share a name, a published port or a site.
+  `vps-wiring` checks the stacks in the repo at build time, the stacks being
+  deployed before `deploy-stacks.sh` changes anything, and the running containers
+  every 15 minutes.
+
+`systemctl stop port-guard` takes the kernel part off.
 
 Anti-goal: no LLMs in the audit loop. Shell + standard CLI tools plus
 purpose-built linters (`statix`, `deadnix`, `shellcheck`, `hyprctl`);

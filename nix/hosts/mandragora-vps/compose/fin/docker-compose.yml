@@ -7,7 +7,6 @@ services:
     environment:
       DATA_ROOT: /data
       REPO_ROOT: /src
-      AUTOPILOT_AGENT_URL: ${AUTOPILOT_AGENT_URL:-http://100.115.80.79:8765}
       AUTOPILOT_TOKEN: ${AUTOPILOT_TOKEN}
       AUTOPILOT_ALLOWED_USERS: ${AUTOPILOT_ALLOWED_USERS:-m}
     extra_hosts:

@@ -121,6 +121,11 @@ fi
 
 [ "${#STACKS[@]}" -gt 0 ] || { usage; die "no stacks given"; }
 
+# Two containers sharing a name, a port or a site get each other's requests.
+if [ "$MODE" = deploy ] && command -v vps-wiring >/dev/null; then
+  vps-wiring live "$COMPOSE_DIR" "${STACKS[@]}" || die "deploying ${STACKS[*]} would cross wires on the VPS, see above; nothing was changed"
+fi
+
 deploy_generic() {
   local name="$1" dir="$COMPOSE_DIR/$1"
   local filters=(
