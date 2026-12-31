@@ -14,13 +14,14 @@ import ac.mvr.phone.net.SttClient
 import ac.mvr.phone.play.DeskSpeaker
 import ac.mvr.phone.play.Speaker
 import ac.mvr.phone.play.TalkFocus
+import ac.mvr.phone.play.TalkService
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -37,9 +38,10 @@ private val DESK_LANGS = setOf("pt", "en")
 // a reply meant to be heard, and the phone's own voice reads that reply back
 // before listening again; talking over the voice, or a tap, stops it at once.
 // A dialog the session opens on the way is read out and answered by voice.
-// It runs only while the app is in front. The reply is read by the phone's
-// own engine, or by a desktop voice picked in the voice picker; when the
-// desktop cannot speak, the phone's voice reads the rest.
+// TalkService keeps it going while another app is in front or the screen is
+// off. The reply is read by the phone's own engine, or by a desktop voice
+// picked in the voice picker; when the desktop cannot speak, the phone's voice
+// reads the rest.
 class TalkStore(private val store: Store) {
     private val code get() = store.code
     private val stt = SttClient { store.bridgeUrl }
@@ -56,6 +58,10 @@ class TalkStore(private val store: Store) {
 
     @Volatile private var hushed = false
 
+    // Set by TalkService while it holds the microphone. Without it Android
+    // mutes the app once it is off the screen, and voice mode ends there.
+    @Volatile var outlivesScreen = false
+
     val voices = TalkVoices(store, stt, desk) { job?.isActive == true }
     private val phrases: Phrases get() = Phrases(ear.lang)
 
@@ -64,6 +70,7 @@ class TalkStore(private val store: Store) {
         phaseFlow.value = TalkPhase.LISTENING
         deskWarned = false
         voices.stopPreview()
+        TalkService.start(store.appContext)
         store.scope.launch { runCatching { stt.warmup(store.prefs.talkDesk) } }
         val before = job
         job = store.scope.launch {
@@ -72,7 +79,11 @@ class TalkStore(private val store: Store) {
             val focus = TalkFocus(store.appContext)
             ear.open()
             focus.hold()
-            val away = launch { store.foreground.first { !it }; end() }
+            // The code screen follows the session only while it is shown, so off
+            // the screen voice mode has to, or it would never hear the reply.
+            val away = launch {
+                store.foreground.collectLatest { shown -> if (!shown) { if (outlivesScreen) code.watchCurrent() else end() } }
+            }
             try {
                 converse()
             } catch (err: CancellationException) {

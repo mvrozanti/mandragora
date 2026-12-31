@@ -48,6 +48,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import ac.mvr.phone.logic.sharedLabel
@@ -1051,7 +1054,12 @@ class CodeStore(private val store: Store) {
         return landed
     }
 
-    suspend fun watch(backend: String, dir: String?) {
+    // Follows whichever session is open, from one to the next.
+    suspend fun watchCurrent() = combine(currentFlow, newIn, modelFlow) { session, folder, chosen ->
+        (session?.backend?.ifEmpty { null } ?: chosen?.backend ?: "claude") to (session?.directory ?: folder)
+    }.distinctUntilChanged().collectLatest { (backend, dir) -> watch(backend, dir) }
+
+    private suspend fun watch(backend: String, dir: String?) {
         while (currentCoroutineContext().isActive) {
             val client = client(backend)
             if (client == null) {

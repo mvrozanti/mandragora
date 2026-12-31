@@ -1483,7 +1483,9 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     val talkHeard by talk.ear.heard.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
-    DisposableEffect(Unit) { onDispose { talk.end() } }
+    // Leaving this screen for another of the app's ends voice mode. Android
+    // taking the activity down behind another app, or turning it, does not.
+    DisposableEffect(Unit) { onDispose { if (store.foreground.value) talk.end() } }
     DisposableEffect(talking != null) {
         view.keepScreenOn = talking != null
         onDispose { view.keepScreenOn = false }
@@ -1501,8 +1503,8 @@ fun CodeScreen(store: Store, onCollapse: () -> Unit) {
     val directory = current?.directory ?: newIn
     val backend = current?.backend?.ifEmpty { null } ?: model?.backend ?: "claude"
     LaunchedEffect(Unit) { code.enter() }
-    LaunchedEffect(backend, directory) {
-        store.foreground.collectLatest { shown -> if (shown) code.watch(backend, directory) }
+    LaunchedEffect(Unit) {
+        store.foreground.collectLatest { shown -> if (shown) code.watchCurrent() }
     }
     LaunchedEffect(Unit) {
         var away = false
