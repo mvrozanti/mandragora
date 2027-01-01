@@ -47,6 +47,7 @@
   let speaker = null;
   let speakerPending = null;
   let outputRestored = false;
+  let outputChange = Promise.resolve();
   let reportedBlocked = null;
   let applied = { mode: null, pitch: null };
   let stats = { buffered: 0, underruns: 0 };
@@ -262,17 +263,26 @@
     try { return localStorage.getItem(OUTPUT_KEY) || "default"; } catch (e) { return "default"; }
   }
 
-  function routeThroughElement(id) {
-    if (!speaker.route) {
-      const dest = ctx.createMediaStreamDestination();
-      const el = new Audio();
-      el.srcObject = dest.stream;
-      speaker.gain.disconnect(ctx.destination);
-      speaker.gain.connect(dest);
-      speaker.route = { dest: dest, el: el };
+  async function routeThroughElement(id) {
+    if (speaker.route) {
+      await speaker.route.el.setSinkId(id);
+      await speaker.route.el.play();
+      return;
     }
-    const el = speaker.route.el;
-    return el.setSinkId(id).then(function () { return el.play(); });
+    const dest = ctx.createMediaStreamDestination();
+    const el = new Audio();
+    await el.setSinkId(id);
+    el.srcObject = dest.stream;
+    speaker.gain.connect(dest);
+    try {
+      await el.play();
+    } catch (e) {
+      speaker.gain.disconnect(dest);
+      el.srcObject = null;
+      throw e;
+    }
+    speaker.gain.disconnect(ctx.destination);
+    speaker.route = { dest: dest, el: el };
   }
 
   function unroute() {
@@ -283,8 +293,13 @@
     speaker.route = null;
   }
 
-  async function setOutput(deviceId) {
+  function setOutput(deviceId) {
     try { localStorage.setItem(OUTPUT_KEY, deviceId); } catch (e) {}
+    outputChange = outputChange.then(function () { return applyOutput(deviceId); });
+    return outputChange;
+  }
+
+  async function applyOutput(deviceId) {
     if (!speaker) return;
     const id = deviceId === "default" ? "" : deviceId;
     try {
@@ -300,7 +315,7 @@
       }
     } catch (e) {
       console.error("output switch failed", e);
-      notice = "output unavailable: " + (e && e.name ? e.name : e);
+      notice = "could not switch to that output — pick it again below";
       noticeAt = performance.now();
     }
     render();
@@ -315,7 +330,7 @@
 
   async function populateOutputs(unlock) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-    if (unlock && !navigator.mediaDevices.selectAudioOutput) {
+    if (unlock && !mic && !navigator.mediaDevices.selectAudioOutput) {
       try {
         const s = await navigator.mediaDevices.getUserMedia({ audio: true });
         s.getTracks().forEach(function (t) { t.stop(); });
@@ -413,6 +428,7 @@
     const others = Math.max(0, state.peers - 1);
     const muted = state.settings.muted;
     if (r === "mic") {
+      if (ctx && ctx.state !== "running") return "sound is paused here — click anywhere";
       if (muted) return "muted — nothing is being sent";
       if (RVC_MODES.has(state.settings.mode) && state.rvc !== "ready") return "nothing plays until the voice model is ready";
       if (state.blocked) return "another open page is blocked from playing sound — click anywhere on it once";
@@ -440,14 +456,14 @@
     const s = state.settings;
     const toggle = $("micToggle");
     toggle.textContent = r === "mic" ? "stop mic" : (r === "speaker" ? "take the mic" : "start mic");
-    toggle.disabled = !online;
+    toggle.disabled = !online || !state.id;
     toggle.classList.toggle("ghost", r === "speaker");
     const mute = $("micMute");
     mute.hidden = r === "idle" || !online;
     mute.textContent = s.muted ? "unmute" : "mute";
     $("micDrop").hidden = r !== "speaker" || !online;
 
-    $("unlock").hidden = !(r === "speaker" && ctx && ctx.state !== "running");
+    $("unlock").hidden = !(plays() && ctx && ctx.state !== "running");
 
     if ($("mode").value !== s.mode) $("mode").value = s.mode;
     for (const key of Object.keys(FORMAT)) {

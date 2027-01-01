@@ -22,6 +22,8 @@ RVC_RETRY_S = 10.0
 STATE_DIR = os.environ.get("STATE_DIRECTORY", "")
 SETTINGS_FILE = Path(STATE_DIR) / "settings.json" if STATE_DIR else None
 PROTOCOL = 3
+# A browser lets any site open a socket to localhost, past the login that guards the page.
+ORIGINS = set(os.environ.get("VOICE_ALTER_ORIGINS", "https://voice.mvr.ac").split())
 
 MODES = {
     "bypass", "pitch", "deeper", "higher", "helium", "demon",
@@ -303,6 +305,11 @@ async def healthz() -> dict:
 
 @app.websocket("/ws")
 async def ws(websocket: WebSocket) -> None:
+    origin = websocket.headers.get("origin")
+    if origin is not None and origin not in ORIGINS:
+        log(f"refused a page from {origin!r}")
+        await websocket.close(code=4403)
+        return
     await websocket.accept()
     if "role" in websocket.query_params:
         await websocket.close(code=4426)
