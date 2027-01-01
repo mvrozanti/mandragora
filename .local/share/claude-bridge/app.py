@@ -927,14 +927,24 @@ class Bridge:
             session["providerID"], session["modelID"] = model
         return session
 
-    async def models_of(self, sids: list[str]) -> dict[str, tuple[str, str]]:
+    async def models_of(self, sids: list[str], live: dict[str, dict] | None = None) -> dict[str, tuple[str, str]]:
         seen = await asyncio.to_thread(transcript_models, sids)
         result = {}
         for sid in sids:
             run, fresh, chosen = self.runs.get(sid), self.fresh.get(sid), self.choices.get(sid, {})
             if run is not None:
                 result[sid] = (run.provider, run.model)
-            elif sid in seen:
+                continue
+            info = (live or {}).get(sid)
+            if info is not None:
+                # A session open on the desktop may have been switched since its
+                # last answer; its card must agree with the chat, which reads the
+                # screen, so resolve both from the same place.
+                settings = await asyncio.to_thread(self.desk_settings, sid, info)
+                if settings["modelID"] is not None:
+                    result[sid] = (settings["providerID"], settings["modelID"])
+                    continue
+            if sid in seen:
                 result[sid] = (provider_of(seen[sid]), seen[sid])
             elif chosen.get("provider") in PROVIDERS:
                 result[sid] = (chosen["provider"], chosen.get("model") or PROVIDERS[chosen["provider"]]["default"])
@@ -948,7 +958,7 @@ class Bridge:
         if not query.strip():
             shown = await self.with_open(infos[:limit], live)
             shown.sort(key=lambda info: to_ms(info.last_modified), reverse=True)
-            models = await self.models_of([info.session_id for info in shown])
+            models = await self.models_of([info.session_id for info in shown], live)
             return [self.session_dict(info, live.get(info.session_id), models.get(info.session_id)) for info in shown]
         by_id = {info.session_id: info for info in infos}
         hits = []
@@ -957,7 +967,7 @@ class Bridge:
                 hits.append((by_id[sid], snippet))
                 if len(hits) >= limit:
                     break
-        models = await self.models_of([info.session_id for info, _ in hits])
+        models = await self.models_of([info.session_id for info, _ in hits], live)
         found = []
         for info, snippet in hits:
             session = self.session_dict(info, live.get(info.session_id), models.get(info.session_id))
@@ -969,7 +979,7 @@ class Bridge:
         live = self.live_sessions()
         infos = self.unrewound(await asyncio.to_thread(list_sessions, directory, limit), live)
         infos = await self.with_open(infos, live, directory)
-        models = await self.models_of([info.session_id for info in infos])
+        models = await self.models_of([info.session_id for info in infos], live)
         return [self.session_dict(info, live.get(info.session_id), models.get(info.session_id)) for info in infos]
 
     async def with_open(self, infos: list, live: dict[str, dict], directory: str | None = None) -> list:

@@ -1880,3 +1880,22 @@ def test_every_open_session_is_listed(monkeypatch):
     found = app.asyncio.run(bridge.find("", 3))
     assert [session["id"] for session in found] == ["unsaid", "recent-0", "recent-1", "recent-2", "old"]
     assert found[0]["title"] == "unsaid" and found[0]["directory"] == "/work" and found[0]["time"]["updated"] == now + 1
+
+
+def test_a_live_session_s_card_names_the_model_on_screen_not_the_last_answer(monkeypatch):
+    # The transcript's last answer was by deepseek, but the terminal has since
+    # been switched to opus. The card must follow the screen, or it disagrees
+    # with the chat, which reads the screen.
+    now = 1_798_000_000_000
+    sid = "switched"
+    store = [saved(sid, "/work", now)]
+    live = {sid: {"name": "switched", "status": "idle", "cwd": "/work", "pid": 7, "startedAt": now}}
+    monkeypatch.setattr(app, "list_sessions", lambda directory, limit: [s for s in store if directory in (None, s.cwd)][:limit])
+    monkeypatch.setattr(app, "get_session_info", lambda sid, directory: next((s for s in store if s.session_id == sid), None))
+    monkeypatch.setattr(app, "transcript_models", lambda sids: {sid: "deepseek-v4-pro"})
+    monkeypatch.setattr(app, "pane_of", lambda pid: "%7")
+    monkeypatch.setattr(app, "pane_lines", lambda pane: ["─" * 60, "  [Opus 5.6] │ m"])
+    bridge = app.Bridge()
+    monkeypatch.setattr(bridge, "live_sessions", lambda: live)
+    [card] = app.asyncio.run(bridge.sessions(None, 1))
+    assert (card["providerID"], card["modelID"]) == ("claude", "opus")
