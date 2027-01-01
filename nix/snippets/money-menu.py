@@ -1331,7 +1331,7 @@ def cmd_waybar(_args):
     text = format_unit(total, unit, fx)
     if hidden:
         text = re.sub(r"\d", "•", text)
-        tooltip = ["<i>amounts hidden — click to reveal</i>"]
+        tooltip = ["<i>amounts hidden — right-click to reveal</i>"]
         cls = "hidden"
     print(json.dumps({"text": text, "tooltip": "\n".join(tooltip), "class": cls}))
     return 0
@@ -1373,6 +1373,19 @@ def cmd_refresh(_args):
 def cmd_cycle_unit(_args):
     unit = read_unit()
     write_unit(UNITS[(UNITS.index(unit) + 1) % len(UNITS)])
+    subprocess.run(["pkill", "--signal", WAYBAR_SIGNAL, "waybar"], check=False)
+    return 0
+
+
+def cmd_cycle(_args):
+    unit = read_unit()
+    if read_hidden():
+        write_unit(UNITS[0])
+        write_hidden(False)
+    elif unit == UNITS[-1]:
+        write_hidden(True)
+    else:
+        write_unit(UNITS[UNITS.index(unit) + 1])
     subprocess.run(["pkill", "--signal", WAYBAR_SIGNAL, "waybar"], check=False)
     return 0
 
@@ -1460,6 +1473,8 @@ def main():
     refresh_parser.set_defaults(func=cmd_refresh)
     cycle_parser = subparsers.add_parser("cycle-unit", help="cycle the displayed unit")
     cycle_parser.set_defaults(func=cmd_cycle_unit)
+    cycle_all_parser = subparsers.add_parser("cycle", help="cycle the waybar module through every unit, then hidden amounts")
+    cycle_all_parser.set_defaults(func=cmd_cycle)
     hidden_parser = subparsers.add_parser("toggle-hidden", help="hide or reveal the waybar money module")
     hidden_parser.set_defaults(func=cmd_toggle_hidden)
     keys_parser = subparsers.add_parser("keys", help="emit the wallets' public keys and addresses as JSON")

@@ -393,7 +393,7 @@ in
           signal = 15;
           tooltip = true;
           on-click = "shell-popup money -- money-menu pick";
-          on-click-right = "money-menu cycle-unit";
+          on-click-right = "money-menu cycle";
         };
 
         tray = {
