@@ -30,12 +30,12 @@ h2, h3 { font-size: var(--mv-text-lg); font-weight: 600; line-height: var(--mv-l
 .mv-btn { font-family: var(--mv-font-sans); font-size: var(--mv-text-md); letter-spacing: 0; white-space: nowrap; }
 .mv-btn:active { transform: translateY(1px); }
 
-.work { flex: 1; display: grid; gap: var(--mv-space-6) var(--mv-space-5); }
+.work { display: grid; align-items: start; gap: var(--mv-space-6) var(--mv-space-5); }
 .work > *, .inbox > * { min-width: 0; }
 .col { display: flex; flex-direction: column; gap: var(--mv-space-3); min-width: 0; }
 .col > .col, .grow { flex: 1; }
 
-textarea.mv-input { flex: 1 1 auto; min-height: 12rem; padding: var(--mv-space-3); line-height: 1.6; resize: vertical; font-family: var(--mv-font-sans); }
+textarea.mv-input { field-sizing: content; min-height: 7rem; max-height: 60vh; padding: var(--mv-space-3); line-height: 1.6; resize: vertical; font-family: var(--mv-font-sans); }
 textarea.mv-mono, textarea.is-sealing { font-family: var(--mv-font-mono); font-size: var(--mv-text-base); overflow-wrap: anywhere; }
 textarea.is-sealing { color: var(--mv-accent); }
 
@@ -45,7 +45,6 @@ textarea.is-sealing { color: var(--mv-accent); }
 .finish { display: grid; gap: var(--mv-space-3); align-items: center; }
 
 .shell pre { margin: 0; padding: var(--mv-space-3); max-height: 24rem; overflow: auto; border: 1px solid var(--mv-line); border-radius: var(--mv-radius-2); background: var(--mv-bg-raised); font-family: var(--mv-font-mono); font-size: var(--mv-text-base); white-space: pre-wrap; overflow-wrap: anywhere; }
-.shell pre.grow { flex: 1 1 0; min-height: 16rem; max-height: none; }
 .key-text { container-type: inline-size; }
 /* A key line is 64 characters; this size keeps it on one line in any monospace font. */
 .shell pre.whole { max-height: none; font-size: clamp(0.5rem, calc((100cqi - 1.75rem) / 39), var(--mv-text-md)); white-space: pre; color: var(--mv-text-dim); }
@@ -89,7 +88,7 @@ textarea.is-sealing { color: var(--mv-accent); }
 @media (min-width: 860px) {
   .shell { gap: var(--mv-space-4); padding-left: var(--mv-space-5); padding-right: var(--mv-space-5); }
   .key {
-    grid-template: "print actions" auto "what old" auto / 1fr 1fr;
+    grid-template: "print actions" auto "what actions" auto / 1fr auto;
     gap: var(--mv-space-2) var(--mv-space-5);
     align-items: center;
     padding-bottom: var(--mv-space-4);
@@ -98,8 +97,7 @@ textarea.is-sealing { color: var(--mv-accent); }
   .key .fingerprint { grid-area: print; max-width: none; font-size: clamp(1.125rem, 2.1vw, 2.25rem); line-height: var(--mv-leading-tight); }
   .key .actions { grid-area: actions; justify-self: end; flex-wrap: nowrap; }
   .key .what { grid-area: what; align-self: start; }
-  .key .old { grid-area: old; }
-  .work { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(26rem, 1fr) auto; }
+  .work { grid-template-columns: 1fr 1fr; }
   .shell-use { grid-column: 1 / -1; }
   .inbox { grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); }
   .letters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(30rem, 100%), 1fr)); column-gap: var(--mv-space-5); }
@@ -107,16 +105,12 @@ textarea.is-sealing { color: var(--mv-accent); }
 }
 
 @media (min-width: 860px) and (max-width: 1199px) {
-  .key { grid-template-columns: auto 1fr; }
   .shell-use { display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
   .shell-use h2 { grid-column: 1 / -1; }
   .shell-use .key-text { grid-area: 2 / 2 / span 3; }
 }
 
 @media (min-width: 1200px) {
-  .key { grid-template: "print old actions" auto "what old actions" auto / auto minmax(0, 1fr) auto; }
-  .key .old { max-width: 64ch; justify-self: center; }
-  .work { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.05fr); grid-template-rows: minmax(0, 1fr); }
-  .work textarea.mv-input { resize: none; }
+  .work { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.05fr); }
   .shell-use { grid-column: auto; }
 }
