@@ -42,6 +42,8 @@ printf 'KEY=v\n' \
       --filename-override secrets/vps/site.yaml /dev/stdin > secrets/vps/site.yaml
 echo 'sops.secrets."github/token" = { };' > nix/a.nix
 git add .
+git config user.email test@example.com
+git config user.name sss-test
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 is() { [[ "$2" == "$3" ]] || fail "$1: expected '$3', got '$2'"; }
@@ -58,11 +60,11 @@ is "names" "$("$sss" ls | tr '\n' ' ')" "age_backup/lifeboat_key user/password v
 
 # Without the password: add and replace work, reading does not.
 out=$(echo old-token | "$sss" set github/token)
-[[ "$out" == added* && "$out" != *"nothing in nix/"* ]] || fail "first set said: $out"
+[[ "$out" == created* && "$out" != *"nothing in nix/"* ]] || fail "first set said: $out"
 out=$(echo new-token | "$sss" set github/token)
 [[ "$out" == replaced* ]] || fail "replace said: $out"
 out=$(echo first | "$sss" set shop/api_key)
-[[ "$out" == added* && "$out" == *"nothing in nix/ declares it"* ]] || fail "add said: $out"
+[[ "$out" == created* && "$out" == *"nothing in nix/ declares it"* ]] || fail "add said: $out"
 refused "get without the password" "a password is required" "$sss" get github/token
 ! grep -rq 'old-token\|new-token\|first' secrets || fail "plain text reached the disk"
 is "leftovers" "$(find secrets -name '.sss.*')" ""
@@ -154,7 +156,7 @@ see 'name (like'
 tm send-keys -t t new/one Enter
 see 'value for new/one'
 tm send-keys -t t third Enter
-see 'added new/one'
+see 'created new/one'
 is "value added in the picker" "$("$sss" get new/one)" third
 pick shop/api 1 Enter
 see 'api_key: second'

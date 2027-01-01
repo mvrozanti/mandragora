@@ -142,6 +142,18 @@ refuse_vps() {
   [[ "$1" != vps/* ]] || die "$1 is a whole VPS env file: change it with 'sss edit $1'"
 }
 
+# Commit only the file this command touched, so another agent's staged work
+# never rides along. A failed commit (no identity, a hook refusal) must not
+# hide that the value was stored, so it is reported, not fatal.
+commit_secret() {
+  local verb=$1 name=$2 file=$3 err
+  if err=$(git commit -q -m "chore(secrets): $verb $name" -- "$file" 2>&1); then
+    return 0
+  fi
+  echo "sss: stored $name but the commit failed; commit it by hand:" >&2
+  echo "$err" >&2
+}
+
 cmd_set() {
   local name=$1 current file tmp value
   valid_name "$name" || die "bad name '$name': use letters, digits, _ and -, with / between parts"
@@ -178,11 +190,12 @@ cmd_set() {
     encrypt || die "nothing stored"
   fi
 
-  local verb=added
+  local verb=created
   [[ -z "$current" ]] || verb=replaced
   chmod 644 "$tmp"
   mv -f "$tmp" "$file"
   git add -- "$file"
+  commit_secret "$verb" "$name" "$file"
   echo "$verb $name ($PWD/$file); live after the next switch"
   if ! git grep -qF "\"$name\"" -- 'nix/*.nix'; then
     echo "nothing in nix/ declares it yet: sops.secrets.\"$name\" = { owner = \"m\"; mode = \"0400\"; };"
@@ -225,6 +238,7 @@ cmd_rm() {
   sudo -v || die "kept"
   git rm -qf --ignore-unmatch -- "$file"
   rm -f -- "$file"
+  commit_secret deleted "$name" "$file"
   echo "deleted $name"
 }
 
