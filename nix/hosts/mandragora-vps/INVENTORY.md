@@ -52,10 +52,11 @@ from the desktop through `compose/music/publish.sh`.
 
 Enrolled 2026-10-12 (live verified equal to master): axon, demo, filebrowser,
 fly, food, gokapi, gource, hub, kl, logs, meme, mvr-api, nb,
-node-exporter, pinserver, semantic, spider, stt, tts, vj, webhook.
+node-exporter, pinserver, semantic, spider, stt, tts, vj, webhook. Since
+2027-01-01 also voice.
 Not enrolled because live differs from master (decide which side is right,
 then land it or `--force` master): authelia, btc, chess, gpg, jade,
-kindle, status, torrent, voice, vuln, watch. Also not enrolled: microbin and
+kindle, status, torrent, vuln, watch. Also not enrolled: microbin and
 radicale, whose slots are owned by root, so opc cannot write their files;
 they need `sudo chown -R opc:opc /home/opc/<stack>` before any deploy.
 
