@@ -1,0 +1,133 @@
+From ec7ea1af670e8c78afe928ed64eb7b621043b09a Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Fri, 1 Jan 2027 18:57:13 -0300
+Subject: [PATCH] fix(ui): show all skills in / completion, not just invocable
+ ones
+
+FromSkillCatalog drops every skill without user-invocable: true, so typing / showed only /context and /contextbar where no skill set that flag. Keep the full ListSkills catalog on the UI and build / entries from it, falling back to user:<name> when a skill has no label.
+---
+ internal/ui/model/slash_test.go | 13 +++++++++++++
+ internal/ui/model/ui.go         | 28 +++++++++++++++++++---------
+ 2 files changed, 32 insertions(+), 9 deletions(-)
+
+diff --git a/internal/ui/model/slash_test.go b/internal/ui/model/slash_test.go
+index ab49874c7..c9bbc1d6b 100644
+--- a/internal/ui/model/slash_test.go
++++ b/internal/ui/model/slash_test.go
+@@ -28,6 +28,11 @@ func TestSlashEntriesIncludeSkills(t *testing.T) {
+ 		{ID: "user:review", Name: "review", Content: "review it"},
+ 		{ID: "user:skill", Name: "user:skill", Skill: &skills.Skill{Name: "skill", SkillFilePath: "/skills/skill/SKILL.md"}},
+ 	}
++	// Full skill catalog: invocable and non-invocable skills alike.
++	u.skillEntries = []skills.CatalogEntry{
++		{ID: "/skills/skill/SKILL.md", Name: "skill", Label: "user:skill", UserInvocable: true},
++		{ID: "/skills/chat/SKILL.md", Name: "chat", Label: "user:chat", UserInvocable: false},
++	}
+ 	u.mcpPrompts = []commands.MCPPrompt{
+ 		{ID: "server:prompt", PromptID: "prompt", ClientID: "server"},
+ 	}
+@@ -41,6 +46,9 @@ func TestSlashEntriesIncludeSkills(t *testing.T) {
+ 	require.Contains(t, texts, "/contextbar")
+ 	require.Contains(t, texts, "/review")
+ 	require.Contains(t, texts, "/user:skill")
++	// A non-user-invocable skill must appear too — the bug that made
++	// / show only the two builtins.
++	require.Contains(t, texts, "/user:chat")
+ 	require.Contains(t, texts, "/server:prompt")
+ 
+ 	for _, e := range entries {
+@@ -49,6 +57,11 @@ func TestSlashEntriesIncludeSkills(t *testing.T) {
+ 			require.True(t, ok)
+ 			require.Equal(t, "/skills/skill/SKILL.md", skill.ID)
+ 		}
++		if e.Text == "/user:chat" {
++			skill, ok := e.Value.(slashSkill)
++			require.True(t, ok)
++			require.Equal(t, "/skills/chat/SKILL.md", skill.ID)
++		}
+ 	}
+ }
+ 
+diff --git a/internal/ui/model/ui.go b/internal/ui/model/ui.go
+index 3cf523196..56c13177b 100644
+--- a/internal/ui/model/ui.go
++++ b/internal/ui/model/ui.go
+@@ -203,6 +203,7 @@ type (
+ 	// userCommandsLoadedMsg is sent when user commands are loaded.
+ 	userCommandsLoadedMsg struct {
+ 		Commands []commands.CustomCommand
++		Skills   []skills.CatalogEntry
+ 	}
+ 	// mcpPromptsLoadedMsg is sent when mcp prompts are loaded.
+ 	mcpPromptsLoadedMsg struct {
+@@ -537,6 +538,8 @@ type UI struct {
+ 	// custom commands & mcp commands
+ 	customCommands []commands.CustomCommand
+ 	mcpPrompts     []commands.MCPPrompt
++	// all discovered skills, for / completion (not just user-invocable ones)
++	skillEntries   []skills.CatalogEntry
+ 
+ 	// forceCompactMode tracks whether compact mode is forced by user toggle
+ 	forceCompactMode bool
+@@ -1040,7 +1043,7 @@ func (m *UI) loadCustomCommands() tea.Cmd {
+ 			slog.Error("Failed to load skill commands", "error", err)
+ 		}
+ 		customCommands = append(customCommands, commands.FromSkillCatalog(skillEntries)...)
+-		return userCommandsLoadedMsg{Commands: customCommands}
++		return userCommandsLoadedMsg{Commands: customCommands, Skills: skillEntries}
+ 	}
+ }
+ 
+@@ -1331,6 +1334,7 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 
+ 	case userCommandsLoadedMsg:
+ 		m.customCommands = msg.Commands
++		m.skillEntries = msg.Skills
+ 		dia := m.dialog.Dialog(dialog.CommandsID)
+ 		if dia == nil {
+ 			break
+@@ -6776,9 +6780,9 @@ func (m *UI) openModelsDialog() tea.Cmd {
+ 
+ // slashEntries lists every / command the popup can complete: the
+ // builtins handled in the submit path, custom commands and skills
+-// from loadCustomCommands, and MCP prompts. Skills appear with their
+-// label (or a user: prefix) like the commands dialog, so / reaches
+-// them without opening the dialog.
++// from loadCustomCommands, and MCP prompts. Every discovered skill
++// appears (not just user-invocable ones, which is all the commands
++// dialog shows), so / reaches every skill without opening the dialog.
+ func (m *UI) slashEntries() []completions.Entry {
+ 	entries := []completions.Entry{
+ 		{Text: "/context", Value: slashBuiltin{Cmd: "context"}},
+@@ -6786,17 +6790,23 @@ func (m *UI) slashEntries() []completions.Entry {
+ 	}
+ 	for _, cmd := range m.customCommands {
+ 		if cmd.Skill != nil {
+-			entries = append(entries, completions.Entry{
+-				Text:  "/" + cmd.Name,
+-				Value: slashSkill{ID: cmd.Skill.SkillFilePath, Name: cmd.Skill.Name},
+-			})
+-			continue
++			continue // skills are listed below, from the full catalog
+ 		}
+ 		entries = append(entries, completions.Entry{
+ 			Text:  "/" + cmd.Name,
+ 			Value: slashCustom{Command: cmd},
+ 		})
+ 	}
++	for _, entry := range m.skillEntries {
++		name := entry.Label
++		if name == "" {
++			name = "user:" + entry.Name
++		}
++		entries = append(entries, completions.Entry{
++			Text:  "/" + name,
++			Value: slashSkill{ID: entry.ID, Name: entry.Name},
++		})
++	}
+ 	for _, prompt := range m.mcpPrompts {
+ 		entries = append(entries, completions.Entry{
+ 			Text:  "/" + prompt.ID,
+-- 
+2.56.1
+

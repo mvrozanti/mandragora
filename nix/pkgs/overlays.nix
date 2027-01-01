@@ -26,6 +26,7 @@
             ./crush/patches/0003-feat-ui-context-bar-and-context-composition.patch
             ./crush/patches/0004-feat-ui-contextbar-toggles-the-context-bar-from-inside.patch
             ./crush/patches/0005-feat-ui-complete-slash-commands-including-skills.patch
+            ./crush/patches/0006-fix-ui-show-all-skills-in-slash-completion.patch
           ];
         }
         // prev.lib.optionalAttrs (prev.lib.versionOlder old.version "1.2.1") rec {
