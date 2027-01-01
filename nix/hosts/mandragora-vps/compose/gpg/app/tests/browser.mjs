@@ -8,16 +8,23 @@ const { sizes, message, name, reply, signed } = JSON.parse(fs.readFileSync(0, "u
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "gpg-page-"));
 const chrome = spawn(browser, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
 const answer = { problems: [], sizes: {} };
+const seconds = Number(process.env.GPG_BROWSER_SECONDS ?? 120);
+let log = "";
+chrome.stderr.on("data", (text) => (log += text));
+
+// Races the whole test: a browser that died or hangs leaves every wait in it open.
+const stopped = new Promise((_, stop) => {
+  chrome.once("error", stop);
+  chrome.once("close", (code, signal) => stop(new Error(`the browser ended (${signal ?? code}): ${log}`)));
+  setTimeout(() => stop(new Error(`the browser was not done after ${seconds} s: ${log}`)), seconds * 1000);
+});
 
 async function main() {
-  const control = await new Promise((found, gone) => {
-    let log = "";
-    chrome.stderr.on("data", (text) => {
-      log += text;
+  const control = await new Promise((found) => {
+    chrome.stderr.on("data", () => {
       const address = log.match(/ws:\/\/\S+/);
       if (address) found(new URL(address[0]));
     });
-    chrome.on("exit", () => gone(new Error("the browser ended: " + log)));
   });
   const tabs = await (await fetch(`http://127.0.0.1:${control.port}/json/list`)).json();
   const socket = new WebSocket(tabs.find((tab) => tab.type === "page").webSocketDebuggerUrl);
@@ -73,13 +80,18 @@ async function main() {
   answer.signedText = await ask("document.getElementById('signed-text').textContent");
 }
 
-main()
+async function close() {
+  if (!chrome.pid || chrome.exitCode !== null || chrome.signalCode !== null) return;
+  const gone = new Promise((done) => chrome.once("exit", done));
+  chrome.kill();
+  const force = setTimeout(() => chrome.kill("SIGKILL"), 5000);
+  await gone;
+  clearTimeout(force);
+}
+
+Promise.race([main(), stopped])
   .catch((e) => answer.problems.push(e.message))
-  .finally(() => {
-    chrome.removeAllListeners("exit");
-    chrome.once("exit", () => {
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
-      process.stdout.write(JSON.stringify(answer), () => process.exit(0));
-    });
-    chrome.kill();
-  });
+  .then(close)
+  .then(() => fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 }))
+  .catch((e) => answer.problems.push(e.message))
+  .finally(() => process.stdout.write(JSON.stringify(answer), () => process.exit(0)));

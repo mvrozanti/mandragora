@@ -22,7 +22,7 @@ BROWSER = os.environ["GPG_BROWSER"]
 
 
 def run(*args, stdin=b"", env=None, check=True):
-    done = subprocess.run([str(a) for a in args], input=stdin, capture_output=True, env={**os.environ, **(env or {})})
+    done = subprocess.run([str(a) for a in args], input=stdin, capture_output=True, env={**os.environ, **(env or {})}, timeout=180)
     if check and done.returncode:
         raise AssertionError(f"{args}: {done.stderr.decode()}")
     return done
@@ -179,12 +179,13 @@ class Letters(Base):
 
     def test_only_ciphertext_size_and_time_are_kept(self):
         site = self.site()
-        site.leave(self.seal("secret text", name="Ana"), **{"X-Forwarded-For": "203.0.113.9"})
+        site.leave(self.seal("secret text", name="Ana Lúcia"), **{"X-Forwarded-For": "203.0.113.9"})
         with sqlite3.connect(site.data / "inbox.db") as c:
             names = {r[1] for r in c.execute("PRAGMA table_info(messages)")}
             row = repr(c.execute("SELECT * FROM messages").fetchall())
         self.assertEqual(names, {"id", "received_at", "size", "armored", "read_at", "recipients", "notified"})
-        for private in ("Ana", "secret text", "203.0.113.9"):
+        # Each holds a character base64 lacks: a bare "Ana" turns up in it by chance.
+        for private in ("Ana Lúcia", "secret text", "203.0.113.9"):
             self.assertNotIn(private, row)
 
     def test_a_letter_to_another_key_is_refused(self):
@@ -258,7 +259,7 @@ class Visitor(Base):
 
         stored = json.loads(site.ask("GET", "/api/messages/1", owner=True)[2])["armored"]
         self.assertEqual(seen["sealed"].strip(), stored.strip())
-        self.assertNotIn("Ana", stored)
+        self.assertNotIn("Ana Lúcia", stored)
         opened = self.mine.gpg("-d", stdin=stored.encode()).decode()
         self.assertEqual(opened, f"From: Ana Lúcia\nReply to: ana on the phone\n\n{message}\n")
         shown = self.reader(site).stdout.decode()
@@ -268,6 +269,17 @@ class Visitor(Base):
         self.assertEqual((seen["verdict"], seen["signedText"].strip()), ("I signed this", "I wrote this"))
         for width, size in seen["sizes"].items():
             self.assertEqual(size, {"sideways": 0, "unseen": []}, f"{width} pixels wide")
+
+
+    def test_a_browser_that_dies_or_hangs_is_named_as_the_problem(self):
+        asked = json.dumps({"sizes": [], "message": "", "name": "", "reply": "", "signed": ""}).encode()
+        for does, told in (("sys.exit('no such library')", "no such library"), ("time.sleep(60)", "not done after 2 s")):
+            browser = Path(tempfile.mkdtemp(dir=self.tmp.name)) / "browser"
+            browser.write_text(f"#!{sys.executable}\nimport sys, time\n{does}\n")
+            browser.chmod(0o755)
+            seen = json.loads(run("node", APP / "tests" / "browser.mjs", browser, "about:blank", stdin=asked, env={"GPG_BROWSER_SECONDS": "2"}).stdout)
+            self.assertEqual(len(seen["problems"]), 1)
+            self.assertIn(told, seen["problems"][0])
 
 
 class Notices(Base):
