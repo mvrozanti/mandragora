@@ -32,6 +32,22 @@
   color: @primary;
 }
 
+.cool-strength {
+  margin: 12px 0 0 0;
+}
+
+.cool-strength > .caption {
+  margin: 0 6px;
+}
+
+.mode-problem {
+  margin: 10px 6px 0 6px;
+}
+
+.heat-row {
+  margin-top: 12px;
+}
+
 .power-grid {
   margin-top: 2px;
 }

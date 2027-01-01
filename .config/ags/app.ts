@@ -15,6 +15,7 @@ import MonitorPopup from "./popup/Monitor"
 import MonitorSleepPopup from "./popup/MonitorSleep"
 import NotificationsPopup from "./popup/Notifications"
 import NetworkPopup from "./popup/Network"
+import PerformancePopup from "./popup/Performance"
 import PowerPopup from "./popup/Power"
 import RssPopup from "./popup/Rss"
 import SecurityPopup from "./popup/Security"
@@ -23,6 +24,7 @@ import DevicesPopup from "./popup/Devices"
 
 const popups = [
   GpuPopup,
+  PerformancePopup,
   NetworkPopup,
   WeatherPopup,
   DevicesPopup,

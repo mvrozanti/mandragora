@@ -324,7 +324,8 @@ in
           signal = 14;
           format = "{}";
           tooltip = true;
-          on-click = "sudo /run/current-system/sw/bin/eppctl next";
+          on-click = "eppctl next";
+          on-click-right = "shell-popup performance";
         };
 
         "custom/network" = {
