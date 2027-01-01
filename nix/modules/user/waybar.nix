@@ -1,6 +1,18 @@
-_:
+{ lib, pkgs, ... }:
 
 let
+  barIcons =
+    pkgs.runCommandLocal "bar-icons-full-size"
+      {
+        nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.fonttools ])) ];
+      }
+      ''
+        python3 ${../../snippets/test_bar_icons.py} ${./waybar.nix} ${../../snippets} \
+          ${pkgs.nerd-fonts.iosevka}/share/fonts/truetype/NerdFonts/Iosevka/IosevkaNerdFont-Regular.ttf \
+          ${pkgs.font-awesome}/share/fonts/opentype/*Solid*.otf ${pkgs.font-awesome}/share/fonts/opentype/*Brands*.otf
+        touch $out
+      '';
+
   drawer = leader: {
     click-to-reveal = true;
     toggle-button = 2;
@@ -16,6 +28,10 @@ in
     ./gpu-menu.nix
     ./monitor-sleep.nix
   ];
+
+  # Makes the test a build input of the home generation, so a bar with a
+  # missing or undersized icon cannot be switched to.
+  home.extraBuilderCommands = lib.optionalString pkgs.stdenv.hostPlatform.isLinux "test -e ${barIcons}";
 
   systemd.user.services.waybar = {
     Unit.StartLimitIntervalSec = "0";

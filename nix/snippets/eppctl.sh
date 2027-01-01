@@ -243,7 +243,7 @@ status() {
   case "$mode" in
     performance) icon=$'\xef\x83\xa7'; label="Performance" ;;
     power)       icon=$'\xef\x81\xac'; label="Power saving" ;;
-    cool)        icon=$'\xe2\x9d\x84'; label="Cool · $(strength)" ;;
+    cool)        icon=$'\xef\x8b\x9c'; label="Cool · $(strength)" ;;
   esac
   printf '{"text": "%s", "tooltip": "%s\\n<i>click: next mode · right click: details</i>", "class": "%s"}\n' \
     "$icon" "$label" "$mode"
