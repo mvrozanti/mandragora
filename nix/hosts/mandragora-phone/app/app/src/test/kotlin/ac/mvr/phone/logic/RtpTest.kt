@@ -53,8 +53,8 @@ class RtpTest {
 
     @Test
     fun theLineSaysWhatTheDesktopDoes() {
-        assertEquals("on · no sound arriving", micLine(false, listOf("Audacity")))
-        assertEquals("on · nothing is recording", micLine(true, emptyList()))
+        assertEquals("on · no sound", micLine(false, listOf("Audacity")))
+        assertEquals("on · not in use", micLine(true, emptyList()))
         assertEquals("on · Audacity is recording", micLine(true, listOf("Audacity")))
         assertEquals("on · Audacity and OBS are recording", micLine(true, listOf("Audacity", "OBS")))
         assertEquals("on · 3 programs are recording", micLine(true, listOf("a", "b", "c")))

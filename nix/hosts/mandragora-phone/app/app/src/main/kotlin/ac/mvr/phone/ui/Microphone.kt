@@ -48,7 +48,7 @@ fun MicrophoneCard(store: Store) {
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                if (on) "desktop's microphone · tap to turn off" else "use this phone as the desktop's microphone",
+                if (on) "turn off" else "use as desktop mic",
                 style = MaterialTheme.typography.titleSmall,
                 color = when {
                     on -> scheme.onPrimary

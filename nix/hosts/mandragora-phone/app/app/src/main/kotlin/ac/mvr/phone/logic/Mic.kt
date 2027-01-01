@@ -2,8 +2,8 @@ package ac.mvr.phone.logic
 
 // What the desktop does with the phone's microphone, in words.
 fun micLine(receiving: Boolean, listeners: List<String>): String = when {
-    !receiving -> "on · no sound arriving"
-    listeners.isEmpty() -> "on · nothing is recording"
+    !receiving -> "on · no sound"
+    listeners.isEmpty() -> "on · not in use"
     listeners.size == 1 -> "on · ${listeners[0]} is recording"
     listeners.size == 2 -> "on · ${listeners[0]} and ${listeners[1]} are recording"
     else -> "on · ${listeners.size} programs are recording"
