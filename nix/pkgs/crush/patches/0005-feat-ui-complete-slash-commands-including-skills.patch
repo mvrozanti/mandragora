@@ -1,0 +1,465 @@
+From fb4b3809b393d344785884069945aecf79defc99 Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Fri, 1 Jan 2027 18:39:24 -0300
+Subject: [PATCH] feat(ui): complete slash commands, including skills
+
+Typing / now opens the completions popup with builtins,
+custom commands, skills and MCP prompts, filtered as you
+type. Selecting one dispatches through the same paths the
+commands dialog uses: skills attach as markdown, commands
+with arguments open the arguments dialog, builtins run
+their submit intercept.
+
+Co-Authored-By: Crush
+---
+ internal/ui/completions/completions.go       |  70 +++++----
+ internal/ui/completions/completions_test.go  |   3 +-
+ internal/ui/completions/item.go              |  14 +-
+ internal/ui/completions/version_bump_test.go |   3 -
+ internal/ui/model/slash_test.go              |  61 ++++++++
+ internal/ui/model/ui.go                      | 141 ++++++++++++++++++-
+ 6 files changed, 250 insertions(+), 42 deletions(-)
+
+diff --git a/internal/ui/completions/completions.go b/internal/ui/completions/completions.go
+index 7d6f1a0c4..c86eec18f 100644
+--- a/internal/ui/completions/completions.go
++++ b/internal/ui/completions/completions.go
+@@ -39,6 +39,13 @@ type SelectionMsg[T any] struct {
+ // ClosedMsg is sent when the completions are closed.
+ type ClosedMsg struct{}
+ 
++// Entry is a display text and the value a selection returns, used by
++// slash-command completion.
++type Entry struct {
++	Text  string
++	Value any
++}
++
+ // CompletionItemsLoadedMsg is sent when files have been loaded for completions.
+ type CompletionItemsLoadedMsg struct {
+ 	Files     []FileCompletionValue
+@@ -168,30 +175,41 @@ func (c *Completions) Open(projectFiles, hostFiles func() []string, mcpResources
+ 
+ // SetItems sets the files and MCP resources and rebuilds the merged list.
+ func (c *Completions) SetItems(files []FileCompletionValue, resources []ResourceCompletionValue) {
+-	items := make([]list.FilterableItem, 0, len(files)+len(resources))
++	c.setItems(makeFileItems(files, resources))
++}
++
++// SetEntries opens the popup with arbitrary display texts and values,
++// used for slash commands: builtins, custom commands, skills and MCP
++// prompts. Unlike Open it is synchronous, so the popup appears on the
++// same frame as the typed slash.
++func (c *Completions) SetEntries(entries []Entry) {
++	c.setItems(makeEntryItems(entries))
++}
+ 
+-	// Add files first.
++func makeFileItems(files []FileCompletionValue, resources []ResourceCompletionValue) []list.FilterableItem {
++	items := make([]list.FilterableItem, 0, len(files)+len(resources))
+ 	for _, file := range files {
+-		item := NewCompletionItem(
+-			file.Path,
+-			file,
+-			c.normalStyle,
+-			c.focusedStyle,
+-			c.matchStyle,
+-		)
+-		items = append(items, item)
++		items = append(items, NewCompletionItem(file.Path, file))
+ 	}
+-
+-	// Add MCP resources.
+ 	for _, resource := range resources {
+-		item := NewCompletionItem(
+-			resource.MCPName+"/"+cmp.Or(resource.Title, resource.URI),
+-			resource,
+-			c.normalStyle,
+-			c.focusedStyle,
+-			c.matchStyle,
+-		)
+-		items = append(items, item)
++		items = append(items, NewCompletionItem(resource.MCPName+"/"+cmp.Or(resource.Title, resource.URI), resource))
++	}
++	return items
++}
++
++func makeEntryItems(entries []Entry) []list.FilterableItem {
++	items := make([]list.FilterableItem, 0, len(entries))
++	for _, entry := range entries {
++		items = append(items, NewCompletionItem(entry.Text, entry.Value))
++	}
++	return items
++}
++
++func (c *Completions) setItems(items []list.FilterableItem) {
++	for _, item := range items {
++		if ci, ok := item.(*CompletionItem); ok {
++			ci.setStyles(c.normalStyle, c.focusedStyle, c.matchStyle)
++		}
+ 	}
+ 
+ 	c.open = true
+@@ -437,19 +455,23 @@ func (c *Completions) selectCurrent(keepOpen bool) tea.Msg {
+ 		c.open = false
+ 	}
+ 
+-	switch item := item.Value().(type) {
++	value := item.Value()
++	switch v := value.(type) {
+ 	case ResourceCompletionValue:
+ 		return SelectionMsg[ResourceCompletionValue]{
+-			Value:    item,
++			Value:    v,
+ 			KeepOpen: keepOpen,
+ 		}
+ 	case FileCompletionValue:
+ 		return SelectionMsg[FileCompletionValue]{
+-			Value:    item,
++			Value:    v,
+ 			KeepOpen: keepOpen,
+ 		}
+ 	default:
+-		return nil
++		return SelectionMsg[any]{
++			Value:    value,
++			KeepOpen: keepOpen,
++		}
+ 	}
+ }
+ 
+diff --git a/internal/ui/completions/completions_test.go b/internal/ui/completions/completions_test.go
+index e290ddefd..2b35d07fb 100644
+--- a/internal/ui/completions/completions_test.go
++++ b/internal/ui/completions/completions_test.go
+@@ -220,7 +220,8 @@ func TestRenderItem_FocusedMatchUsesFocusedForeground(t *testing.T) {
+ 	match := lipgloss.NewStyle().Foreground(lipgloss.Color("#555555")).Underline(true)
+ 
+ 	item := NewCompletionItem("pricing_plans.go",
+-		FileCompletionValue{Path: "pricing_plans.go"}, normal, focused, match)
++		FileCompletionValue{Path: "pricing_plans.go"})
++	item.setStyles(normal, focused, match)
+ 	item.SetMatch(fuzzy.Match{Str: "pricing_plans.go", MatchedIndexes: []int{0, 1, 2}})
+ 
+ 	// On the focused row the match highlight must not keep the match
+diff --git a/internal/ui/completions/item.go b/internal/ui/completions/item.go
+index c0fe825a8..eef414fbd 100644
+--- a/internal/ui/completions/item.go
++++ b/internal/ui/completions/item.go
+@@ -39,15 +39,13 @@ type CompletionItem struct {
+ 	matchStyle   lipgloss.Style
+ }
+ 
+-// NewCompletionItem creates a new completion item.
+-func NewCompletionItem(text string, value any, normalStyle, focusedStyle, matchStyle lipgloss.Style) *CompletionItem {
++// NewCompletionItem creates a new completion item. Styles are applied by
++// the popup's setItems, so the item starts unstyled.
++func NewCompletionItem(text string, value any) *CompletionItem {
+ 	return &CompletionItem{
+-		Versioned:    list.NewVersioned(),
+-		text:         text,
+-		value:        value,
+-		normalStyle:  normalStyle,
+-		focusedStyle: focusedStyle,
+-		matchStyle:   matchStyle,
++		Versioned: list.NewVersioned(),
++		text:      text,
++		value:     value,
+ 	}
+ }
+ 
+diff --git a/internal/ui/completions/version_bump_test.go b/internal/ui/completions/version_bump_test.go
+index 53bd0535b..8d56956b6 100644
+--- a/internal/ui/completions/version_bump_test.go
++++ b/internal/ui/completions/version_bump_test.go
+@@ -21,9 +21,6 @@ func TestCompletionItem_MutatorsBumpVersion(t *testing.T) {
+ 		return NewCompletionItem(
+ 			"internal/ui/chat/user.go",
+ 			FileCompletionValue{Path: "internal/ui/chat/user.go"},
+-			lipgloss.NewStyle(),
+-			lipgloss.NewStyle(),
+-			lipgloss.NewStyle(),
+ 		)
+ 	}
+ 
+diff --git a/internal/ui/model/slash_test.go b/internal/ui/model/slash_test.go
+index 649be8619..ab49874c7 100644
+--- a/internal/ui/model/slash_test.go
++++ b/internal/ui/model/slash_test.go
+@@ -4,6 +4,9 @@ import (
+ 	"testing"
+ 
+ 	tea "charm.land/bubbletea/v2"
++	"github.com/charmbracelet/crush/internal/commands"
++	"github.com/charmbracelet/crush/internal/skills"
++	"github.com/charmbracelet/crush/internal/ui/completions"
+ 	"github.com/stretchr/testify/require"
+ )
+ 
+@@ -15,3 +18,61 @@ func TestSlashIsText(t *testing.T) {
+ 	require.False(t, u.dialog.HasDialogs())
+ 	require.Equal(t, "/", u.textarea.Value())
+ }
++
++// slashEntries must list builtins, custom commands, skills and MCP
++// prompts, with skills carrying the attach target the dialog uses.
++func TestSlashEntriesIncludeSkills(t *testing.T) {
++	t.Parallel()
++	u := newStashTestUI()
++	u.customCommands = []commands.CustomCommand{
++		{ID: "user:review", Name: "review", Content: "review it"},
++		{ID: "user:skill", Name: "user:skill", Skill: &skills.Skill{Name: "skill", SkillFilePath: "/skills/skill/SKILL.md"}},
++	}
++	u.mcpPrompts = []commands.MCPPrompt{
++		{ID: "server:prompt", PromptID: "prompt", ClientID: "server"},
++	}
++
++	entries := u.slashEntries()
++	texts := make([]string, len(entries))
++	for i, e := range entries {
++		texts[i] = e.Text
++	}
++	require.Contains(t, texts, "/context")
++	require.Contains(t, texts, "/contextbar")
++	require.Contains(t, texts, "/review")
++	require.Contains(t, texts, "/user:skill")
++	require.Contains(t, texts, "/server:prompt")
++
++	for _, e := range entries {
++		if e.Text == "/user:skill" {
++			skill, ok := e.Value.(slashSkill)
++			require.True(t, ok)
++			require.Equal(t, "/skills/skill/SKILL.md", skill.ID)
++		}
++	}
++}
++
++// The popup must open on a leading slash when completions are wired,
++// and filtering must narrow by the typed query.
++func TestSlashOpensCompletions(t *testing.T) {
++	t.Parallel()
++	u := newStashTestUI()
++	u.completions = completions.New(
++		u.com.Styles.Completions.Normal,
++		u.com.Styles.Completions.Focused,
++		u.com.Styles.Completions.Match,
++	)
++	u.customCommands = []commands.CustomCommand{
++		{ID: "user:review", Name: "review", Content: "review it"},
++	}
++
++	u.handleKeyPressMsg(tea.KeyPressMsg{Code: '/', Text: "/"})
++	require.True(t, u.completionsOpen)
++	require.True(t, u.slashCompletions)
++	require.Equal(t, "/", u.textarea.Value())
++
++	u.handleKeyPressMsg(tea.KeyPressMsg{Code: 'c', Text: "c"})
++	require.True(t, u.completionsOpen)
++	require.Equal(t, "/c", u.textarea.Value())
++	require.True(t, u.completions.HasItems())
++}
+diff --git a/internal/ui/model/ui.go b/internal/ui/model/ui.go
+index 3579db120..3cf523196 100644
+--- a/internal/ui/model/ui.go
++++ b/internal/ui/model/ui.go
+@@ -453,6 +453,9 @@ type UI struct {
+ 	completionsStartIndex    int
+ 	completionsQuery         string
+ 	completionsPositionStart image.Point // x,y where user typed '@'
++	// slashCompletions marks the popup as listing slash commands rather
++	// than @ files and MCP resources, so selections dispatch differently.
++	slashCompletions bool
+ 
+ 	// Chat components
+ 	chat *Chat
+@@ -3949,6 +3952,13 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
+ 						if !msg.KeepOpen {
+ 							m.closeCompletions()
+ 						}
++					case completions.SelectionMsg[any]:
++						if m.slashCompletions {
++							cmds = append(cmds, m.runSlashCommand(msg.Value))
++						}
++						if !msg.KeepOpen {
++							m.closeCompletions()
++						}
+ 					case completions.ClosedMsg:
+ 						m.completionsOpen = false
+ 					}
+@@ -4148,10 +4158,11 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
+ 				curIdx := m.textareaCursorOffset()
+ 
+ 				// Trigger completions on @.
+-				if msg.String() == "@" && !m.completionsOpen {
++				if m.completions != nil && msg.String() == "@" && !m.completionsOpen {
+ 					// Only show if beginning of prompt or after whitespace.
+ 					if curIdx == 0 || (curIdx > 0 && isWhitespace(curValue[curIdx-1])) {
+ 						m.completionsOpen = true
++						m.slashCompletions = false
+ 						m.completionsQuery = ""
+ 						m.completionsStartIndex = curIdx
+ 						m.completionsPositionStart = m.completionsPosition()
+@@ -4159,6 +4170,22 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
+ 					}
+ 				}
+ 
++				// Trigger slash-command completion on a leading slash. The
++				// popup is synchronous: builtins, custom commands, skills
++				// and MCP prompts are already loaded.
++				if m.completions != nil && msg.String() == "/" && !m.completionsOpen {
++					if curIdx == 0 || (curIdx > 0 && isWhitespace(curValue[curIdx-1])) {
++						if entries := m.slashEntries(); len(entries) > 0 {
++							m.completionsOpen = true
++							m.slashCompletions = true
++							m.completionsQuery = ""
++							m.completionsStartIndex = curIdx
++							m.completionsPositionStart = m.completionsPosition()
++							m.completions.SetEntries(entries)
++						}
++					}
++				}
++
+ 				// remove the details if they are open when user starts typing
+ 				if m.detailsOpen {
+ 					m.detailsOpen = false
+@@ -5964,6 +5991,7 @@ func (m *UI) sysadminPromptFunc(info textarea.PromptInfo) string {
+ // closeCompletions closes the completions popup and resets state.
+ func (m *UI) closeCompletions() {
+ 	m.completionsOpen = false
++	m.slashCompletions = false
+ 	m.completionsQuery = ""
+ 	m.completionsStartIndex = 0
+ 	m.completions.Close()
+@@ -6161,16 +6189,16 @@ func (m *UI) syncCompletionsToCursor() {
+ 		m.closeCompletions()
+ 		return
+ 	}
+-	m.completionsQuery = m.textarea.Value()[start+len("@") : end]
++	m.completionsQuery = m.textarea.Value()[start+1 : end]
+ 	m.completions.Filter(m.completionsQuery)
+ }
+ 
+-// completionsSpan returns the byte range of the @word that opened the
+-// popup, from its @ up to the next whitespace. ok is false once an edit
+-// has removed that @.
++// completionsSpan returns the byte range of the word that opened the
++// popup, from its @ or / up to the next whitespace. ok is false once an
++// edit has removed that trigger character.
+ func (m *UI) completionsSpan() (start, end int, ok bool) {
+ 	value, start := m.textarea.Value(), m.completionsStartIndex
+-	if start >= len(value) || value[start] != '@' {
++	if start >= len(value) || (value[start] != '@' && value[start] != '/') {
+ 		return 0, 0, false
+ 	}
+ 	end = len(value)
+@@ -6746,6 +6774,107 @@ func (m *UI) openModelsDialog() tea.Cmd {
+ 	return nil
+ }
+ 
++// slashEntries lists every / command the popup can complete: the
++// builtins handled in the submit path, custom commands and skills
++// from loadCustomCommands, and MCP prompts. Skills appear with their
++// label (or a user: prefix) like the commands dialog, so / reaches
++// them without opening the dialog.
++func (m *UI) slashEntries() []completions.Entry {
++	entries := []completions.Entry{
++		{Text: "/context", Value: slashBuiltin{Cmd: "context"}},
++		{Text: "/contextbar", Value: slashBuiltin{Cmd: "contextbar"}},
++	}
++	for _, cmd := range m.customCommands {
++		if cmd.Skill != nil {
++			entries = append(entries, completions.Entry{
++				Text:  "/" + cmd.Name,
++				Value: slashSkill{ID: cmd.Skill.SkillFilePath, Name: cmd.Skill.Name},
++			})
++			continue
++		}
++		entries = append(entries, completions.Entry{
++			Text:  "/" + cmd.Name,
++			Value: slashCustom{Command: cmd},
++		})
++	}
++	for _, prompt := range m.mcpPrompts {
++		entries = append(entries, completions.Entry{
++			Text:  "/" + prompt.ID,
++			Value: slashMCPPrompt{Prompt: prompt},
++		})
++	}
++	return entries
++}
++
++// slashBuiltin, slashSkill, slashCustom and slashMCPPrompt are the
++// completion values for / commands; runSlashCommand dispatches them
++// through the same paths the commands dialog uses.
++type (
++	slashBuiltin struct{ Cmd string }
++	slashSkill   struct{ ID, Name string }
++	slashCustom  struct{ Command commands.CustomCommand }
++	slashMCPPrompt struct{ Prompt commands.MCPPrompt }
++)
++
++// runSlashCommand runs the selected / command, clearing the prompt
++// first. Builtins go through the submit intercepts; custom commands
++// and MCP prompts open the arguments dialog when they have arguments,
++// matching the commands dialog; skills attach as markdown.
++func (m *UI) runSlashCommand(value any) tea.Cmd {
++	m.textarea.Reset()
++	m.randomizePlaceholders()
++	m.historyReset()
++	switch v := value.(type) {
++	case slashBuiltin:
++		switch v.Cmd {
++		case "context":
++			return tea.Batch(m.contextReport(), m.restoreStash())
++		case "contextbar":
++			return tea.Batch(m.toggleContextBar(), m.restoreStash())
++		}
++	case slashSkill:
++		return tea.Batch(m.attachSkill(v.ID, v.Name), m.restoreStash())
++	case slashCustom:
++		if len(v.Command.Arguments) > 0 {
++			m.dialog.OpenDialog(dialog.NewArguments(
++				m.com,
++				"Custom Command Arguments",
++				"",
++				v.Command.Arguments,
++				dialog.ActionRunCustomCommand{
++					Content:   v.Command.Content,
++					Arguments: v.Command.Arguments,
++					Skill:     v.Command.Skill,
++				},
++			))
++			return nil
++		}
++		if v.Command.Skill != nil {
++			return tea.Batch(m.sendMessage(v.Command.Skill.FormatInvocation()), m.restoreStash())
++		}
++		return tea.Batch(m.sendMessage(v.Command.Content), m.restoreStash())
++	case slashMCPPrompt:
++		if len(v.Prompt.Arguments) > 0 {
++			m.dialog.OpenDialog(dialog.NewArguments(
++				m.com,
++				cmp.Or(v.Prompt.Title, "MCP Prompt Arguments"),
++				v.Prompt.Description,
++				v.Prompt.Arguments,
++				dialog.ActionRunMCPPrompt{
++					Title:       v.Prompt.Title,
++					Description: v.Prompt.Description,
++					PromptID:    v.Prompt.PromptID,
++					ClientID:    v.Prompt.ClientID,
++					Arguments:   v.Prompt.Arguments,
++				},
++			))
++			return nil
++		}
++		return tea.Batch(m.runMCPPrompt(v.Prompt.ClientID, v.Prompt.PromptID, nil), m.restoreStash())
++	}
++	return nil
++}
++
+ // openCommandsDialog opens the commands dialog.
+ func (m *UI) openCommandsDialog() tea.Cmd {
+ 	if m.dialog.ContainsDialog(dialog.CommandsID) {
+-- 
+2.56.1
+
