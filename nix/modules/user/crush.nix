@@ -82,6 +82,62 @@ let
         provider = "ollama";
       };
     };
+    # Every MCP Claude Code uses, mirrored so Crush has the same tools.
+    # Source of truth: `claude mcp list`. The four claude.ai servers and
+    # the two plugin HTTP servers need OAuth, so they are disabled until
+    # logged in (Crush's oauth flow); fh6-tuner and axon are stdio and
+    # work immediately. Playwright (plugin, disabled in Claude) is
+    # omitted; LSP plugins are not MCPs.
+    mcp = {
+      claude-docs = {
+        type = "http";
+        url = "https://api.anthropic.com/v1/pages/mcp";
+        oauth = true;
+        disabled = true;
+      };
+      google-calendar = {
+        type = "http";
+        url = "https://calendarmcp.googleapis.com/mcp/v1";
+        oauth = true;
+        disabled = true;
+      };
+      gmail = {
+        type = "http";
+        url = "https://gmailmcp.googleapis.com/mcp/v1";
+        oauth = true;
+        disabled = true;
+      };
+      google-drive = {
+        type = "http";
+        url = "https://drivemcp.googleapis.com/mcp/v1";
+        oauth = true;
+        disabled = true;
+      };
+      context7 = {
+        type = "http";
+        url = "https://mcp.context7.com/mcp?client=claude-code-plugin";
+        oauth = true;
+        disabled = true;
+      };
+      huggingface = {
+        type = "http";
+        url = "https://huggingface.co/mcp?login";
+        oauth = true;
+        disabled = true;
+      };
+      fh6-tuner = {
+        type = "stdio";
+        command = "fh6-tuner";
+        args = [ "mcp" ];
+        env = { };
+      };
+      axon = {
+        type = "stdio";
+        command = "axon";
+        args = [ "serve" ];
+        env = { };
+      };
+    };
     options = {
       tui.transparent = true;
       # The default of 60 s is about what a cold load of the main model plus
