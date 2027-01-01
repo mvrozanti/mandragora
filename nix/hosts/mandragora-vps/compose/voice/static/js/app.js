@@ -3,7 +3,7 @@
 
   const $ = (id) => document.getElementById(id);
 
-  const PROTOCOL = 2;
+  const PROTOCOL = 3;
   const PRESET = { deeper: -5, higher: 3, helium: 8, demon: -8 };
   const PITCH_MODES = new Set(["pitch", "deeper", "higher", "helium", "demon"]);
   const RVC_MODES = new Set(["mcbaldiee"]);
@@ -61,6 +61,10 @@
     return state.mic === state.id ? "mic" : "speaker";
   }
 
+  function plays() {
+    return role() !== "idle";
+  }
+
   function reloadOnce() {
     let last = 0;
     try { last = Number(sessionStorage.getItem(RELOAD_KEY)) || 0; } catch (e) {}
@@ -101,7 +105,7 @@
   }
 
   function reportBlocked() {
-    const blocked = role() === "speaker" && !!ctx && ctx.state !== "running";
+    const blocked = plays() && !!ctx && ctx.state !== "running";
     if (blocked === reportedBlocked || !room) return;
     reportedBlocked = blocked;
     room.send({ t: "status", blocked: blocked });
@@ -229,7 +233,7 @@
   }
 
   function onFrame(frame) {
-    if (!speaker || role() !== "speaker") return;
+    if (!speaker || !plays()) return;
     lastFrameAt = performance.now();
     speaker.player.port.postMessage({ pcm: frame.pcm, rate: frame.sampleRate }, [frame.pcm.buffer]);
   }
@@ -386,7 +390,7 @@
       return;
     }
     if (msg.t !== "state") return;
-    const before = role();
+    const before = plays();
     const incoming = Object.assign({}, msg.settings);
     for (const key of Object.keys(pending)) incoming[key] = state.settings[key];
     if (editing.key && performance.now() < editing.until) incoming[editing.key] = state.settings[editing.key];
@@ -397,8 +401,8 @@
     state.settings = Object.assign(state.settings, incoming);
     const r = role();
     if (!mic && r === "mic") room.send({ t: "release" });
-    if (r === "speaker") ensureSpeaker();
-    if (r === "speaker" && before !== "speaker") lastFrameAt = performance.now();
+    if (plays()) ensureSpeaker();
+    if (plays() && !before) lastFrameAt = performance.now();
     reportBlocked();
     applySettings();
     render();
@@ -410,9 +414,9 @@
     const muted = state.settings.muted;
     if (r === "mic") {
       if (muted) return "muted — nothing is being sent";
-      if (!others) return "no speaker yet — open this page on the output device and it plays automatically";
-      if (state.blocked) return "the speaker tab is blocked from playing sound — click anywhere on it once";
-      return "talk — " + (others === 1 ? "the other device plays" : others + " devices play") + " you";
+      if (RVC_MODES.has(state.settings.mode) && state.rvc !== "ready") return "nothing plays until the voice model is ready";
+      if (state.blocked) return "another open page is blocked from playing sound — click anywhere on it once";
+      return "talk — your changed voice plays here" + (others ? " and on " + (others === 1 ? "the other device" : others + " other devices") : "");
     }
     if (r === "speaker") {
       if (muted) return "the mic is muted";
@@ -422,7 +426,7 @@
       }
       return "playing the voice from the mic device";
     }
-    return "press start mic on the device you talk into — every other open tab plays it";
+    return "press start mic and talk — every open page plays your changed voice";
   }
 
   function render() {
@@ -444,7 +448,6 @@
     $("micDrop").hidden = r !== "speaker" || !online;
 
     $("unlock").hidden = !(r === "speaker" && ctx && ctx.state !== "running");
-    $("outputField").hidden = r === "mic";
 
     if ($("mode").value !== s.mode) $("mode").value = s.mode;
     for (const key of Object.keys(FORMAT)) {

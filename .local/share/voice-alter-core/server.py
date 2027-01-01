@@ -21,7 +21,7 @@ RVC_LOAD_TIMEOUT_S = float(os.environ.get("VOICE_ALTER_RVC_LOAD_TIMEOUT", "45"))
 RVC_RETRY_S = 10.0
 STATE_DIR = os.environ.get("STATE_DIRECTORY", "")
 SETTINGS_FILE = Path(STATE_DIR) / "settings.json" if STATE_DIR else None
-PROTOCOL = 2
+PROTOCOL = 3
 
 MODES = {
     "bypass", "pitch", "deeper", "higher", "helium", "demon",
@@ -210,9 +210,8 @@ class Room:
             peer.send_control(text)
 
     def fanout(self, payload: bytes) -> None:
-        for peer_id, peer in self.peers.items():
-            if peer_id != self.mic:
-                peer.send_audio(payload)
+        for peer in self.peers.values():
+            peer.send_audio(payload)
 
     def from_mic(self, payload: bytes) -> None:
         if self.settings["muted"]:
