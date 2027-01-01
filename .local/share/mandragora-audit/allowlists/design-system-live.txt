@@ -1,0 +1,10 @@
+# A stack name skips its copies of the shared files. A page path skips a page that
+# is not on the design system yet; remove the line when the page is ported.
+food/app/public/index.html
+logs/static/index.html
+music/static/analyses/index.html
+music/static/analyses/track.html
+spider/app/static/index.html
+tts/app/static/index.html
+vuln/static/index.html
+webhook/app/static/index.html

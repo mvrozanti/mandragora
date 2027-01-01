@@ -70,6 +70,16 @@ if [ -f "$CANON_COMPONENTS" ]; then
   done < <(find "$COMPOSE" -name components.css -type f 2>/dev/null | sort)
 fi
 
+while IFS= read -r page; do
+  rel="${page#nix/hosts/mandragora-vps/compose/}"
+  allowed "$rel" && continue
+  for part in theme.css theme.js; do
+    grep -qF "$part" "$MANDRAGORA_REPO/$page" && continue
+    printf '    %s does not load %s: it is off the design system\n' "$page" "$part" >&2
+    failures=$((failures + 1))
+  done
+done < <(git -C "$MANDRAGORA_REPO" ls-files 'nix/hosts/mandragora-vps/compose/*.html')
+
 if [ "$failures" -gt 0 ]; then
   audit_fail "$CHECK" "a served UI does not track the live matugen palette (AGENTS.md Rule 20)"
   exit 1

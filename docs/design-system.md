@@ -17,6 +17,8 @@ and copied byte-identically into every other stack. Each stack is its
 own container with its own document root, so a copy is unavoidable;
 what is avoidable is *drift*, and check `15-design-system-live`
 enforces equality against the hub copy.
+The same check refuses an HTML page that loads neither file, unless its path
+is listed in `.local/share/mandragora-audit/allowlists/design-system-live.txt`.
 
 Per-page CSS (`hub.css`, `watch.css`, `kindle.css`, `skin.css`) layers
 on top and may only consume tokens, never redefine them.
