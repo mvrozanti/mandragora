@@ -101,9 +101,18 @@ class Vault:
             "notices": self.notices.read_text() if self.notices.exists() else "",
         }
 
+    def vault_commit(self, name, body, **plan):
+        self.plan.write_text(json.dumps(plan))
+        self.write(name, body)
+        path = f"programs/{name}.md"
+        done = subprocess.run([self.tool, "commit", "-m", "docs(programs): note", path],
+                              env=self.env, capture_output=True, text=True, timeout=60)
+        committed = self.git("status", "--porcelain", "--", path).strip() == ""
+        return {"code": done.returncode, "said": done.stdout + done.stderr, "committed": committed}
 
-def claim(reason):
-    return [{"file": "programs/new.md", "excerpt": "the old key was ***", "reason": reason}]
+
+def claim(reason, file="programs/new.md"):
+    return [{"file": file, "excerpt": "the old key was ***", "reason": reason}]
 
 
 def run(tool, probe):
@@ -115,6 +124,14 @@ def run(tool, probe):
             problems.append("was published" if got["live"] else "was not published")
         if bool(got["notices"]) != notice:
             problems.append(f"raised the desktop notice: {got['notices'].strip()}" if got["notices"] else "raised no desktop notice")
+        problems += [f"did not say {s!r}" for s in says if s not in got["said"]]
+        if problems:
+            wrong.append(f"{what}: {'; '.join(problems)}\n{got['said'].strip()}")
+
+    def expect_commit(what, got, committed, says=()):
+        problems = []
+        if got["committed"] != committed:
+            problems.append("was committed" if got["committed"] else "was not committed")
         problems += [f"did not say {s!r}" for s in says if s not in got["said"]]
         if problems:
             wrong.append(f"{what}: {'; '.join(problems)}\n{got['said'].strip()}")
@@ -151,6 +168,19 @@ def run(tool, probe):
     v.commit()
     expect("the website broken afterwards", v.publish(judge=""), published=True, notice=True)
     Site.status = 200
+
+    # An agent's commit must prove the note will merge: a note the reviewer holds
+    # is refused at commit, before it can ever be held at publish.
+    cg = v.vault_commit("gate1", "The old key is lost.\nIt was replaced in January.\nNobody can use it.",
+                        hold=claim("key", "programs/gate1.md"), judge="hunter2")
+    expect_commit("an agent's note the reviewer holds", cg, committed=False, says=("nothing committed", "programs/gate1.md"))
+    cg = v.vault_commit("gate2", "The old key is lost.\nIt was replaced in January.\nNobody can use it.",
+                        hold=claim("key", "programs/gate2.md"), judge="")
+    expect_commit("a mere mention", cg, committed=True)
+    cg = v.vault_commit("gate3", "The old key is lost.\nIt was replaced in January.\nNobody can use it.",
+                        hold=claim("key", "programs/gate3.md"), judge="down")
+    expect_commit("no reviewer to decide", cg, committed=False, says=("not committed",))
+
     v.tmp.cleanup()
     return wrong
 
@@ -169,6 +199,7 @@ def main():
         "no second reviewer": ("        holds += confirmed(flagged, chunk)\n", "        holds += flagged\n"),
         "the second reviewer always clears": ('if a.get("shown") == ""}', "}"),
         "deletions wait for the owner": ("if len(lost) <= MASS_LOSS:", "if not lost:"),
+        "the commit review missing": ("        holds = worktree_review(changes)\n", "        holds = []\n"),
     }
     with tempfile.TemporaryDirectory() as tmp:
         for name, (good, bad) in faults.items():
@@ -179,7 +210,7 @@ def main():
             copy.chmod(0o755)
             if not run(str(copy), probe):
                 sys.exit(f"this test did not notice a planted fault: {name}")
-    print(f"9 cases pass, {len(faults)} planted faults caught")
+    print(f"12 cases pass, {len(faults)} planted faults caught")
 
 
 if __name__ == "__main__":

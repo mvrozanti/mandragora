@@ -898,8 +898,8 @@ def unlinked(line):
     return FULL_LINK.sub(lambda m: m.group(1).split("|", 1)[-1], line)
 
 
-def review_blocks(base, head):
-    diff = git("diff", "--unified=0", "--no-color", base, head, "--", "*.md")
+def added_blocks_from_diff(diff):
+    """The (path, added lines) pairs of a git diff, ready for the reviewer."""
     blocks = []
     current = None
     lines = []
@@ -925,6 +925,10 @@ def review_blocks(base, head):
             removed.add(unlinked(line[1:]))
     flush()
     return blocks
+
+
+def review_blocks(base, head):
+    return added_blocks_from_diff(git("diff", "--unified=0", "--no-color", base, head, "--", "*.md"))
 
 
 def review_chunks(blocks):
@@ -974,16 +978,39 @@ def confirmed(holds, chunk):
     return [h for n, h in enumerate(holds, 1) if str(n) not in cleared]
 
 
-def model_review(base, head):
-    if not shutil.which("claude"):
-        raise Unavailable("claude CLI not on PATH")
+def reviewed_holds(blocks):
     holds = []
     os.makedirs(STATE, exist_ok=True)
-    for chunk in review_chunks(review_blocks(base, head)):
+    for chunk in review_chunks(blocks):
         flagged = [{"file": str(item.get("file", "?")), "problem": str(item.get("reason", "private material")),
                     "excerpt": str(item.get("excerpt", ""))[:120]} for item in ask_model(REVIEW_MODEL, REVIEW_PROMPT, chunk, "hold")]
         holds += confirmed(flagged, chunk)
     return holds
+
+
+def model_review(base, head):
+    if not shutil.which("claude"):
+        raise Unavailable("claude CLI not on PATH")
+    return reviewed_holds(review_blocks(base, head))
+
+
+def worktree_review(changes):
+    """The same privacy pass, on the notes this commit is about to make, so a note that
+    would be held at publish is refused at commit and its author fixes it before landing."""
+    if not shutil.which("claude"):
+        raise Unavailable("claude CLI not on PATH")
+    blocks = []
+    for c in changes:
+        if c.status == "D" or not c.path.lower().endswith(".md"):
+            continue
+        if c.status == "A":
+            p = os.path.join(VAULT, c.path)
+            if os.path.isfile(p):
+                with open(p, encoding="utf-8", errors="replace") as f:
+                    blocks.append((c.path, f.read().splitlines()))
+        else:
+            blocks += added_blocks_from_diff(git("diff", "--unified=0", "--no-color", "HEAD", "--", c.path))
+    return reviewed_holds(blocks)
 
 
 def served_status():
@@ -1187,6 +1214,18 @@ def cmd_commit(a):
         problems.report()
         print("nothing committed.", file=sys.stderr)
         return 1
+    if is_agent():
+        try:
+            holds = worktree_review(changes)
+        except Unavailable as e:
+            print(f"not committed: the review model is unavailable ({e}); a note that cannot be checked is not committed", file=sys.stderr)
+            return 1
+        if holds:
+            print("vault commit held; nothing committed:", file=sys.stderr)
+            for h in holds:
+                print(f"  ✗ {h['file']}: {h['problem']}" + (f"  [{h['excerpt']}]" if h["excerpt"] else ""), file=sys.stderr)
+            print("This is your note: reword the line so it no longer shows the private thing, then commit again. It must pass before it lands.", file=sys.stderr)
+            return 1
     subject = compose_subject(a.message, paths)
     sha = commit_paths(sorted(touched), subject)
     notes = [c.path for c in changes if c.path.lower().endswith(".md")]
