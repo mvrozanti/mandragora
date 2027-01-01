@@ -272,6 +272,10 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
         Http.post("${baseUrl()}/api/phone/audit", json.encodeToJsonElement(AuditReport(versionCode, checks)))
     }
 
+    suspend fun reportAdb(port: Int) {
+        Http.post("${baseUrl()}/api/phone/adb", buildJsonObject { put("port", port) })
+    }
+
     suspend fun inbox(after: Long, waitSeconds: Int, app: Long? = null, forward: Boolean? = null, mail: String? = null): InboxView {
         val seen = (app?.let { "&app=$it" } ?: "") + (forward?.let { "&forward=" + if (it) 1 else 0 } ?: "") +
             (mail?.let { "&mail=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")

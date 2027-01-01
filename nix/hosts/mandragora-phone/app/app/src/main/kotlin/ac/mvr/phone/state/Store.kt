@@ -147,6 +147,7 @@ class Store(private val app: Application, val desktopIp: String = BuildConfig.DE
     val plugin = PluginStore(this)
     val launch = LaunchStore(this)
     val audit = AuditStore(this, app)
+    val adb = AdbStore(this, app)
 
     val reachable = MutableStateFlow(false)
     val checking = MutableStateFlow(true)
@@ -289,6 +290,7 @@ class Store(private val app: Application, val desktopIp: String = BuildConfig.DE
             }
         }
         scope.launch { loopConfig() }
+        scope.launch { adb.ensure() }
         watchVpn()
         scope.launch {
             foreground.collect { fg ->

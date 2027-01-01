@@ -8,6 +8,7 @@ let
       android-tools
       scrcpy
       coreutils
+      jq
     ];
   };
 in

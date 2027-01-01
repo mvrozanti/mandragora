@@ -1125,6 +1125,29 @@ def test_only_the_phone_reports_on_itself(bridge, tmp_path, monkeypatch):
     assert not (tmp_path / "phone-audit.json").exists()
 
 
+def test_phone_adb_is_kept_and_read_back(bridge, tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(server, "PHONE_ADB_FILE", tmp_path / "phone-adb.json")
+    monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "127.0.0.1")
+    status, body = fetch(f"{bridge}/api/phone/adb")
+    assert (status, body["port"], body["ts"]) == (200, None, None)
+    status, body = post_json(f"{bridge}/api/phone/adb", {"port": 40000})
+    assert (status, body) == (200, {"stored": 40000})
+    status, body = fetch(f"{bridge}/api/phone/adb")
+    assert body["port"] == 40000
+    assert 0 <= body["age"] < 60
+    status, body = post_json(f"{bridge}/api/phone/adb", {"port": "nope"})
+    assert (status, body["error"]) == (400, "port must be an int between 1 and 65535")
+
+
+def test_only_the_phone_reports_its_adb_port(bridge, tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "PHONE_ADB_FILE", tmp_path / "phone-adb.json")
+    monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "100.64.0.9")
+    status, body = post_json(f"{bridge}/api/phone/adb", {"port": 40000})
+    assert (status, body["error"]) == (403, "only the phone reports its adb port")
+    assert not (tmp_path / "phone-adb.json").exists()
+
+
 @pytest.fixture
 def desktop(tmp_path, monkeypatch):
     proc = tmp_path / "proc"

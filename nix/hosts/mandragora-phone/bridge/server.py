@@ -130,7 +130,8 @@ PHONE_MEDIA_JOBS = ("thumbs", "pull", "remove")
 PHONE_MEDIA_PEERS = os.environ.get("PHONE_BRIDGE_MEDIA_PEERS")
 PHONE_MEDIA_PHONE_PATHS = ("/api/phone/media/index", "/api/phone/media/jobs", "/api/phone/media/thumb", "/api/phone/media/file", "/api/phone/media/report")
 PHONE_AUDIT_FILE = STATE_DIR / "phone-audit.json"
-PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/mic": "only the phone switches its microphone", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward", "/api/media/retag": "only the phone edits song tags", "/api/mail/send": "only the phone sends mail as the operator", "/api/mail/refresh": "only the phone asks for new mail", "/api/mail/move": "only the phone moves mail", "/api/mail/read": "only the phone marks mail read"}
+PHONE_ADB_FILE = STATE_DIR / "phone-adb.json"
+PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/mic": "only the phone switches its microphone", "/api/phone/audit": "only the phone reports on itself", "/api/phone/adb": "only the phone reports its adb port", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward", "/api/media/retag": "only the phone edits song tags", "/api/mail/send": "only the phone sends mail as the operator", "/api/mail/refresh": "only the phone asks for new mail", "/api/mail/move": "only the phone moves mail", "/api/mail/read": "only the phone marks mail read"}
 # an extended public key reveals every address the wallet ever used, so only the phone may read them, not every node on the tailnet
 PHONE_ONLY_GETS = {"/api/money/keys": "only the phone reads the wallet keys", "/api/mail": "only the phone reads the operator's mail", "/api/mail/message": "only the phone reads the operator's mail", "/api/mail/image": "only the phone reads the operator's mail", "/api/mail/file": "only the phone reads the operator's mail"}
 NOTIFY_SEND = os.environ.get("PHONE_BRIDGE_NOTIFY_SEND", "notify-send")
@@ -2361,6 +2362,30 @@ def phone_audit_view() -> dict:
     }
 
 
+def phone_adb_store(body: dict) -> dict:
+    port = body.get("port")
+    if not isinstance(port, int) or not (1 <= port <= 65535):
+        raise ValueError("port must be an int between 1 and 65535")
+    report = {"ts": time.time(), "port": port}
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = PHONE_ADB_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(report), encoding="utf-8")
+    tmp.replace(PHONE_ADB_FILE)
+    return {"stored": port}
+
+
+def phone_adb_view() -> dict:
+    report = load_json(str(PHONE_ADB_FILE), None)
+    if not isinstance(report, dict):
+        return {"ts": None, "age": None, "port": None}
+    ts = report.get("ts")
+    return {
+        "ts": ts,
+        "age": (time.time() - float(ts)) if isinstance(ts, (int, float)) else None,
+        "port": report.get("port"),
+    }
+
+
 def media_peers() -> set[str]:
     if PHONE_MEDIA_PEERS is not None:
         return {peer.strip() for peer in PHONE_MEDIA_PEERS.split(",") if peer.strip()}
@@ -2982,6 +3007,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(metrics_state(query))
             elif url.path == "/api/phone/audit":
                 self.send_json(phone_audit_view())
+            elif url.path == "/api/phone/adb":
+                self.send_json(phone_adb_view())
             elif url.path == "/api/phone/forward":
                 self.send_json({"on": forward_on()})
             elif url.path == "/api/media":
@@ -3129,6 +3156,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(gpu_free(body))
             elif url.path == "/api/phone/audit":
                 self.send_json(phone_audit_store(body))
+            elif url.path == "/api/phone/adb":
+                self.send_json(phone_adb_store(body))
             elif url.path == "/api/phone/notify":
                 self.send_json(phone_notify(body))
             elif url.path == "/api/phone/notify/dismiss":
