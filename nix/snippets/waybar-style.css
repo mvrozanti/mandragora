@@ -158,10 +158,6 @@ tooltip {
     padding: 0 8px;
 }
 
-#custom-epp.cool {
-    color: @color4;
-}
-
 #custom-gpu.locked {
     color: @color1;
     border-bottom: 2px solid @color1;
