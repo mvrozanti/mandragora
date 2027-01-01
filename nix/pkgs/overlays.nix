@@ -24,6 +24,7 @@
             ./crush/patches/0001-feat-ui-stash-the-prompt-with-ctrl-s.patch
             ./crush/patches/0002-feat-ui-let-a-prompt-start-with-a-slash.patch
             ./crush/patches/0003-feat-ui-context-bar-and-context-composition.patch
+            ./crush/patches/0004-feat-ui-contextbar-toggles-the-context-bar-from-inside.patch
           ];
         }
         // prev.lib.optionalAttrs (prev.lib.versionOlder old.version "1.2.1") rec {
