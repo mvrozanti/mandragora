@@ -72,7 +72,8 @@ through the page's crypto code. It is a build input of the home generation
 
 The build has no access to the real private key. Audit check
 `30-published-key-opens` covers that on the desktop: before every commit it
-encrypts a line to `pubkey.asc` and opens it with the owner's own keyring.
+encrypts a line to `pubkey.asc` and opens it with the owner's own keyring. It
+takes master's copy of the key, or the branch's own if the branch changes it.
 
 ## Deploy
 
