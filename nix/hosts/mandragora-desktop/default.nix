@@ -80,6 +80,7 @@ in
     ../../modules/services/phone-ask.nix
     ../../modules/services/opencode.nix
     ../../modules/services/claude-bridge.nix
+    ../../modules/services/crush-phone.nix
     ../../modules/services/slither-io.nix
     ../../modules/services/transmission-rpc-bridge.nix
     ../../modules/services/fly-brain.nix

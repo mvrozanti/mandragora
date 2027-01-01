@@ -121,6 +121,7 @@ in
         PHONE_BRIDGE_IDENTITY_JSON = "${identityJson}";
         PHONE_BRIDGE_OPENCODE_PASSWORD = "/home/m/.local/state/opencode/server-password";
         PHONE_BRIDGE_CLAUDE_PASSWORD = "/home/m/.local/state/claude-bridge/server-password";
+        PHONE_BRIDGE_CRUSH_PASSWORD = "/home/m/.local/state/crush-phone/server-password";
       };
       serviceConfig = {
         Type = "simple";

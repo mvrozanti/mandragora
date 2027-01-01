@@ -1,0 +1,354 @@
+From 59be2a9f580ac00c5d99f4becca26d0b199de7a4 Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Fri, 1 Jan 2027 20:22:24 -0300
+Subject: [PATCH 2/5] feat(phone): run and cancel turns from the phone app
+
+Add prompt_async (fire-and-forget headless turn) and abort routes, wired
+through a local AppWorkspace built the same way  builds one.
+Permission forwarding and the SSE event stream are still to come, so a
+turn that needs a tool approval will wait rather than auto-approve.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ internal/cmd/serve_phone.go   | 40 +++++++++---------
+ internal/phone/prompt.go      | 76 +++++++++++++++++++++++++++++++++++
+ internal/phone/server.go      | 25 +++++++-----
+ internal/phone/server_test.go | 34 ++++++++++------
+ 4 files changed, 134 insertions(+), 41 deletions(-)
+ create mode 100644 internal/phone/prompt.go
+
+diff --git a/internal/cmd/serve_phone.go b/internal/cmd/serve_phone.go
+index 5afce92cb..2f2464f62 100644
+--- a/internal/cmd/serve_phone.go
++++ b/internal/cmd/serve_phone.go
+@@ -10,14 +10,13 @@ import (
+ 	"net/url"
+ 	"os"
+ 	"os/signal"
+-	"path/filepath"
+ 	"strings"
+ 	"syscall"
+ 	"time"
+ 
+-	"github.com/charmbracelet/crush/internal/db"
+ 	"github.com/charmbracelet/crush/internal/phone"
+ 	"github.com/charmbracelet/crush/internal/server"
++	"github.com/charmbracelet/crush/internal/workspace"
+ 	"github.com/spf13/cobra"
+ )
+ 
+@@ -41,21 +40,16 @@ var servePhoneCmd = &cobra.Command{
+ 	Use:   "serve-phone",
+ 	Short: "Serve crush sessions to the mandragora phone app",
+ 	Long: `Serve crush sessions over the opencode-style HTTP API the phone
+-app's Code screen speaks. Read-only: it lists sessions and reads messages.
++app's Code screen speaks: list sessions, read messages, and run turns.
+ 
+ Every request needs HTTP Basic auth. Set CRUSH_PHONE_USER (default "crush")
+ and CRUSH_PHONE_PASSWORD; the server refuses to start without a password.
+ Traffic is not encrypted, so a TCP host must be loopback unless --allow-remote
+ is given.`,
+ 	RunE: func(cmd *cobra.Command, _ []string) error {
+-		dataDir, err := cmd.Flags().GetString("data-dir")
+-		if err != nil {
+-			return fmt.Errorf("failed to get data directory: %v", err)
+-		}
+-
+ 		user, password := takePhoneCredential()
+ 		if password == "" {
+-			return fmt.Errorf("refusing to start without %s: anyone who can connect could read every session", phonePasswordEnv)
++			return fmt.Errorf("refusing to start without %s: anyone who can connect could read and drive every session", phonePasswordEnv)
+ 		}
+ 
+ 		hostURL, err := server.ParseHostURL(phoneHost)
+@@ -68,19 +62,29 @@ is given.`,
+ 			}
+ 		}
+ 
+-		absDir, err := filepath.Abs(dataDir)
++		// Build a headless local workspace, the same path `crush run` takes.
++		ws, cleanup, err := setupLocalWorkspace(cmd, nil)
+ 		if err != nil {
+-			absDir = dataDir
++			return err
+ 		}
+-		directory := filepath.Dir(absDir)
++		defer cleanup()
+ 
+-		conn, err := db.ConnectReadOnly(cmd.Context(), filepath.Join(absDir, "crush.db"))
+-		if err != nil {
+-			return fmt.Errorf("failed to open crush data: %w", err)
++		appWs, ok := ws.(*workspace.AppWorkspace)
++		if !ok {
++			return errors.New("serve-phone needs a local workspace")
++		}
++		if err := appWs.InitCoderAgentNonInteractive(cmd.Context()); err != nil {
++			return fmt.Errorf("failed to initialize agent: %w", err)
+ 		}
+-		defer conn.Close()
+ 
+-		srv := phone.New(conn, directory, user, password)
++		appInstance := appWs.App()
++		srv := phone.New(
++			appInstance.Sessions,
++			appInstance.Messages,
++			appInstance.Agent(),
++			appWs.Store().WorkingDir(),
++			user, password,
++		)
+ 
+ 		ln, err := phoneListen(hostURL)
+ 		if err != nil {
+@@ -93,7 +97,7 @@ is given.`,
+ 			// No Read/WriteTimeout: the event stream added later is long-lived.
+ 		}
+ 
+-		slog.Info("Serving crush sessions to the phone", "addr", phoneHost, "directory", directory)
++		slog.Info("Serving crush sessions to the phone", "addr", phoneHost, "directory", appWs.Store().WorkingDir())
+ 
+ 		errch := make(chan error, 1)
+ 		go func() {
+diff --git a/internal/phone/prompt.go b/internal/phone/prompt.go
+new file mode 100644
+index 000000000..6e264e026
+--- /dev/null
++++ b/internal/phone/prompt.go
+@@ -0,0 +1,76 @@
++package phone
++
++import (
++	"context"
++	"encoding/json"
++	"log/slog"
++	"net/http"
++	"strings"
++)
++
++// promptBody is the request the phone sends for a turn: a list of parts, of
++// which the text parts carry the prompt.
++type promptBody struct {
++	Parts []promptPart `json:"parts"`
++}
++
++type promptPart struct {
++	Type string `json:"type"`
++	Text string `json:"text"`
++}
++
++// handlePromptAsync serves POST /session/{sid}/prompt_async: it starts a
++// headless turn on the session and returns immediately.
++func (s *Server) handlePromptAsync(w http.ResponseWriter, r *http.Request) {
++	sid := r.PathValue("sid")
++	if sid == "" {
++		jsonError(w, http.StatusBadRequest, "session id required")
++		return
++	}
++	if s.agent == nil {
++		jsonError(w, http.StatusServiceUnavailable, "agent not ready")
++		return
++	}
++	var body promptBody
++	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
++		jsonError(w, http.StatusBadRequest, "invalid body")
++		return
++	}
++	text := promptText(body.Parts)
++	if text == "" {
++		jsonError(w, http.StatusBadRequest, "text required")
++		return
++	}
++
++	// Fire and forget: the run outlives this request and its progress is
++	// surfaced through the message and session event streams.
++	go func() {
++		ctx := context.WithoutCancel(r.Context())
++		if _, err := s.agent.Run(ctx, sid, text); err != nil {
++			slog.Error("Phone prompt run failed", "session_id", sid, "error", err)
++		}
++	}()
++
++	w.WriteHeader(http.StatusNoContent)
++}
++
++// handleAbort serves POST /session/{sid}/abort: it cancels the session's
++// running turn.
++func (s *Server) handleAbort(w http.ResponseWriter, r *http.Request) {
++	sid := r.PathValue("sid")
++	if s.agent != nil && sid != "" {
++		s.agent.Cancel(sid)
++	}
++	w.WriteHeader(http.StatusNoContent)
++}
++
++// promptText joins the text parts of a prompt, like claude-bridge does.
++func promptText(parts []promptPart) string {
++	lines := make([]string, 0, len(parts))
++	for _, p := range parts {
++		if p.Type == "text" {
++			lines = append(lines, p.Text)
++		}
++	}
++	return strings.TrimSpace(strings.Join(lines, "\n"))
++}
+diff --git a/internal/phone/server.go b/internal/phone/server.go
+index c8d6b59ae..c8661f2b5 100644
+--- a/internal/phone/server.go
++++ b/internal/phone/server.go
+@@ -1,33 +1,34 @@
+ package phone
+ 
+ import (
+-	"database/sql"
+ 	"net/http"
+ 
+-	"github.com/charmbracelet/crush/internal/db"
++	"github.com/charmbracelet/crush/internal/agent"
+ 	"github.com/charmbracelet/crush/internal/message"
+ 	"github.com/charmbracelet/crush/internal/session"
+ )
+ 
+ // Server exposes crush sessions over the opencode-style HTTP API the phone
+-// app's Code screen speaks. It is read-only for now: list sessions and read
+-// messages, nothing that runs the agent.
++// app's Code screen speaks: list sessions, read messages, and drive turns.
+ type Server struct {
+ 	sessions session.Service
+ 	messages message.Service
+-	// directory is the working directory every session is reported under.
++	// agent runs and cancels turns; nil until a headless agent is
++	// initialized, which only the run/abort routes need.
++	agent     agent.Coordinator
+ 	directory string
+ 
+ 	handler http.Handler
+ }
+ 
+-// New builds a Server backed by conn, reporting sessions under directory.
+-// user and password gate every request with HTTP Basic auth.
+-func New(conn *sql.DB, directory, user, password string) *Server {
+-	q := db.New(conn)
++// New builds a Server backed by the given stores and coordinator, reporting
++// sessions under directory. user and password gate every request with HTTP
++// Basic auth.
++func New(sessions session.Service, messages message.Service, a agent.Coordinator, directory, user, password string) *Server {
+ 	s := &Server{
+-		sessions:  session.NewService(q, conn),
+-		messages:  message.NewService(q),
++		sessions:  sessions,
++		messages:  messages,
++		agent:     a,
+ 		directory: directory,
+ 	}
+ 
+@@ -35,6 +36,8 @@ func New(conn *sql.DB, directory, user, password string) *Server {
+ 	mux.HandleFunc("GET /global/health", s.handleHealth)
+ 	mux.HandleFunc("GET /session", s.handleSessions)
+ 	mux.HandleFunc("GET /session/{sid}/message", s.handleMessages)
++	mux.HandleFunc("POST /session/{sid}/prompt_async", s.handlePromptAsync)
++	mux.HandleFunc("POST /session/{sid}/abort", s.handleAbort)
+ 
+ 	s.handler = auth(user, password, mux)
+ 	return s
+diff --git a/internal/phone/server_test.go b/internal/phone/server_test.go
+index d6d926b29..3860d277b 100644
+--- a/internal/phone/server_test.go
++++ b/internal/phone/server_test.go
+@@ -1,7 +1,6 @@
+ package phone
+ 
+ import (
+-	"database/sql"
+ 	"encoding/json"
+ 	"net/http"
+ 	"net/http/httptest"
+@@ -14,14 +13,14 @@ import (
+ )
+ 
+ // testDB opens a migrated database in a fresh temp dir and returns the
+-// connection, the session store, and the message store.
+-func testDB(t *testing.T) (*sql.DB, session.Service, message.Service) {
++// session and message stores built over it.
++func testDB(t *testing.T) (session.Service, message.Service) {
+ 	t.Helper()
+ 	conn, err := db.Connect(t.Context(), t.TempDir())
+ 	require.NoError(t, err)
+ 	t.Cleanup(func() { _ = conn.Close() })
+ 	q := db.New(conn)
+-	return conn, session.NewService(q, conn), message.NewService(q)
++	return session.NewService(q, conn), message.NewService(q)
+ }
+ 
+ func doRequest(t *testing.T, h http.Handler, method, path, user, password string) *httptest.ResponseRecorder {
+@@ -36,8 +35,8 @@ func doRequest(t *testing.T, h http.Handler, method, path, user, password string
+ }
+ 
+ func TestAuthRejectsMissingCredentials(t *testing.T) {
+-	conn, _, _ := testDB(t)
+-	srv := New(conn, "/dir", "crush", "s3cret-password-1234")
++	sessions, messages := testDB(t)
++	srv := New(sessions, messages, nil, "/dir", "crush", "s3cret-password-1234")
+ 
+ 	// No credentials: every route is 401.
+ 	for _, path := range []string{"/global/health", "/session"} {
+@@ -51,18 +50,18 @@ func TestAuthRejectsMissingCredentials(t *testing.T) {
+ }
+ 
+ func TestHealthWithAuth(t *testing.T) {
+-	conn, _, _ := testDB(t)
+-	srv := New(conn, "/dir", "crush", "s3cret-password-1234")
++	sessions, messages := testDB(t)
++	srv := New(sessions, messages, nil, "/dir", "crush", "s3cret-password-1234")
+ 	rec := doRequest(t, srv.Handler(), http.MethodGet, "/global/health", "crush", "s3cret-password-1234")
+ 	require.Equal(t, http.StatusOK, rec.Code)
+ }
+ 
+ func TestServeSessionsListsCreatedSessions(t *testing.T) {
+-	conn, sessions, _ := testDB(t)
++	sessions, messages := testDB(t)
+ 	created, err := sessions.Create(t.Context(), "a title")
+ 	require.NoError(t, err)
+ 
+-	srv := New(conn, "/dir", "crush", "pw")
++	srv := New(sessions, messages, nil, "/dir", "crush", "pw")
+ 	rec := doRequest(t, srv.Handler(), http.MethodGet, "/session", "crush", "pw")
+ 	require.Equal(t, http.StatusOK, rec.Code)
+ 
+@@ -75,7 +74,7 @@ func TestServeSessionsListsCreatedSessions(t *testing.T) {
+ }
+ 
+ func TestServeMessagesListsCreatedMessages(t *testing.T) {
+-	conn, sessions, messages := testDB(t)
++	sessions, messages := testDB(t)
+ 	sess, err := sessions.Create(t.Context(), "chat")
+ 	require.NoError(t, err)
+ 	_, err = messages.Create(t.Context(), sess.ID, message.CreateMessageParams{
+@@ -84,7 +83,7 @@ func TestServeMessagesListsCreatedMessages(t *testing.T) {
+ 	})
+ 	require.NoError(t, err)
+ 
+-	srv := New(conn, "/dir", "crush", "pw")
++	srv := New(sessions, messages, nil, "/dir", "crush", "pw")
+ 	rec := doRequest(t, srv.Handler(), http.MethodGet, "/session/"+sess.ID+"/message", "crush", "pw")
+ 	require.Equal(t, http.StatusOK, rec.Code)
+ 
+@@ -96,6 +95,17 @@ func TestServeMessagesListsCreatedMessages(t *testing.T) {
+ 	require.Equal(t, "hi", out[0].Parts[0].Text)
+ }
+ 
++func TestPromptAsyncRequiresAgent(t *testing.T) {
++	sessions, messages := testDB(t)
++	sess, err := sessions.Create(t.Context(), "chat")
++	require.NoError(t, err)
++
++	// No agent wired: prompt_async must refuse, not crash.
++	srv := New(sessions, messages, nil, "/dir", "crush", "pw")
++	rec := doRequest(t, srv.Handler(), http.MethodPost, "/session/"+sess.ID+"/prompt_async", "crush", "pw")
++	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
++}
++
+ func TestToEntryJSONMapsParts(t *testing.T) {
+ 	m := message.Message{
+ 		ID:   "m1",
+-- 
+2.56.1
+

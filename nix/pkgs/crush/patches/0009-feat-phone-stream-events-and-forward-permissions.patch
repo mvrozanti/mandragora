@@ -1,0 +1,460 @@
+From 371cbb8460dc248248cf1941bb777ad1d9a8c8c9 Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Fri, 1 Jan 2027 20:32:19 -0300
+Subject: [PATCH 3/5] feat(phone): stream events and forward permissions
+
+Add the SSE /event stream (server.connected, session.status busy/idle,
+message.updated/part.updated, session.updated, permission.asked/replied)
+and the permission endpoints (GET /permission, reply with once/always/
+reject). prompt_async now marks the session busy; a run's end marks it
+idle via RunComplete. A missing provider no longer takes the server down:
+only prompt_async refuses, with 503.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ internal/cmd/serve_phone.go   |   7 +-
+ internal/phone/events.go      | 168 ++++++++++++++++++++++++++++++++++
+ internal/phone/permission.go  |  81 ++++++++++++++++
+ internal/phone/prompt.go      |   8 +-
+ internal/phone/server.go      |  39 +++++---
+ internal/phone/server_test.go |  10 +-
+ 6 files changed, 294 insertions(+), 19 deletions(-)
+ create mode 100644 internal/phone/events.go
+ create mode 100644 internal/phone/permission.go
+
+diff --git a/internal/cmd/serve_phone.go b/internal/cmd/serve_phone.go
+index 2f2464f62..8954f31bb 100644
+--- a/internal/cmd/serve_phone.go
++++ b/internal/cmd/serve_phone.go
+@@ -73,14 +73,19 @@ is given.`,
+ 		if !ok {
+ 			return errors.New("serve-phone needs a local workspace")
+ 		}
++		// A missing or broken provider must not take the read/event surface
++		// down: the agent is only needed by prompt_async, which then answers
++		// 503 until a provider is configured.
+ 		if err := appWs.InitCoderAgentNonInteractive(cmd.Context()); err != nil {
+-			return fmt.Errorf("failed to initialize agent: %w", err)
++			slog.Warn("Agent not initialized; prompt_async will refuse until a provider is configured", "error", err)
+ 		}
+ 
+ 		appInstance := appWs.App()
+ 		srv := phone.New(
+ 			appInstance.Sessions,
+ 			appInstance.Messages,
++			appInstance.Permissions,
++			appInstance.RunCompletions(),
+ 			appInstance.Agent(),
+ 			appWs.Store().WorkingDir(),
+ 			user, password,
+diff --git a/internal/phone/events.go b/internal/phone/events.go
+new file mode 100644
+index 000000000..87d51d677
+--- /dev/null
++++ b/internal/phone/events.go
+@@ -0,0 +1,168 @@
++package phone
++
++import (
++	"encoding/json"
++	"fmt"
++	"net/http"
++	"time"
++
++	"github.com/charmbracelet/crush/internal/agent/notify"
++	"github.com/charmbracelet/crush/internal/message"
++	"github.com/charmbracelet/crush/internal/permission"
++	"github.com/charmbracelet/crush/internal/pubsub"
++	"github.com/charmbracelet/crush/internal/session"
++)
++
++// phoneEvent is one SSE event, in the shape the phone's CodeEvent expects:
++// {"type": ..., "properties": {...}}.
++type phoneEvent struct {
++	Type       string         `json:"type"`
++	Properties map[string]any `json:"properties"`
++}
++
++// statusEvent builds the session.status properties the phone decodes into a
++// CodeStatus.
++func statusEvent(sessionID, statusType, msg string) phoneEvent {
++	status := map[string]any{"type": statusType, "limited": false}
++	if msg != "" {
++		status["message"] = msg
++	}
++	return phoneEvent{Type: "session.status", Properties: map[string]any{
++		"sessionID": sessionID,
++		"status":    status,
++	}}
++}
++
++// handleEvents serves GET /event: a Server-Sent Events stream.
++func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
++	fl, ok := w.(http.Flusher)
++	if !ok {
++		jsonError(w, http.StatusInternalServerError, "streaming unsupported")
++		return
++	}
++	w.Header().Set("Content-Type", "text/event-stream")
++	w.Header().Set("Cache-Control", "no-store")
++	w.Header().Set("X-Accel-Buffering", "no")
++	w.WriteHeader(http.StatusOK)
++	writeSSE(w, phoneEvent{Type: "server.connected", Properties: map[string]any{}})
++	fl.Flush()
++
++	ctx := r.Context()
++	busCh := s.bus.Subscribe(ctx)
++	msgCh := s.messages.Subscribe(ctx)
++	sessCh := s.sessions.Subscribe(ctx)
++
++	var permCh <-chan pubsub.Event[permission.PermissionRequest]
++	if s.permissions != nil {
++		permCh = s.permissions.Subscribe(ctx)
++	}
++	var runCh <-chan pubsub.Event[notify.RunComplete]
++	if s.runCompletions != nil {
++		runCh = s.runCompletions.Subscribe(ctx)
++	}
++
++	keepalive := time.NewTicker(15 * time.Second)
++	defer keepalive.Stop()
++
++	for {
++		select {
++		case <-ctx.Done():
++			return
++		case <-keepalive.C:
++			fmt.Fprint(w, ": keepalive\n\n")
++			fl.Flush()
++		case ev := <-busCh:
++			writeSSE(w, ev.Payload)
++			fl.Flush()
++		case ev := <-msgCh:
++			for _, e := range messageEvents(ev) {
++				writeSSE(w, e)
++			}
++			fl.Flush()
++		case ev := <-sessCh:
++			for _, e := range sessionEvents(ev, s.directory) {
++				writeSSE(w, e)
++			}
++			fl.Flush()
++		case ev := <-permCh:
++			for _, e := range permissionEvents(ev) {
++				writeSSE(w, e)
++			}
++			fl.Flush()
++		case ev := <-runCh:
++			for _, e := range runCompleteEvents(ev) {
++				writeSSE(w, e)
++			}
++			fl.Flush()
++		}
++	}
++}
++
++// writeSSE writes one event as an SSE data frame.
++func writeSSE(w http.ResponseWriter, e phoneEvent) {
++	b, err := json.Marshal(e)
++	if err != nil {
++		return
++	}
++	fmt.Fprintf(w, "data: %s\n\n", b)
++}
++
++// messageEvents maps a crush message lifecycle event to phone events.
++func messageEvents(ev pubsub.Event[message.Message]) []phoneEvent {
++	m := ev.Payload
++	if ev.Type == pubsub.DeletedEvent {
++		return []phoneEvent{{Type: "message.removed", Properties: map[string]any{
++			"sessionID": m.SessionID,
++			"messageID": m.ID,
++		}}}
++	}
++	entry := toEntryJSON(m, m.SessionID)
++	out := []phoneEvent{{
++		Type:       "message.updated",
++		Properties: map[string]any{"sessionID": m.SessionID, "info": entry.Info},
++	}}
++	for _, p := range entry.Parts {
++		out = append(out, phoneEvent{
++			Type:       "message.part.updated",
++			Properties: map[string]any{"sessionID": m.SessionID, "part": p},
++		})
++	}
++	return out
++}
++
++// sessionEvents maps a crush session lifecycle event to phone events.
++func sessionEvents(ev pubsub.Event[session.Session], directory string) []phoneEvent {
++	sess := ev.Payload
++	if ev.Type == pubsub.DeletedEvent {
++		return []phoneEvent{{Type: "session.deleted", Properties: map[string]any{"sessionID": sess.ID}}}
++	}
++	return []phoneEvent{
++		{
++			Type:       "session.updated",
++			Properties: map[string]any{"sessionID": sess.ID, "info": toSessionJSON(sess, directory)},
++		},
++		{
++			Type:       "transcript.changed",
++			Properties: map[string]any{"sessionID": sess.ID, "updated": toMillis(sess.UpdatedAt)},
++		},
++	}
++}
++
++// permissionEvents maps a crush permission request to a permission.asked event.
++func permissionEvents(ev pubsub.Event[permission.PermissionRequest]) []phoneEvent {
++	if ev.Type != pubsub.CreatedEvent {
++		return nil
++	}
++	req := ev.Payload
++	return []phoneEvent{{Type: "permission.asked", Properties: permissionAsk(req)}}
++}
++
++// runCompleteEvents maps a run completion to session.status idle.
++func runCompleteEvents(ev pubsub.Event[notify.RunComplete]) []phoneEvent {
++	rc := ev.Payload
++	status := "idle"
++	if rc.Error != "" || rc.Cancelled {
++		status = "idle"
++	}
++	return []phoneEvent{statusEvent(rc.SessionID, status, rc.Error)}
++}
+diff --git a/internal/phone/permission.go b/internal/phone/permission.go
+new file mode 100644
+index 000000000..b469f5531
+--- /dev/null
++++ b/internal/phone/permission.go
+@@ -0,0 +1,81 @@
++package phone
++
++import (
++	"encoding/json"
++	"net/http"
++
++	"github.com/charmbracelet/crush/internal/permission"
++	"github.com/charmbracelet/crush/internal/pubsub"
++)
++
++// permissionAsk maps a pending crush permission request to the phone's
++// PermissionAsk shape.
++func permissionAsk(req permission.PermissionRequest) map[string]any {
++	return map[string]any{
++		"id":         req.ID,
++		"sessionID":  req.SessionID,
++		"permission": req.ToolName,
++		"patterns":   []string{},
++		"always":     []string{},
++	}
++}
++
++// handlePermissions serves GET /permission: the requests awaiting a decision.
++func (s *Server) handlePermissions(w http.ResponseWriter, _ *http.Request) {
++	if s.permissions == nil {
++		writeJSON(w, http.StatusOK, []any{})
++		return
++	}
++	reqs := s.permissions.ActiveRequests()
++	out := make([]map[string]any, 0, len(reqs))
++	for _, req := range reqs {
++		out = append(out, permissionAsk(req))
++	}
++	writeJSON(w, http.StatusOK, out)
++}
++
++// handlePermissionReply serves POST /session/{sid}/permissions/{pid} with a
++// body {"response":"once"|"always"|"reject"}.
++func (s *Server) handlePermissionReply(w http.ResponseWriter, r *http.Request) {
++	sid := r.PathValue("sid")
++	pid := r.PathValue("pid")
++	if sid == "" || pid == "" {
++		jsonError(w, http.StatusBadRequest, "session id and permission id required")
++		return
++	}
++	if s.permissions == nil {
++		jsonError(w, http.StatusServiceUnavailable, "permissions unavailable")
++		return
++	}
++	var body struct {
++		Response string `json:"response"`
++	}
++	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
++		jsonError(w, http.StatusBadRequest, "invalid body")
++		return
++	}
++
++	for _, req := range s.permissions.ActiveRequests() {
++		if req.ID != pid || req.SessionID != sid {
++			continue
++		}
++		switch body.Response {
++		case "once":
++			s.permissions.Grant(req)
++		case "always":
++			s.permissions.GrantPersistent(req)
++		case "reject":
++			s.permissions.Deny(req)
++		default:
++			jsonError(w, http.StatusBadRequest, "response must be once, always or reject")
++			return
++		}
++		s.bus.Publish(pubsub.CreatedEvent, phoneEvent{
++			Type:       "permission.replied",
++			Properties: map[string]any{"requestID": pid},
++		})
++		w.WriteHeader(http.StatusNoContent)
++		return
++	}
++	jsonError(w, http.StatusNotFound, "permission not found")
++}
+diff --git a/internal/phone/prompt.go b/internal/phone/prompt.go
+index 6e264e026..79988e8df 100644
+--- a/internal/phone/prompt.go
++++ b/internal/phone/prompt.go
+@@ -6,6 +6,8 @@ import (
+ 	"log/slog"
+ 	"net/http"
+ 	"strings"
++
++	"github.com/charmbracelet/crush/internal/pubsub"
+ )
+ 
+ // promptBody is the request the phone sends for a turn: a list of parts, of
+@@ -42,8 +44,10 @@ func (s *Server) handlePromptAsync(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 
+-	// Fire and forget: the run outlives this request and its progress is
+-	// surfaced through the message and session event streams.
++	// Tell every client the session is busy, then fire and forget: the run
++	// outlives this request and its progress is surfaced through the message
++	// and session event streams, and its end through RunComplete.
++	s.bus.Publish(pubsub.CreatedEvent, statusEvent(sid, "busy", ""))
+ 	go func() {
+ 		ctx := context.WithoutCancel(r.Context())
+ 		if _, err := s.agent.Run(ctx, sid, text); err != nil {
+diff --git a/internal/phone/server.go b/internal/phone/server.go
+index c8661f2b5..524fcd80c 100644
+--- a/internal/phone/server.go
++++ b/internal/phone/server.go
+@@ -4,32 +4,46 @@ import (
+ 	"net/http"
+ 
+ 	"github.com/charmbracelet/crush/internal/agent"
++	"github.com/charmbracelet/crush/internal/agent/notify"
+ 	"github.com/charmbracelet/crush/internal/message"
++	"github.com/charmbracelet/crush/internal/permission"
++	"github.com/charmbracelet/crush/internal/pubsub"
+ 	"github.com/charmbracelet/crush/internal/session"
+ )
+ 
+ // Server exposes crush sessions over the opencode-style HTTP API the phone
+-// app's Code screen speaks: list sessions, read messages, and drive turns.
++// app's Code screen speaks: list sessions, read messages, run turns, answer
++// permissions, and stream events.
+ type Server struct {
+-	sessions session.Service
+-	messages message.Service
++	sessions    session.Service
++	messages    message.Service
++	permissions permission.Service
++	// runCompletions signals the end of a turn (busy → idle). Nil in tests.
++	runCompletions *pubsub.Broker[notify.RunComplete]
+ 	// agent runs and cancels turns; nil until a headless agent is
+ 	// initialized, which only the run/abort routes need.
+ 	agent     agent.Coordinator
+ 	directory string
+ 
++	// bus fans phone-originated events (busy, permission.replied) out to
++	// every SSE client.
++	bus *pubsub.Broker[phoneEvent]
++
+ 	handler http.Handler
+ }
+ 
+-// New builds a Server backed by the given stores and coordinator, reporting
+-// sessions under directory. user and password gate every request with HTTP
+-// Basic auth.
+-func New(sessions session.Service, messages message.Service, a agent.Coordinator, directory, user, password string) *Server {
++// New builds a Server backed by the given stores, permission service, and
++// coordinator, reporting sessions under directory. user and password gate
++// every request with HTTP Basic auth.
++func New(sessions session.Service, messages message.Service, permissions permission.Service, runCompletions *pubsub.Broker[notify.RunComplete], a agent.Coordinator, directory, user, password string) *Server {
+ 	s := &Server{
+-		sessions:  sessions,
+-		messages:  messages,
+-		agent:     a,
+-		directory: directory,
++		sessions:       sessions,
++		messages:       messages,
++		permissions:    permissions,
++		runCompletions: runCompletions,
++		agent:          a,
++		directory:      directory,
++		bus:            pubsub.NewBroker[phoneEvent](),
+ 	}
+ 
+ 	mux := http.NewServeMux()
+@@ -38,6 +52,9 @@ func New(sessions session.Service, messages message.Service, a agent.Coordinator
+ 	mux.HandleFunc("GET /session/{sid}/message", s.handleMessages)
+ 	mux.HandleFunc("POST /session/{sid}/prompt_async", s.handlePromptAsync)
+ 	mux.HandleFunc("POST /session/{sid}/abort", s.handleAbort)
++	mux.HandleFunc("GET /permission", s.handlePermissions)
++	mux.HandleFunc("POST /session/{sid}/permissions/{pid}", s.handlePermissionReply)
++	mux.HandleFunc("GET /event", s.handleEvents)
+ 
+ 	s.handler = auth(user, password, mux)
+ 	return s
+diff --git a/internal/phone/server_test.go b/internal/phone/server_test.go
+index 3860d277b..105a29ca7 100644
+--- a/internal/phone/server_test.go
++++ b/internal/phone/server_test.go
+@@ -36,7 +36,7 @@ func doRequest(t *testing.T, h http.Handler, method, path, user, password string
+ 
+ func TestAuthRejectsMissingCredentials(t *testing.T) {
+ 	sessions, messages := testDB(t)
+-	srv := New(sessions, messages, nil, "/dir", "crush", "s3cret-password-1234")
++	srv := New(sessions, messages, nil, nil, nil, "/dir", "crush", "s3cret-password-1234")
+ 
+ 	// No credentials: every route is 401.
+ 	for _, path := range []string{"/global/health", "/session"} {
+@@ -51,7 +51,7 @@ func TestAuthRejectsMissingCredentials(t *testing.T) {
+ 
+ func TestHealthWithAuth(t *testing.T) {
+ 	sessions, messages := testDB(t)
+-	srv := New(sessions, messages, nil, "/dir", "crush", "s3cret-password-1234")
++	srv := New(sessions, messages, nil, nil, nil, "/dir", "crush", "s3cret-password-1234")
+ 	rec := doRequest(t, srv.Handler(), http.MethodGet, "/global/health", "crush", "s3cret-password-1234")
+ 	require.Equal(t, http.StatusOK, rec.Code)
+ }
+@@ -61,7 +61,7 @@ func TestServeSessionsListsCreatedSessions(t *testing.T) {
+ 	created, err := sessions.Create(t.Context(), "a title")
+ 	require.NoError(t, err)
+ 
+-	srv := New(sessions, messages, nil, "/dir", "crush", "pw")
++	srv := New(sessions, messages, nil, nil, nil, "/dir", "crush", "pw")
+ 	rec := doRequest(t, srv.Handler(), http.MethodGet, "/session", "crush", "pw")
+ 	require.Equal(t, http.StatusOK, rec.Code)
+ 
+@@ -83,7 +83,7 @@ func TestServeMessagesListsCreatedMessages(t *testing.T) {
+ 	})
+ 	require.NoError(t, err)
+ 
+-	srv := New(sessions, messages, nil, "/dir", "crush", "pw")
++	srv := New(sessions, messages, nil, nil, nil, "/dir", "crush", "pw")
+ 	rec := doRequest(t, srv.Handler(), http.MethodGet, "/session/"+sess.ID+"/message", "crush", "pw")
+ 	require.Equal(t, http.StatusOK, rec.Code)
+ 
+@@ -101,7 +101,7 @@ func TestPromptAsyncRequiresAgent(t *testing.T) {
+ 	require.NoError(t, err)
+ 
+ 	// No agent wired: prompt_async must refuse, not crash.
+-	srv := New(sessions, messages, nil, "/dir", "crush", "pw")
++	srv := New(sessions, messages, nil, nil, nil, "/dir", "crush", "pw")
+ 	rec := doRequest(t, srv.Handler(), http.MethodPost, "/session/"+sess.ID+"/prompt_async", "crush", "pw")
+ 	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+ }
+-- 
+2.56.1
+

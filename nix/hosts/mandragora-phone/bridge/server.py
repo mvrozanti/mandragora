@@ -65,7 +65,7 @@ STT_SUFFIXES = {"audio/mp4": ".m4a", "audio/aac": ".aac", "audio/ogg": ".ogg", "
 LRCLIB_GET = "https://lrclib.net/api/get"
 USER_AGENT = "mandragora-phone-bridge/1 (+https://github.com/mvrozanti/mandragora)"
 VERSION = 1
-PORTS = {"mpd": MPD_PORT, "ytdl": 6685, "theme": 6684, "mympd": 6680, "bridge": PORT, "code": 4096, "claude": 4097, "ask": 6689, "plugin": 6691, "mic": 6692, "stt": 8091}
+PORTS = {"mpd": MPD_PORT, "ytdl": 6685, "theme": 6684, "mympd": 6680, "bridge": PORT, "code": 4096, "claude": 4097, "crush": 4099, "ask": 6689, "plugin": 6691, "mic": 6692, "stt": 8091}
 LEASE_FILE = STATE_DIR / "lease.json"
 LRCLIB_MISS_TTL = 24 * 3600
 LRCLIB_RETRY_AFTER = 10 * 60
@@ -115,8 +115,10 @@ APP_APK = APP_DIR / "mandragora-phone.apk"
 APP_META = APP_DIR / "app.json"
 OPENCODE_PASSWORD_FILE = Path(os.environ.get("PHONE_BRIDGE_OPENCODE_PASSWORD", "~/.local/state/opencode/server-password")).expanduser()
 CLAUDE_PASSWORD_FILE = Path(os.environ.get("PHONE_BRIDGE_CLAUDE_PASSWORD", "~/.local/state/claude-bridge/server-password")).expanduser()
+CRUSH_PASSWORD_FILE = Path(os.environ.get("PHONE_BRIDGE_CRUSH_PASSWORD", "~/.local/state/crush-phone/server-password")).expanduser()
 CODE_BACKENDS = (
     ("claude", "Claude Code", "claude", "claude", CLAUDE_PASSWORD_FILE),
+    ("crush", "Crush", "crush", "crush", CRUSH_PASSWORD_FILE),
     ("opencode", "OpenCode", "code", "opencode", OPENCODE_PASSWORD_FILE),
 )
 PHONE_MEDIA_DIR = STATE_DIR / "phone-media"

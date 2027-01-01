@@ -14,8 +14,9 @@
       cc-pocket-bridge = prev.callPackage ./cc-pocket-bridge/default.nix { };
       claude-code = prev.callPackage ./claude-code/default.nix { };
       # Patches come from the fork in ~/Projects/crush (github.com/mvrozanti/crush,
-      # branch mandragora): ctrl+s stashes the prompt, "/" is plain text, and a
-      # toggable context bar plus /context show what fills the window.
+      # branch mandragora): ctrl+s stashes the prompt, "/" is plain text, a
+      # toggable context bar plus /context show what fills the window, and
+      # `crush serve-phone` serves sessions to the mandragora phone app.
       # nixpkgs is behind on Crush, so 1.2.1 is pinned until it catches up.
       crush = prev.crush.overrideAttrs (
         old:
@@ -27,6 +28,11 @@
             ./crush/patches/0004-feat-ui-contextbar-toggles-the-context-bar-from-inside.patch
             ./crush/patches/0005-feat-ui-complete-slash-commands-including-skills.patch
             ./crush/patches/0006-fix-ui-show-all-skills-in-slash-completion.patch
+            ./crush/patches/0007-feat-phone-read-only-serve-phone-server-for-the-mand.patch
+            ./crush/patches/0008-feat-phone-run-and-cancel-turns-from-the-phone-app.patch
+            ./crush/patches/0009-feat-phone-stream-events-and-forward-permissions.patch
+            ./crush/patches/0010-feat-phone-create-close-status-settings-and-file-bro.patch
+            ./crush/patches/0011-feat-phone-generate-a-password-file-like-claude-brid.patch
           ];
         }
         // prev.lib.optionalAttrs (prev.lib.versionOlder old.version "1.2.1") rec {

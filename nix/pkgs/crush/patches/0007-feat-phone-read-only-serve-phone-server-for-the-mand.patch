@@ -1,0 +1,661 @@
+From d7cb7b05a049d8233fbf74654744033c59eb8bdf Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Fri, 1 Jan 2027 20:17:53 -0300
+Subject: [PATCH 1/5] feat(phone): read-only serve-phone server for the
+ mandragora app
+
+List crush sessions and read their messages over the opencode-style HTTP
+API the phone's Code screen speaks, gated by constant-time Basic auth.
+Read-only first slice; agent driving (prompt/turn/events) follows.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ internal/cmd/serve_phone.go   | 150 ++++++++++++++++++++++++++++++++++
+ internal/phone/auth.go        |  28 +++++++
+ internal/phone/health.go      |   8 ++
+ internal/phone/messages.go    | 143 ++++++++++++++++++++++++++++++++
+ internal/phone/server.go      |  44 ++++++++++
+ internal/phone/server_test.go | 121 +++++++++++++++++++++++++++
+ internal/phone/sessions.go    |  68 +++++++++++++++
+ internal/phone/write.go       |  18 ++++
+ 8 files changed, 580 insertions(+)
+ create mode 100644 internal/cmd/serve_phone.go
+ create mode 100644 internal/phone/auth.go
+ create mode 100644 internal/phone/health.go
+ create mode 100644 internal/phone/messages.go
+ create mode 100644 internal/phone/server.go
+ create mode 100644 internal/phone/server_test.go
+ create mode 100644 internal/phone/sessions.go
+ create mode 100644 internal/phone/write.go
+
+diff --git a/internal/cmd/serve_phone.go b/internal/cmd/serve_phone.go
+new file mode 100644
+index 000000000..5afce92cb
+--- /dev/null
++++ b/internal/cmd/serve_phone.go
+@@ -0,0 +1,150 @@
++package cmd
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"log/slog"
++	"net"
++	"net/http"
++	"net/url"
++	"os"
++	"os/signal"
++	"path/filepath"
++	"strings"
++	"syscall"
++	"time"
++
++	"github.com/charmbracelet/crush/internal/db"
++	"github.com/charmbracelet/crush/internal/phone"
++	"github.com/charmbracelet/crush/internal/server"
++	"github.com/spf13/cobra"
++)
++
++const (
++	phoneUserEnv     = "CRUSH_PHONE_USER"
++	phonePasswordEnv = "CRUSH_PHONE_PASSWORD"
++)
++
++var (
++	phoneHost        string
++	phoneAllowRemote bool
++)
++
++func init() {
++	servePhoneCmd.Flags().StringVarP(&phoneHost, "host", "H", server.DefaultHost(), "Host to listen on (HTTP, TCP or Unix socket)")
++	servePhoneCmd.Flags().BoolVar(&phoneAllowRemote, "allow-remote", false, "Allow a TCP host other machines can reach (traffic is not encrypted)")
++	rootCmd.AddCommand(servePhoneCmd)
++}
++
++var servePhoneCmd = &cobra.Command{
++	Use:   "serve-phone",
++	Short: "Serve crush sessions to the mandragora phone app",
++	Long: `Serve crush sessions over the opencode-style HTTP API the phone
++app's Code screen speaks. Read-only: it lists sessions and reads messages.
++
++Every request needs HTTP Basic auth. Set CRUSH_PHONE_USER (default "crush")
++and CRUSH_PHONE_PASSWORD; the server refuses to start without a password.
++Traffic is not encrypted, so a TCP host must be loopback unless --allow-remote
++is given.`,
++	RunE: func(cmd *cobra.Command, _ []string) error {
++		dataDir, err := cmd.Flags().GetString("data-dir")
++		if err != nil {
++			return fmt.Errorf("failed to get data directory: %v", err)
++		}
++
++		user, password := takePhoneCredential()
++		if password == "" {
++			return fmt.Errorf("refusing to start without %s: anyone who can connect could read every session", phonePasswordEnv)
++		}
++
++		hostURL, err := server.ParseHostURL(phoneHost)
++		if err != nil {
++			return fmt.Errorf("invalid server host: %v", err)
++		}
++		if !phoneAllowRemote {
++			if err := server.CheckLoopback(cmd.Context(), hostURL); err != nil {
++				return err
++			}
++		}
++
++		absDir, err := filepath.Abs(dataDir)
++		if err != nil {
++			absDir = dataDir
++		}
++		directory := filepath.Dir(absDir)
++
++		conn, err := db.ConnectReadOnly(cmd.Context(), filepath.Join(absDir, "crush.db"))
++		if err != nil {
++			return fmt.Errorf("failed to open crush data: %w", err)
++		}
++		defer conn.Close()
++
++		srv := phone.New(conn, directory, user, password)
++
++		ln, err := phoneListen(hostURL)
++		if err != nil {
++			return fmt.Errorf("failed to listen: %w", err)
++		}
++
++		httpSrv := &http.Server{
++			Handler:           srv.Handler(),
++			ReadHeaderTimeout: 15 * time.Second,
++			// No Read/WriteTimeout: the event stream added later is long-lived.
++		}
++
++		slog.Info("Serving crush sessions to the phone", "addr", phoneHost, "directory", directory)
++
++		errch := make(chan error, 1)
++		go func() {
++			errch <- httpSrv.Serve(ln)
++		}()
++
++		return awaitPhoneStop(cmd.Context(), httpSrv, errch)
++	},
++}
++
++// takePhoneCredential returns the Basic-auth user and password, and unsets
++// them so no command the server runs later inherits them.
++func takePhoneCredential() (user, password string) {
++	user = strings.TrimSpace(os.Getenv(phoneUserEnv))
++	if user == "" {
++		user = "crush"
++	}
++	password = os.Getenv(phonePasswordEnv)
++	_ = os.Unsetenv(phoneUserEnv)
++	_ = os.Unsetenv(phonePasswordEnv)
++	return user, password
++}
++
++// phoneListen opens the listener the host URL names.
++func phoneListen(u *url.URL) (net.Listener, error) {
++	switch u.Scheme {
++	case "unix", "npipe":
++		return net.Listen("unix", u.Host)
++	default:
++		return net.Listen("tcp", u.Host)
++	}
++}
++
++// awaitPhoneStop blocks until the root context is cancelled by a termination
++// signal, or the server stops on its own, then shuts the server down.
++func awaitPhoneStop(ctx context.Context, srv *http.Server, errch <-chan error) error {
++	sigch := make(chan os.Signal, 1)
++	signal.Notify(sigch, syscall.SIGINT, syscall.SIGTERM)
++	defer signal.Stop(sigch)
++
++	select {
++	case <-ctx.Done():
++	case <-sigch:
++	case err := <-errch:
++		if err != nil && !errors.Is(err, http.ErrServerClosed) {
++			return fmt.Errorf("server error: %w", err)
++		}
++		return nil
++	}
++
++	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
++	defer cancel()
++	return srv.Shutdown(shutdownCtx)
++}
+diff --git a/internal/phone/auth.go b/internal/phone/auth.go
+new file mode 100644
+index 000000000..9f1d3bc0a
+--- /dev/null
++++ b/internal/phone/auth.go
+@@ -0,0 +1,28 @@
++package phone
++
++import (
++	"crypto/sha256"
++	"crypto/subtle"
++	"net/http"
++)
++
++// auth wraps next to require HTTP Basic auth matching user and password. Both
++// sides are hashed and compared in constant time so neither the password nor
++// its length leaks through timing.
++func auth(user, password string, next http.Handler) http.Handler {
++	wantUser := sha256.Sum256([]byte(user))
++	wantPass := sha256.Sum256([]byte(password))
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		gotUser, gotPass, ok := r.BasicAuth()
++		u := sha256.Sum256([]byte(gotUser))
++		p := sha256.Sum256([]byte(gotPass))
++		if !ok ||
++			subtle.ConstantTimeCompare(u[:], wantUser[:]) != 1 ||
++			subtle.ConstantTimeCompare(p[:], wantPass[:]) != 1 {
++			w.Header().Set("WWW-Authenticate", `Basic realm="crush"`)
++			jsonError(w, http.StatusUnauthorized, "unauthorized")
++			return
++		}
++		next.ServeHTTP(w, r)
++	})
++}
+diff --git a/internal/phone/health.go b/internal/phone/health.go
+new file mode 100644
+index 000000000..201cef9f1
+--- /dev/null
++++ b/internal/phone/health.go
+@@ -0,0 +1,8 @@
++package phone
++
++import "net/http"
++
++// handleHealth serves GET /global/health, the liveness probe the phone pings.
++func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
++	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
++}
+diff --git a/internal/phone/messages.go b/internal/phone/messages.go
+new file mode 100644
+index 000000000..02c3191bf
+--- /dev/null
++++ b/internal/phone/messages.go
+@@ -0,0 +1,143 @@
++package phone
++
++import (
++	"encoding/json"
++	"net/http"
++	"strconv"
++
++	"github.com/charmbracelet/crush/internal/message"
++)
++
++// entryJSON mirrors the phone's message entry: an info block plus its parts.
++type entryJSON struct {
++	Info  infoJSON   `json:"info"`
++	Parts []partJSON `json:"parts"`
++}
++
++// infoJSON is the "info" block of a message entry.
++type infoJSON struct {
++	ID         string      `json:"id"`
++	SessionID  string      `json:"sessionID"`
++	Role       string      `json:"role"`
++	Time       createdJSON `json:"time"`
++	ModelID    *string     `json:"modelID,omitempty"`
++	ProviderID *string     `json:"providerID,omitempty"`
++}
++
++// createdJSON is the message info's time: only a created millis, as
++// claude-bridge emits.
++type createdJSON struct {
++	Created int64 `json:"created"`
++}
++
++// partJSON is one content part. Text and tool parts share the struct; only
++// the relevant fields are set for each kind.
++type partJSON struct {
++	ID        string         `json:"id"`
++	MessageID string         `json:"messageID"`
++	SessionID string         `json:"sessionID"`
++	Type      string         `json:"type"`
++	Text      string         `json:"text,omitempty"`
++	CallID    string         `json:"callID,omitempty"`
++	Tool      string         `json:"tool,omitempty"`
++	State     *toolStateJSON `json:"state,omitempty"`
++}
++
++// toolStateJSON is the state block of a tool part.
++type toolStateJSON struct {
++	Status string          `json:"status"`
++	Input  json.RawMessage `json:"input,omitempty"`
++	Output string          `json:"output,omitempty"`
++	Title  string          `json:"title,omitempty"`
++}
++
++// handleMessages serves GET /session/{sid}/message: the session's messages.
++func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
++	sid := r.PathValue("sid")
++	if sid == "" {
++		jsonError(w, http.StatusBadRequest, "session id required")
++		return
++	}
++	msgs, err := s.messages.List(r.Context(), sid)
++	if err != nil {
++		jsonError(w, http.StatusInternalServerError, "failed to list messages")
++		return
++	}
++	out := make([]entryJSON, 0, len(msgs))
++	for _, m := range msgs {
++		out = append(out, toEntryJSON(m, sid))
++	}
++	writeJSON(w, http.StatusOK, out)
++}
++
++// toEntryJSON converts one crush message to the phone's entry shape.
++func toEntryJSON(m message.Message, sid string) entryJSON {
++	entry := entryJSON{
++		Info: infoJSON{
++			ID:        m.ID,
++			SessionID: sid,
++			Role:      string(m.Role),
++			Time:      createdJSON{Created: toMillis(m.CreatedAt)},
++		},
++		Parts: []partJSON{},
++	}
++	if m.Role == message.Assistant && m.Model != "" {
++		model := m.Model
++		entry.Info.ModelID = &model
++	}
++	for i, p := range m.Parts {
++		pid := m.ID + ":" + strconv.Itoa(i)
++		switch part := p.(type) {
++		case message.TextContent:
++			entry.Parts = append(entry.Parts, partJSON{
++				ID: pid, MessageID: m.ID, SessionID: sid, Type: "text", Text: part.Text,
++			})
++		case message.ReasoningContent:
++			entry.Parts = append(entry.Parts, partJSON{
++				ID: pid, MessageID: m.ID, SessionID: sid, Type: "reasoning", Text: part.Thinking,
++			})
++		case message.ToolCall:
++			status := "pending"
++			if part.Finished {
++				status = "completed"
++			}
++			entry.Parts = append(entry.Parts, partJSON{
++				ID:        pid,
++				MessageID: m.ID,
++				SessionID: sid,
++				Type:      "tool",
++				CallID:    part.ID,
++				Tool:      part.Name,
++				State: &toolStateJSON{
++					Status: status,
++					Input:  rawJSON(part.Input),
++					Title:  part.Name,
++				},
++			})
++		case message.ToolResult:
++			entry.Parts = append(entry.Parts, partJSON{
++				ID:        pid,
++				MessageID: m.ID,
++				SessionID: sid,
++				Type:      "tool",
++				CallID:    part.ToolCallID,
++				Tool:      part.Name,
++				State: &toolStateJSON{
++					Status: "completed",
++					Output: part.Content,
++					Title:  part.Name,
++				},
++			})
++		}
++	}
++	return entry
++}
++
++// rawJSON returns s as raw JSON if it parses, else an empty object, so a tool
++// input that is not valid JSON still marshals.
++func rawJSON(s string) json.RawMessage {
++	if s != "" && json.Valid([]byte(s)) {
++		return json.RawMessage(s)
++	}
++	return json.RawMessage("{}")
++}
+diff --git a/internal/phone/server.go b/internal/phone/server.go
+new file mode 100644
+index 000000000..c8d6b59ae
+--- /dev/null
++++ b/internal/phone/server.go
+@@ -0,0 +1,44 @@
++package phone
++
++import (
++	"database/sql"
++	"net/http"
++
++	"github.com/charmbracelet/crush/internal/db"
++	"github.com/charmbracelet/crush/internal/message"
++	"github.com/charmbracelet/crush/internal/session"
++)
++
++// Server exposes crush sessions over the opencode-style HTTP API the phone
++// app's Code screen speaks. It is read-only for now: list sessions and read
++// messages, nothing that runs the agent.
++type Server struct {
++	sessions session.Service
++	messages message.Service
++	// directory is the working directory every session is reported under.
++	directory string
++
++	handler http.Handler
++}
++
++// New builds a Server backed by conn, reporting sessions under directory.
++// user and password gate every request with HTTP Basic auth.
++func New(conn *sql.DB, directory, user, password string) *Server {
++	q := db.New(conn)
++	s := &Server{
++		sessions:  session.NewService(q, conn),
++		messages:  message.NewService(q),
++		directory: directory,
++	}
++
++	mux := http.NewServeMux()
++	mux.HandleFunc("GET /global/health", s.handleHealth)
++	mux.HandleFunc("GET /session", s.handleSessions)
++	mux.HandleFunc("GET /session/{sid}/message", s.handleMessages)
++
++	s.handler = auth(user, password, mux)
++	return s
++}
++
++// Handler returns the authenticated HTTP handler.
++func (s *Server) Handler() http.Handler { return s.handler }
+diff --git a/internal/phone/server_test.go b/internal/phone/server_test.go
+new file mode 100644
+index 000000000..d6d926b29
+--- /dev/null
++++ b/internal/phone/server_test.go
+@@ -0,0 +1,121 @@
++package phone
++
++import (
++	"database/sql"
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++
++	"github.com/charmbracelet/crush/internal/db"
++	"github.com/charmbracelet/crush/internal/message"
++	"github.com/charmbracelet/crush/internal/session"
++	"github.com/stretchr/testify/require"
++)
++
++// testDB opens a migrated database in a fresh temp dir and returns the
++// connection, the session store, and the message store.
++func testDB(t *testing.T) (*sql.DB, session.Service, message.Service) {
++	t.Helper()
++	conn, err := db.Connect(t.Context(), t.TempDir())
++	require.NoError(t, err)
++	t.Cleanup(func() { _ = conn.Close() })
++	q := db.New(conn)
++	return conn, session.NewService(q, conn), message.NewService(q)
++}
++
++func doRequest(t *testing.T, h http.Handler, method, path, user, password string) *httptest.ResponseRecorder {
++	t.Helper()
++	req := httptest.NewRequest(method, path, nil)
++	if user != "" || password != "" {
++		req.SetBasicAuth(user, password)
++	}
++	rec := httptest.NewRecorder()
++	h.ServeHTTP(rec, req)
++	return rec
++}
++
++func TestAuthRejectsMissingCredentials(t *testing.T) {
++	conn, _, _ := testDB(t)
++	srv := New(conn, "/dir", "crush", "s3cret-password-1234")
++
++	// No credentials: every route is 401.
++	for _, path := range []string{"/global/health", "/session"} {
++		rec := doRequest(t, srv.Handler(), http.MethodGet, path, "", "")
++		require.Equal(t, http.StatusUnauthorized, rec.Code, "path %s should be 401 without auth", path)
++	}
++
++	// Wrong password: 401 too.
++	rec := doRequest(t, srv.Handler(), http.MethodGet, "/session", "crush", "wrong")
++	require.Equal(t, http.StatusUnauthorized, rec.Code)
++}
++
++func TestHealthWithAuth(t *testing.T) {
++	conn, _, _ := testDB(t)
++	srv := New(conn, "/dir", "crush", "s3cret-password-1234")
++	rec := doRequest(t, srv.Handler(), http.MethodGet, "/global/health", "crush", "s3cret-password-1234")
++	require.Equal(t, http.StatusOK, rec.Code)
++}
++
++func TestServeSessionsListsCreatedSessions(t *testing.T) {
++	conn, sessions, _ := testDB(t)
++	created, err := sessions.Create(t.Context(), "a title")
++	require.NoError(t, err)
++
++	srv := New(conn, "/dir", "crush", "pw")
++	rec := doRequest(t, srv.Handler(), http.MethodGet, "/session", "crush", "pw")
++	require.Equal(t, http.StatusOK, rec.Code)
++
++	var out []sessionJSON
++	require.NoError(t, json.NewDecoder(rec.Body).Decode(&out))
++	require.Len(t, out, 1)
++	require.Equal(t, created.ID, out[0].ID)
++	require.Equal(t, "a title", out[0].Title)
++	require.Equal(t, "/dir", out[0].Directory)
++}
++
++func TestServeMessagesListsCreatedMessages(t *testing.T) {
++	conn, sessions, messages := testDB(t)
++	sess, err := sessions.Create(t.Context(), "chat")
++	require.NoError(t, err)
++	_, err = messages.Create(t.Context(), sess.ID, message.CreateMessageParams{
++		Role:  message.User,
++		Parts: []message.ContentPart{message.TextContent{Text: "hi"}},
++	})
++	require.NoError(t, err)
++
++	srv := New(conn, "/dir", "crush", "pw")
++	rec := doRequest(t, srv.Handler(), http.MethodGet, "/session/"+sess.ID+"/message", "crush", "pw")
++	require.Equal(t, http.StatusOK, rec.Code)
++
++	var out []entryJSON
++	require.NoError(t, json.NewDecoder(rec.Body).Decode(&out))
++	require.Len(t, out, 1)
++	require.Equal(t, "user", out[0].Info.Role)
++	require.Len(t, out[0].Parts, 1)
++	require.Equal(t, "hi", out[0].Parts[0].Text)
++}
++
++func TestToEntryJSONMapsParts(t *testing.T) {
++	m := message.Message{
++		ID:   "m1",
++		Role: message.Assistant,
++		Parts: []message.ContentPart{
++			message.TextContent{Text: "hello"},
++			message.ReasoningContent{Thinking: "hmm"},
++			message.ToolCall{ID: "c1", Name: "bash", Input: `{"command":"ls"}`, Finished: true},
++		},
++	}
++	entry := toEntryJSON(m, "s1")
++
++	require.Equal(t, "m1", entry.Info.ID)
++	require.Equal(t, "assistant", entry.Info.Role)
++	require.Len(t, entry.Parts, 3)
++	require.Equal(t, "text", entry.Parts[0].Type)
++	require.Equal(t, "hello", entry.Parts[0].Text)
++	require.Equal(t, "reasoning", entry.Parts[1].Type)
++	require.Equal(t, "hmm", entry.Parts[1].Text)
++	require.Equal(t, "tool", entry.Parts[2].Type)
++	require.Equal(t, "bash", entry.Parts[2].Tool)
++	require.Equal(t, "completed", entry.Parts[2].State.Status)
++}
+diff --git a/internal/phone/sessions.go b/internal/phone/sessions.go
+new file mode 100644
+index 000000000..98db120c7
+--- /dev/null
++++ b/internal/phone/sessions.go
+@@ -0,0 +1,68 @@
++package phone
++
++import (
++	"net/http"
++	"sort"
++
++	"github.com/charmbracelet/crush/internal/session"
++)
++
++// timeJSON mirrors the phone's CodeTime model.
++type timeJSON struct {
++	Created int64 `json:"created"`
++	Updated int64 `json:"updated"`
++}
++
++// sessionJSON mirrors the phone's CodeSession model.
++type sessionJSON struct {
++	ID         string   `json:"id"`
++	Title      string   `json:"title"`
++	Directory  string   `json:"directory"`
++	ParentID   any      `json:"parentID"`
++	Time       timeJSON `json:"time"`
++	Snippet    *string  `json:"snippet,omitempty"`
++	ProviderID *string  `json:"providerID,omitempty"`
++	ModelID    *string  `json:"modelID,omitempty"`
++}
++
++// handleSessions serves GET /session: the sessions, newest first.
++func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
++	list, err := s.sessions.List(r.Context())
++	if err != nil {
++		jsonError(w, http.StatusInternalServerError, "failed to list sessions")
++		return
++	}
++	sort.Slice(list, func(i, j int) bool {
++		return list[i].UpdatedAt > list[j].UpdatedAt
++	})
++	out := make([]sessionJSON, 0, len(list))
++	for _, sess := range list {
++		out = append(out, toSessionJSON(sess, s.directory))
++	}
++	writeJSON(w, http.StatusOK, out)
++}
++
++// toSessionJSON converts a crush session to the phone's shape. Times are
++// normalized to Unix milliseconds: crush stores created_at in milliseconds
++// but its updated_at trigger writes seconds, so a value below 1e12 (any real
++// millis timestamp) is treated as seconds and scaled.
++func toSessionJSON(sess session.Session, directory string) sessionJSON {
++	return sessionJSON{
++		ID:        sess.ID,
++		Title:     sess.Title,
++		Directory: directory,
++		ParentID:  nil,
++		Time: timeJSON{
++			Created: toMillis(sess.CreatedAt),
++			Updated: toMillis(sess.UpdatedAt),
++		},
++	}
++}
++
++// toMillis returns v as Unix milliseconds, scaling second-resolution values.
++func toMillis(v int64) int64 {
++	if v > 0 && v < 1e12 {
++		return v * 1000
++	}
++	return v
++}
+diff --git a/internal/phone/write.go b/internal/phone/write.go
+new file mode 100644
+index 000000000..6666191e6
+--- /dev/null
++++ b/internal/phone/write.go
+@@ -0,0 +1,18 @@
++package phone
++
++import (
++	"encoding/json"
++	"net/http"
++)
++
++// writeJSON writes v as a JSON response with the given status.
++func writeJSON(w http.ResponseWriter, status int, v any) {
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(status)
++	_ = json.NewEncoder(w).Encode(v)
++}
++
++// jsonError writes a claude-bridge-shaped error body: {"error": msg}.
++func jsonError(w http.ResponseWriter, status int, msg string) {
++	writeJSON(w, status, map[string]string{"error": msg})
++}
+-- 
+2.56.1
+

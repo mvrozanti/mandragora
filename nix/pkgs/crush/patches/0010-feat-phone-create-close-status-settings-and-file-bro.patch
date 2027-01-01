@@ -1,0 +1,184 @@
+From 6c53e4bc76482d89659ee76180f63d892f7c7187 Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Fri, 1 Jan 2027 20:34:01 -0300
+Subject: [PATCH 4/5] feat(phone): create/close/status/settings and file
+ browsing
+
+Add the session-ops endpoints (create, close, status, get/set model
+settings) and directory/file browsing the phone needs to start a session,
+pick a model, and attach files. Rewind, search, upload, screen and
+question dialogs remain deferred.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ internal/phone/misc.go   | 134 +++++++++++++++++++++++++++++++++++++++
+ internal/phone/server.go |   7 ++
+ 2 files changed, 141 insertions(+)
+ create mode 100644 internal/phone/misc.go
+
+diff --git a/internal/phone/misc.go b/internal/phone/misc.go
+new file mode 100644
+index 000000000..c87d4a5f7
+--- /dev/null
++++ b/internal/phone/misc.go
+@@ -0,0 +1,134 @@
++package phone
++
++import (
++	"encoding/json"
++	"mime"
++	"net/http"
++	"net/url"
++	"os"
++	"path/filepath"
++	"sort"
++	"strings"
++
++	"github.com/charmbracelet/crush/internal/config"
++)
++
++// handleCreateSession serves POST /session: create a session and return it.
++func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
++	var body struct {
++		Title string `json:"title"`
++	}
++	_ = json.NewDecoder(r.Body).Decode(&body)
++	sess, err := s.sessions.Create(r.Context(), body.Title)
++	if err != nil {
++		jsonError(w, http.StatusInternalServerError, "failed to create session")
++		return
++	}
++	writeJSON(w, http.StatusOK, toSessionJSON(sess, s.directory))
++}
++
++// handleCloseSession serves POST /session/{sid}/close: cancel a running turn.
++func (s *Server) handleCloseSession(w http.ResponseWriter, r *http.Request) {
++	sid := r.PathValue("sid")
++	if s.agent != nil && sid != "" {
++		s.agent.Cancel(sid)
++	}
++	writeJSON(w, http.StatusOK, true)
++}
++
++// handleSessionStatus serves GET /session/status: a snapshot of busy states.
++func (s *Server) handleSessionStatus(w http.ResponseWriter, _ *http.Request) {
++	writeJSON(w, http.StatusOK, map[string]any{})
++}
++
++// handleGetSettings serves GET /session/{sid}/settings: the session's model.
++func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
++	sid := r.PathValue("sid")
++	out := map[string]any{"mode": "auto"}
++	if s.agent != nil {
++		if m, err := s.agent.SessionModel(r.Context(), sid); err == nil {
++			out["providerID"] = m.ModelCfg.Provider
++			out["modelID"] = m.ModelCfg.Model
++		}
++	}
++	writeJSON(w, http.StatusOK, out)
++}
++
++// handleSetSettings serves POST /session/{sid}/settings: pin the session model.
++func (s *Server) handleSetSettings(w http.ResponseWriter, r *http.Request) {
++	sid := r.PathValue("sid")
++	var body struct {
++		ProviderID string `json:"providerID"`
++		ModelID    string `json:"modelID"`
++	}
++	_ = json.NewDecoder(r.Body).Decode(&body)
++	if s.agent != nil && body.ModelID != "" {
++		provider := body.ProviderID
++		if provider == "" {
++			if m, err := s.agent.SessionModel(r.Context(), sid); err == nil {
++				provider = m.ModelCfg.Provider
++			}
++		}
++		if provider != "" {
++			_ = s.agent.SetSessionModel(r.Context(), sid, config.SelectedModel{Model: body.ModelID, Provider: provider})
++		}
++	}
++	w.WriteHeader(http.StatusNoContent)
++}
++
++// handleDir serves GET /dir: list the subdirectories of a path.
++func (s *Server) handleDir(w http.ResponseWriter, r *http.Request) {
++	p := s.resolvePath(r.URL.Query().Get("path"))
++	info, err := os.Stat(p)
++	if err != nil || !info.IsDir() {
++		jsonError(w, http.StatusBadRequest, "not a directory")
++		return
++	}
++	entries, err := os.ReadDir(p)
++	if err != nil {
++		jsonError(w, http.StatusForbidden, err.Error())
++		return
++	}
++	names := make([]map[string]string, 0)
++	for _, e := range entries {
++		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
++			names = append(names, map[string]string{"name": e.Name()})
++		}
++	}
++	sort.Slice(names, func(i, j int) bool { return strings.ToLower(names[i]["name"]) < strings.ToLower(names[j]["name"]) })
++	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": p, "parent": filepath.Dir(p), "entries": names})
++}
++
++// handleFile serves GET /file: the file's contents.
++func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
++	p := s.resolvePath(r.URL.Query().Get("path"))
++	data, err := os.ReadFile(p)
++	if err != nil {
++		jsonError(w, http.StatusNotFound, "not a file")
++		return
++	}
++	kind := mime.TypeByExtension(filepath.Ext(p))
++	if kind == "" {
++		kind = "application/octet-stream"
++	}
++	w.Header().Set("Content-Type", kind)
++	w.Header().Set("Content-Disposition", "inline; filename*=UTF-8''"+url.PathEscape(filepath.Base(p)))
++	_, _ = w.Write(data)
++}
++
++// resolvePath turns a phone-supplied path into an absolute path, defaulting
++// to the server's directory.
++func (s *Server) resolvePath(raw string) string {
++	raw = strings.TrimSpace(raw)
++	switch {
++	case raw == "":
++		return s.directory
++	case strings.HasPrefix(raw, "~/"):
++		home, _ := os.UserHomeDir()
++		return filepath.Join(home, raw[2:])
++	case filepath.IsAbs(raw):
++		return filepath.Clean(raw)
++	default:
++		return filepath.Join(s.directory, raw)
++	}
++}
+diff --git a/internal/phone/server.go b/internal/phone/server.go
+index 524fcd80c..106f142ec 100644
+--- a/internal/phone/server.go
++++ b/internal/phone/server.go
+@@ -49,11 +49,18 @@ func New(sessions session.Service, messages message.Service, permissions permiss
+ 	mux := http.NewServeMux()
+ 	mux.HandleFunc("GET /global/health", s.handleHealth)
+ 	mux.HandleFunc("GET /session", s.handleSessions)
++	mux.HandleFunc("POST /session", s.handleCreateSession)
++	mux.HandleFunc("GET /session/status", s.handleSessionStatus)
+ 	mux.HandleFunc("GET /session/{sid}/message", s.handleMessages)
+ 	mux.HandleFunc("POST /session/{sid}/prompt_async", s.handlePromptAsync)
+ 	mux.HandleFunc("POST /session/{sid}/abort", s.handleAbort)
++	mux.HandleFunc("POST /session/{sid}/close", s.handleCloseSession)
++	mux.HandleFunc("GET /session/{sid}/settings", s.handleGetSettings)
++	mux.HandleFunc("POST /session/{sid}/settings", s.handleSetSettings)
+ 	mux.HandleFunc("GET /permission", s.handlePermissions)
+ 	mux.HandleFunc("POST /session/{sid}/permissions/{pid}", s.handlePermissionReply)
++	mux.HandleFunc("GET /dir", s.handleDir)
++	mux.HandleFunc("GET /file", s.handleFile)
+ 	mux.HandleFunc("GET /event", s.handleEvents)
+ 
+ 	s.handler = auth(user, password, mux)
+-- 
+2.56.1
+
