@@ -25,6 +25,7 @@ data class Ports(
     val claude: Int = 4097,
     val ask: Int = 6689,
     val plugin: Int = 6691,
+    val mic: Int = 6692,
 )
 
 @Serializable
@@ -228,6 +229,10 @@ class BridgeClient(private val baseUrl: () -> String, private val device: () -> 
 
     suspend fun bluetooth(on: Boolean): BluetoothState = json.decodeFromString(Http.post("${baseUrl()}/api/bluetooth", buildJsonObject { put("on", on) }))
 
+    suspend fun micState(): MicState = json.decodeFromString(Http.get("${baseUrl()}/api/mic"))
+
+    suspend fun mic(on: Boolean): MicState = json.decodeFromString(Http.post("${baseUrl()}/api/mic", buildJsonObject { put("on", on) }))
+
     suspend fun clipboard(): ClipboardState = json.decodeFromString(Http.get("${baseUrl()}/api/clipboard"))
 
     suspend fun setClipboard(text: String) {
@@ -387,6 +392,9 @@ data class PowerState(val uptime: Double? = null, val switching: Boolean = false
 
 @Serializable
 data class BluetoothState(val on: Boolean? = null)
+
+@Serializable
+data class MicState(val on: Boolean = false, val receiving: Boolean = false, val listeners: List<String> = emptyList())
 
 @Serializable
 data class ClipboardState(val text: String = "", val rev: String = "")

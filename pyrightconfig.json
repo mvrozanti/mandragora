@@ -1,6 +1,7 @@
 {
   "include": [
     "nix/hosts/mandragora-phone/bridge",
+    "nix/hosts/mandragora-phone/mic",
     ".local/share/claude-bridge"
   ],
   "exclude": [
@@ -8,6 +9,7 @@
   ],
   "extraPaths": [
     "nix/hosts/mandragora-phone/bridge",
+    "nix/hosts/mandragora-phone/mic",
     ".local/share/claude-bridge",
     ".local/share/gpu-lock",
     "nix/pkgs/procfs"

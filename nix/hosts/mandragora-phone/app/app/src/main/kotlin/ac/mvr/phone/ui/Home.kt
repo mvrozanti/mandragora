@@ -69,6 +69,7 @@ private val CARD_VIEWS: Map<String, @Composable (Store, (String) -> Unit) -> Uni
     "metrics" to { store, onOpen -> MetricsCard(store, onOpen) },
     "power" to { store, _ -> PowerCard(store) },
     "bluetooth" to { store, _ -> BluetoothCard(store) },
+    "mic" to { store, _ -> MicrophoneCard(store) },
     "inbox" to { store, onOpen -> InboxCard(store, onOpen) },
     "mail" to { store, onOpen -> MailCard(store, onOpen) },
     "voice" to { store, onOpen -> VoiceCard(store, onOpen) },

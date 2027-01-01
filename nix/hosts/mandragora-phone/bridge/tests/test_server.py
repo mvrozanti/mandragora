@@ -884,6 +884,67 @@ def test_bluetooth_reports_and_toggles_the_adapter(bridge, busctl):
     assert "set-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Powered b false" in log.read_text().splitlines()
 
 
+@pytest.fixture
+def mic_unit(tmp_path, monkeypatch):
+    log, shown = tmp_path / "mic-calls", tmp_path / "mic-shown"
+    shown.write_text("ActiveState=inactive\nStatusText=\n")
+    heard = json.dumps({"receiving": True, "listeners": ["Audacity", "a = b"]})
+    script = tmp_path / "mic-systemctl"
+    script.write_text(
+        f"#!/bin/sh\n"
+        f'echo "$@" >> {log}\n'
+        f'case "$2" in\n'
+        f"  show) cat {shown} ;;\n"
+        f"  start) [ -e {tmp_path}/broken ] && {{ echo 'no PipeWire' >&2; exit 1; }}\n"
+        f"    printf '%s\\n' 'ActiveState=active' 'StatusText={heard}' > {shown} ;;\n"
+        f"  stop) printf '%s\\n' 'ActiveState=inactive' 'StatusText=' > {shown} ;;\n"
+        f"esac\n"
+    )
+    script.chmod(0o755)
+    monkeypatch.setattr(server, "SYSTEMCTL", str(script))
+    monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "127.0.0.1")
+    return log, shown
+
+
+MIC_OFF = {"on": False, "receiving": False, "listeners": []}
+
+
+def test_the_microphone_starts_stops_and_says_who_records(bridge, mic_unit):
+    log, _ = mic_unit
+    assert fetch(f"{bridge}/api/mic") == (200, MIC_OFF)
+    assert post_json(f"{bridge}/api/mic", {"on": True}) == (200, {"on": True, "receiving": True, "listeners": ["Audacity", "a = b"]})
+    assert post_json(f"{bridge}/api/mic", {"on": False}) == (200, MIC_OFF)
+    assert post_json(f"{bridge}/api/mic", {"on": "yes"})[0] == 400
+    assert [line.split()[1] for line in log.read_text().splitlines()] == ["show", "start", "show", "stop", "show"]
+
+
+def test_a_microphone_that_cannot_start_says_why(bridge, mic_unit, tmp_path):
+    (tmp_path / "broken").touch()
+    status, body = post_json(f"{bridge}/api/mic", {"on": True})
+    assert (status, body["error"]) == (503, "no PipeWire")
+
+
+def test_a_microphone_without_a_readable_status_is_on_and_silent(bridge, mic_unit):
+    _, shown = mic_unit
+    for text in ("", "starting", '{"receiving": 1, "listeners": "x"}'):
+        shown.write_text(f"ActiveState=active\nStatusText={text}\n")
+        assert fetch(f"{bridge}/api/mic") == (200, {"on": True, "receiving": False, "listeners": []})
+
+
+def test_a_microphone_coming_back_after_a_crash_is_still_on(bridge, mic_unit):
+    _, shown = mic_unit
+    shown.write_text("ActiveState=activating\nStatusText=\n")
+    assert fetch(f"{bridge}/api/mic") == (200, {"on": True, "receiving": False, "listeners": []})
+    shown.write_text("ActiveState=failed\nStatusText=\n")
+    assert fetch(f"{bridge}/api/mic") == (200, MIC_OFF)
+
+
+def test_only_the_phone_switches_its_microphone(bridge, mic_unit, monkeypatch):
+    monkeypatch.setattr(server, "PHONE_MEDIA_PEERS", "100.64.0.9")
+    assert post_json(f"{bridge}/api/mic", {"on": True})[0] == 403
+    assert fetch(f"{bridge}/api/mic")[0] == 200
+
+
 SMI_XML = """<?xml version="1.0" ?>
 <nvidia_smi_log>
   <gpu id="00000000:01:00.0">

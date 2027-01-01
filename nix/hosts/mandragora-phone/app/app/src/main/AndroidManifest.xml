@@ -348,6 +348,11 @@
             android:foregroundServiceType="microphone" />
 
         <service
+            android:name=".play.MicService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <service
             android:name=".play.PlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">

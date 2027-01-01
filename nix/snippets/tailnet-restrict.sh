@@ -27,3 +27,7 @@ for port in 4097 6689 6700:6799 8877; do
 done
 iptables  -w -t raw -A "$chain" -p tcp --dport 7682 ! -s VPS_IP -j DROP
 ip6tables -w -t raw -A "$chain" -p tcp --dport 7682 -j DROP
+
+# The phone's microphone (6692, UDP): nobody else may put sound into it.
+iptables  -w -t raw -A "$chain" -p udp --dport 6692 ! -s PHONE_IP -j DROP
+ip6tables -w -t raw -A "$chain" -p udp --dport 6692 -j DROP

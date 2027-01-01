@@ -177,6 +177,10 @@ let
       needs = [ "phone-bus.service" ];
       secrets = true;
     };
+    phone-mic.ro = [
+      "${runtime}/pipewire-0"
+      "${runtime}/systemd/notify"
+    ];
     slither-io = {
       ro = [ (p "Projects/slither-io-simulator") ];
       rw = map (d: p "Projects/slither-io-simulator/${d}") [

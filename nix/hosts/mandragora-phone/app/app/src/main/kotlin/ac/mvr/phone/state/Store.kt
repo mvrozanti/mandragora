@@ -124,6 +124,7 @@ class Store(private val app: Application, val desktopIp: String = BuildConfig.DE
     val metrics = MetricsStore(this)
     val power = PowerStore(this)
     val bluetooth = BluetoothStore(this)
+    val mic = MicStore(this)
     val clipboard = ClipboardStore(this)
     val find = FindStore(this)
     val code = CodeStore(this)

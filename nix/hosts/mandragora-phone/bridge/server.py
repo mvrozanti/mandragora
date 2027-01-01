@@ -43,6 +43,8 @@ SYSTEMCTL = os.environ.get("PHONE_BRIDGE_SYSTEMCTL", "systemctl")
 BUSCTL = os.environ.get("PHONE_BRIDGE_BUSCTL", "busctl")
 FFMPEG = os.environ.get("PHONE_BRIDGE_FFMPEG", "ffmpeg")
 BLUETOOTH_ADAPTER = "/org/bluez/hci0"
+MIC_UNIT = "phone-mic.service"
+MIC_START_TIMEOUT = 20
 SWITCH_LOCK = os.environ.get("PHONE_BRIDGE_SWITCH_LOCK") or str(Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "mandragora-switch.lock")
 UPTIME_FILE = os.environ.get("PHONE_BRIDGE_UPTIME", "/proc/uptime")
 POWER_ACTIONS = ("reboot", "poweroff")
@@ -63,7 +65,7 @@ STT_SUFFIXES = {"audio/mp4": ".m4a", "audio/aac": ".aac", "audio/ogg": ".ogg", "
 LRCLIB_GET = "https://lrclib.net/api/get"
 USER_AGENT = "mandragora-phone-bridge/1 (+https://github.com/mvrozanti/mandragora)"
 VERSION = 1
-PORTS = {"mpd": MPD_PORT, "ytdl": 6685, "theme": 6684, "mympd": 6680, "bridge": PORT, "code": 4096, "claude": 4097, "ask": 6689, "plugin": 6691, "stt": 8091}
+PORTS = {"mpd": MPD_PORT, "ytdl": 6685, "theme": 6684, "mympd": 6680, "bridge": PORT, "code": 4096, "claude": 4097, "ask": 6689, "plugin": 6691, "mic": 6692, "stt": 8091}
 LEASE_FILE = STATE_DIR / "lease.json"
 LRCLIB_MISS_TTL = 24 * 3600
 LRCLIB_RETRY_AFTER = 10 * 60
@@ -128,7 +130,7 @@ PHONE_MEDIA_JOBS = ("thumbs", "pull", "remove")
 PHONE_MEDIA_PEERS = os.environ.get("PHONE_BRIDGE_MEDIA_PEERS")
 PHONE_MEDIA_PHONE_PATHS = ("/api/phone/media/index", "/api/phone/media/jobs", "/api/phone/media/thumb", "/api/phone/media/file", "/api/phone/media/report")
 PHONE_AUDIT_FILE = STATE_DIR / "phone-audit.json"
-PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward", "/api/media/retag": "only the phone edits song tags", "/api/mail/send": "only the phone sends mail as the operator", "/api/mail/refresh": "only the phone asks for new mail", "/api/mail/move": "only the phone moves mail", "/api/mail/read": "only the phone marks mail read"}
+PHONE_ONLY_POSTS = {"/api/power": "only the phone may power the desktop off", "/api/mic": "only the phone switches its microphone", "/api/phone/audit": "only the phone reports on itself", "/api/phone/notify": "only the phone forwards its notifications", "/api/phone/notify/dismiss": "only the phone dismisses its forwarded notifications", "/api/phone/forward": "only the phone switches its notifications over the bridge; the desktop uses phone-forward", "/api/media/retag": "only the phone edits song tags", "/api/mail/send": "only the phone sends mail as the operator", "/api/mail/refresh": "only the phone asks for new mail", "/api/mail/move": "only the phone moves mail", "/api/mail/read": "only the phone marks mail read"}
 # an extended public key reveals every address the wallet ever used, so only the phone may read them, not every node on the tailnet
 PHONE_ONLY_GETS = {"/api/money/keys": "only the phone reads the wallet keys", "/api/mail": "only the phone reads the operator's mail", "/api/mail/message": "only the phone reads the operator's mail", "/api/mail/image": "only the phone reads the operator's mail", "/api/mail/file": "only the phone reads the operator's mail"}
 NOTIFY_SEND = os.environ.get("PHONE_BRIDGE_NOTIFY_SEND", "notify-send")
@@ -2435,6 +2437,43 @@ def bluetooth_set(body: dict) -> dict:
     return {"on": on}
 
 
+def mic_state() -> dict:
+    """The phone's microphone on the desktop; mic/mic.py writes the status line."""
+    done = subprocess.run(
+        [SYSTEMCTL, "--user", "show", MIC_UNIT, "-p", "ActiveState", "-p", "StatusText"],
+        capture_output=True, text=True, timeout=5,
+    )
+    if done.returncode != 0:
+        raise OSError((done.stderr or done.stdout).strip() or "systemctl show failed")
+    shown = dict(line.split("=", 1) for line in done.stdout.splitlines() if "=" in line)
+    # "activating" is also a receiver that fell over and is coming back.
+    if shown.get("ActiveState") not in ("active", "activating"):
+        return {"on": False, "receiving": False, "listeners": []}
+    try:
+        status = json.loads(shown.get("StatusText") or "{}")
+    except ValueError:
+        status = {}
+    listeners = status.get("listeners")
+    return {
+        "on": True,
+        "receiving": status.get("receiving") is True,
+        "listeners": [str(name) for name in listeners] if isinstance(listeners, list) else [],
+    }
+
+
+def mic_set(body: dict) -> dict:
+    on = body.get("on")
+    if not isinstance(on, bool):
+        raise ValueError("on must be true or false")
+    done = subprocess.run(
+        [SYSTEMCTL, "--user", "start" if on else "stop", MIC_UNIT],
+        capture_output=True, text=True, timeout=MIC_START_TIMEOUT,
+    )
+    if done.returncode != 0:
+        raise OSError((done.stderr or done.stdout).strip() or "the microphone did not start on the desktop")
+    return mic_state()
+
+
 def media_id(value) -> str:
     text = str(value if value is not None else "")
     if not PHONE_MEDIA_ID.match(text):
@@ -2931,6 +2970,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(power_state())
             elif url.path == "/api/bluetooth":
                 self.send_json(bluetooth_state())
+            elif url.path == "/api/mic":
+                self.send_json(mic_state())
             elif url.path == "/api/clipboard":
                 self.send_json(clipboard_state())
             elif url.path == "/api/load":
@@ -3098,6 +3139,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(power(body))
             elif url.path == "/api/bluetooth":
                 self.send_json(bluetooth_set(body))
+            elif url.path == "/api/mic":
+                self.send_json(mic_set(body))
             elif url.path == "/api/clipboard":
                 self.send_json(set_clipboard(body))
             elif url.path == "/api/media":
