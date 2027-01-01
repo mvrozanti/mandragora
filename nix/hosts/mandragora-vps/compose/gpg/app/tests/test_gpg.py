@@ -18,6 +18,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parent.parent
 READER = os.environ["GPG_INBOX"]
 LIBRARY = os.environ["GPG_OPENPGP_JS"]
+BROWSER = os.environ["GPG_BROWSER"]
 
 
 def run(*args, stdin=b"", env=None, check=True):
@@ -158,6 +159,12 @@ class Letters(Base):
         self.reader(site, "rm", "1")
         self.assertEqual(site.messages(), [])
 
+    def test_any_text_comes_back_except_for_blank_edges(self):
+        limit = int(self.page("limit", b""))
+        for text in ("a", "ação, naïve, 日本語, עברית, 🔐👩‍👩‍👧", "two\nlines\n\n  and spaces  \n", "-----BEGIN PGP MESSAGE-----\n- dashes", "From: not me\n\nReply to: nobody", "tab\t\x00zero", "é" * (limit // 2)):
+            with self.subTest(text[:20]):
+                self.assertEqual(self.mine.gpg("-d", stdin=self.seal(text).encode()).decode(), text.strip() + "\n")
+
     def test_gpg_on_a_terminal_can_leave_one_too(self):
         site = self.site()
         sent = self.mine.gpg("-ear", self.mine.fingerprint, stdin=b"from a shell")
@@ -238,6 +245,29 @@ class Letters(Base):
         told = self.reader(site, check=False)
         self.assertEqual(told.returncode, 1)
         self.assertIn("a key you no longer use", told.stdout.decode())
+
+
+class Visitor(Base):
+    def test_what_is_typed_in_the_form_opens_on_the_desktop(self):
+        site = self.site()
+        message = "Olá! 🔐 This is private.\n\n-- second paragraph, 100% \"quoted\" <b>text</b>"
+        signed = self.mine.gpg("--clearsign", stdin=b"I wrote this\n").decode()
+        asked = {"sizes": [[2304, 1180], [1280, 800], [1000, 900], [384, 830]], "message": message, "name": "Ana Lúcia", "reply": "ana on the phone", "signed": signed}
+        seen = json.loads(run("node", APP / "tests" / "browser.mjs", BROWSER, f"http://127.0.0.1:{site.port}/", stdin=json.dumps(asked).encode()).stdout)
+        self.assertEqual(seen["problems"], [])
+
+        stored = json.loads(site.ask("GET", "/api/messages/1", owner=True)[2])["armored"]
+        self.assertEqual(seen["sealed"].strip(), stored.strip())
+        self.assertNotIn("Ana", stored)
+        opened = self.mine.gpg("-d", stdin=stored.encode()).decode()
+        self.assertEqual(opened, f"From: Ana Lúcia\nReply to: ana on the phone\n\n{message}\n")
+        shown = self.reader(site).stdout.decode()
+        for part in ("From: Ana Lúcia", "Reply to: ana on the phone", *message.split("\n")):
+            self.assertIn(part, shown)
+
+        self.assertEqual((seen["verdict"], seen["signedText"].strip()), ("I signed this", "I wrote this"))
+        for width, size in seen["sizes"].items():
+            self.assertEqual(size, {"sideways": 0, "unseen": []}, f"{width} pixels wide")
 
 
 class Notices(Base):

@@ -7,6 +7,7 @@ for (const file of [library, page]) vm.runInThisContext(fs.readFileSync(file, "u
   const input = fs.readFileSync(0, "utf8");
   const answer = {
     seal: async () => pgpPage.seal(key, pgpPage.compose(JSON.parse(input))),
+    limit: async () => String(pgpPage.limit),
     fill: async () => pgpPage.seal(key, "x".repeat(pgpPage.limit)),
     check: async () => JSON.stringify(await pgpPage.check(key, input).catch((e) => ({ state: "error", why: e.message }))),
     uses: async () => JSON.stringify({ sign: (await key.getSigningKey()).getFingerprint(), encrypt: (await key.getEncryptionKey()).getFingerprint() }),

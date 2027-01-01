@@ -8,7 +8,7 @@ browser, and the owner's inbox.
 | Path | Auth | Purpose |
 |---|---|---|
 | `GET /` (`Accept: */*`) | none | armored public key, so `curl -s https://gpg.mvr.ac \| gpg --import` works |
-| `GET /` (`Accept: text/html`) | none | the page: key and fingerprint, "Write to me", "Check my signature" (`/#check`) |
+| `GET /` (`Accept: text/html`) | none | the page: key and fingerprint, a form to write to the owner, a signature check that answers on paste (`/#check`), terminal commands; all visible at once |
 | `GET /pubkey.asc` | none | always the key |
 | `POST /inbox` | none, rate-limited | accept one armored `PGP MESSAGE`, as the body or as JSON `{"ciphertext": …}` |
 | `GET /api/theme` | none | desktop palette, `?colors=1`, routed by Caddy |
@@ -64,9 +64,15 @@ start; nothing repeats them by hand.
 
 ## Tests
 
-`app/tests/test_gpg.py` runs the real server, the page's crypto code under
-Node, and `gpg-inbox`, against throwaway keys. It is a build input of the home
-generation (`nix/modules/user/gpg-inbox.nix`), so a switch fails when it does.
+`app/tests/test_gpg.py` runs the real server, the page and `gpg-inbox` against
+throwaway keys. One test opens the page in a headless browser, types a message,
+sends it, and opens it with gpg and `gpg-inbox`; others send awkward text
+through the page's crypto code. It is a build input of the home generation
+(`nix/modules/user/gpg-inbox.nix`), so a switch fails when it does.
+
+The build has no access to the real private key. Audit check
+`30-published-key-opens` covers that on the desktop: before every commit it
+encrypts a line to `pubkey.asc` and opens it with the owner's own keyring.
 
 ## Deploy
 

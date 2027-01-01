@@ -27,6 +27,8 @@ let
         ];
         GPG_INBOX = lib.getExe gpgInbox;
         GPG_OPENPGP_JS = "package/dist/openpgp.min.js";
+        GPG_BROWSER = lib.getExe pkgs.chromium;
+        FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
       }
       "tar -xzf ${openpgp} && export GPG_OPENPGP_JS=$PWD/$GPG_OPENPGP_JS HOME=$TMPDIR && python3 ${app}/tests/test_gpg.py && touch $out";
 in
