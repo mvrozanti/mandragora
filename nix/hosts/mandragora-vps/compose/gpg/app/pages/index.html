@@ -16,32 +16,25 @@
 <body>
 <div class="shell">
   <header class="bar">
-    <a class="bar__name" href="/">gpg.mvr.ac</a>
-    <a class="bar__link" href="/messages">Owner inbox</a>
+    <h1>mvrozanti's PGP key</h1>
+    <a href="/messages">Owner inbox</a>
   </header>
 
-  <main class="split">
-    <section class="key" aria-labelledby="key-title">
-      <h1 id="key-title">mvrozanti's PGP key</h1>
-      <p class="fingerprint" id="fingerprint" aria-label="Fingerprint">{{FINGERPRINT}}</p>
-      <p class="soft">This is the fingerprint. If you already have my key, compare all ten groups.</p>
-      <div class="actions">
-        <button class="mv-btn" type="button" data-copy="pubkey">Copy key</button>
-        <a class="mv-btn" href="/pubkey.asc" download="mvrozanti.asc">Download key</a>
-      </div>
-    </section>
+  <section class="key" aria-label="Fingerprint">
+    <p class="fingerprint" id="fingerprint">{{FINGERPRINT}}</p>
+    <div class="actions">
+      <button class="mv-btn" type="button" data-copy="pubkey">Copy key</button>
+      <a class="mv-btn" href="/pubkey.asc" download="mvrozanti.asc">Download key</a>
+    </div>
+    <p class="soft what">This is the fingerprint. If you already have my key, compare all ten groups.</p>
+    <p class="soft old">Don't use my 2018 key, ending in <span class="mv-mono">A7F3 57E6</span>, that GitHub and key servers still list. Its private half is lost, so nobody can read what is encrypted to it.</p>
+  </section>
 
-    <section class="desk">
-      <nav class="mv-tabs" aria-label="What do you want to do?">
-        <a class="mv-tabs__tab" href="#write" aria-current="page">Write to me</a>
-        <a class="mv-tabs__tab" href="#check">Check my signature</a>
-      </nav>
-
-      <form class="panel" id="write-form" data-tab="write">
-        <label class="letter">
-          <span class="sr">Your message</span>
-          <textarea class="mv-input" id="message" required placeholder="Write your message. It is encrypted here, in your browser, before it is sent."></textarea>
-        </label>
+  <main class="work">
+    <section class="col write" aria-labelledby="write-title">
+      <h2 id="write-title">Write to me</h2>
+      <form class="col" id="write-form">
+        <textarea class="mv-input" id="message" required aria-labelledby="write-title" placeholder="Write your message. It is encrypted here, in your browser, before it is sent."></textarea>
         <div class="pair">
           <label class="mv-field">Your name, if you like
             <input class="mv-input" id="name" maxlength="100" autocomplete="name">
@@ -55,47 +48,39 @@
           <button class="mv-btn is-primary" id="send">Encrypt and send</button>
         </div>
       </form>
-
-      <div class="panel sent" id="sent" hidden>
-        <h2 id="sent-title" tabindex="-1">Sent</h2>
+      <div class="col" id="sent" hidden>
+        <h3 class="ok" id="sent-title" tabindex="-1">Sent</h3>
         <p class="soft">This is all the server received. Only my private key can turn it back into your message.</p>
-        <pre id="sealed"></pre>
+        <pre class="grow" id="sealed"></pre>
         <div class="actions"><button class="mv-btn" type="button" id="again">Write another</button></div>
       </div>
-
-      <form class="panel" id="check-form" data-tab="check" hidden>
-        <label class="letter">
-          <span class="sr">Signed message</span>
-          <textarea class="mv-input mv-mono" id="signed" required placeholder="Paste the whole signed message, from -----BEGIN PGP SIGNED MESSAGE----- to the last line."></textarea>
-        </label>
-        <div class="finish">
-          <p class="soft">Checked here, in your browser, against the key on this page.</p>
-          <button class="mv-btn is-primary">Check signature</button>
-        </div>
-        <div class="verdict" id="verdict" role="status" hidden>
-          <h2 id="verdict-title"></h2>
-          <p class="soft" id="verdict-why"></p>
-          <pre id="signed-text" hidden></pre>
-        </div>
-      </form>
-      <noscript><p class="caution">Encrypting in the browser needs JavaScript. The terminal commands on this page work without it.</p></noscript>
+      <noscript><p class="bad">Encrypting in the browser needs JavaScript. The terminal commands on this page work without it.</p></noscript>
     </section>
 
-    <section class="more" aria-label="More about this key">
-      <details>
-        <summary>Use it from a terminal</summary>
-        <div class="stack">
-          <p class="soft">Import the key:</p>
-          <div class="command"><code id="cmd-import">curl -s https://gpg.mvr.ac | gpg --import</code><button type="button" data-copy="cmd-import">Copy</button></div>
-          <p class="soft">Encrypt a file and leave it in my inbox:</p>
-          <div class="command"><code id="cmd-send">gpg --trust-model always -ear {{KEY_ID}} &lt; note.txt | curl --data-binary @- https://gpg.mvr.ac/inbox</code><button type="button" data-copy="cmd-send">Copy</button></div>
-        </div>
-      </details>
-      <details>
-        <summary>Show the key</summary>
-        <pre id="pubkey">{{PUBKEY}}</pre>
-      </details>
-      <p class="caution">My 2018 key, ending in <span class="mv-mono">A7F3 57E6</span>, still turns up on GitHub and key servers. Don't use it: its private half is lost, so nobody can read what is encrypted to it.</p>
+    <section class="col check" id="check" aria-labelledby="check-title">
+      <h2 id="check-title">Check that I signed something</h2>
+      <textarea class="mv-input mv-mono" id="signed" aria-labelledby="check-title" placeholder="Paste the whole signed message, from -----BEGIN PGP SIGNED MESSAGE----- to the last line."></textarea>
+      <div class="verdict" id="verdict" role="status">
+        <h3 id="verdict-title"></h3>
+        <p class="soft" id="verdict-why">The answer appears here as soon as you paste. Nothing is sent.</p>
+        <pre id="signed-text" hidden></pre>
+      </div>
+    </section>
+
+    <section class="col shell-use" aria-labelledby="shell-title">
+      <h2 id="shell-title">From a terminal</h2>
+      <div class="step">
+        <p class="soft">Import the key</p>
+        <div class="command"><code id="cmd-import">curl -s https://gpg.mvr.ac | gpg --import</code><button type="button" data-copy="cmd-import">Copy</button></div>
+      </div>
+      <div class="step">
+        <p class="soft">Encrypt a file and leave it in my inbox</p>
+        <div class="command"><code id="cmd-send">gpg --trust-model always -ear {{KEY_ID}} &lt; note.txt | curl --data-binary @- https://gpg.mvr.ac/inbox</code><button type="button" data-copy="cmd-send">Copy</button></div>
+      </div>
+      <div class="step key-text">
+        <p class="soft">The key itself</p>
+        <pre class="whole" id="pubkey">{{PUBKEY}}</pre>
+      </div>
     </section>
   </main>
 </div>

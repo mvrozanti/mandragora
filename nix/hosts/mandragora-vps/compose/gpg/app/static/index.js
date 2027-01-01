@@ -4,18 +4,6 @@ const day = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const idle = $("hint").textContent;
 
-function show(tab) {
-  for (const link of document.querySelectorAll(".mv-tabs__tab")) {
-    if (link.hash === "#" + tab) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
-  }
-  for (const panel of document.querySelectorAll("[data-tab]")) panel.hidden = panel.dataset.tab !== tab;
-  $("sent").hidden = true;
-}
-const route = () => show(location.hash === "#check" ? "check" : "write");
-addEventListener("hashchange", route);
-route();
-
 function hint(text, kind) {
   $("hint").textContent = text;
   $("hint").className = kind || "soft";
@@ -81,9 +69,12 @@ $("write-form").onsubmit = async (event) => {
 };
 
 $("again").onclick = () => {
-  show("write");
+  $("sent").hidden = true;
+  $("write-form").hidden = false;
   $("message").focus();
 };
+
+const waiting = $("verdict-why").textContent;
 
 function verdict(kind, title, why, text) {
   $("verdict").className = "verdict " + kind;
@@ -91,21 +82,24 @@ function verdict(kind, title, why, text) {
   $("verdict-why").textContent = why;
   $("signed-text").textContent = text || "";
   $("signed-text").hidden = !text;
-  $("verdict").hidden = false;
-  $("verdict").scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
 }
-$("signed").addEventListener("input", () => ($("verdict").hidden = true));
 
-$("check-form").onsubmit = async (event) => {
-  event.preventDefault();
+async function judge(raw) {
+  if (!raw.trim()) return ["", "", waiting];
   let found;
   try {
-    found = await pgpPage.check(await key, $("signed").value);
+    found = await pgpPage.check(await key, raw);
   } catch {
-    return verdict("bad", "This can't be read", "Part of the signed message is missing or damaged. Paste it again, from the first line to the last.");
+    return ["bad", "This can't be read", "Part of the signed message is missing or damaged. Paste it again, from the first line to the last."];
   }
-  if (found.state === "valid") return verdict("ok", "I signed this", `Signed ${day.format(found.when)}. The signature covers exactly this text:`, found.text);
-  if (found.state === "other") return verdict("bad", "Not signed with this key", `The signature was made with a different key, ${found.keyId}.`);
-  if (found.state === "invalid") return verdict("bad", "The signature doesn't match", "The text was changed after I signed it, or the signature is forged.");
-  verdict("", "No signed message here", "Paste all of it, including the BEGIN and END lines.");
-};
+  if (found.state === "valid") return ["ok", "I signed this", `Signed ${day.format(found.when)}. The signature covers exactly this text:`, found.text];
+  if (found.state === "other") return ["bad", "Not signed with this key", `The signature was made with a different key, ${found.keyId}.`];
+  if (found.state === "invalid") return ["bad", "The signature doesn't match", "The text was changed after I signed it, or the signature is forged."];
+  return ["", "No signed message here yet", "Paste all of it, including the BEGIN and END lines."];
+}
+
+$("signed").addEventListener("input", async () => {
+  const raw = $("signed").value;
+  const answer = await judge(raw);
+  if ($("signed").value === raw) verdict(...answer);
+});
