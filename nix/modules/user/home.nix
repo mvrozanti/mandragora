@@ -63,6 +63,7 @@ in
     ./weather-menu.nix
     ./monitor-menu.nix
     ./devices-menu.nix
+    ./scrcpy-phone.nix
     ./network-menu.nix
     ./mandragora-shell.nix
     ./monitor-audio.nix
