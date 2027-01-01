@@ -14,7 +14,8 @@ services:
       - GPG_MAX_TOTAL_BYTES=${GPG_MAX_TOTAL_BYTES:-268435456}
       - GPG_RATE_PER_MIN=${GPG_RATE_PER_MIN:-3}
       - GPG_RATE_PER_DAY=${GPG_RATE_PER_DAY:-50}
-      - GPG_IP_SALT=${GPG_IP_SALT:-mandragora-gpg}
+      - GPG_NOTIFY_URL=${GPG_NOTIFY_URL:-http://100.115.80.79:6688/api/inbox}
+      - GPG_NOTIFY_LINK=https://gpg.${MVR_AC:-mvr.ac}/messages
     volumes:
       - ${GPG_DATA_VOLUME:-./data}:/data
     networks:
@@ -28,13 +29,20 @@ services:
       caddy_0.header.Permissions-Policy: geolocation=(),microphone=(),camera=()
       caddy_0.header.-Server: ""
       caddy_0.encode: zstd gzip
-      caddy_0.0_@api: "path /api/*"
-      caddy_0.1_handle: "@api"
-      caddy_0.1_handle.forward_auth: "authelia:9091"
-      caddy_0.1_handle.forward_auth.uri: "/api/authz/forward-auth"
-      caddy_0.1_handle.forward_auth.copy_headers: "Remote-User Remote-Groups Remote-Name Remote-Email"
-      caddy_0.1_handle.reverse_proxy: "{{upstreams 8080}}"
+      caddy_0.0_@theme: "path /api/theme"
+      caddy_0.0_@owner: "path /messages /api/messages /api/messages/*"
+      caddy_0.1_handle: "@theme"
+      caddy_0.1_handle.rewrite: "* /api/theme?colors=1"
+      caddy_0.1_handle.reverse_proxy: "host.docker.internal:6684"
+      caddy_0.1_handle.reverse_proxy.transport: http
+      caddy_0.1_handle.reverse_proxy.transport.dial_timeout: "2s"
+      caddy_0.2_handle: "@owner"
+      caddy_0.2_handle.forward_auth: "authelia:9091"
+      caddy_0.2_handle.forward_auth.uri: "/api/authz/forward-auth"
+      caddy_0.2_handle.forward_auth.copy_headers: "Remote-User Remote-Groups Remote-Name Remote-Email"
       caddy_0.2_handle.reverse_proxy: "{{upstreams 8080}}"
+      caddy_0.3_handle.request_header: "-Remote-User"
+      caddy_0.3_handle.reverse_proxy: "{{upstreams 8080}}"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz', timeout=3).read()"]
       interval: 30s

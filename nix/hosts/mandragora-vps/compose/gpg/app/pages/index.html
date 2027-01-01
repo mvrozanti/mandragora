@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#13140d">
+  <meta name="description" content="mvrozanti's PGP public key, and a form that encrypts a message to it in your browser.">
+  <title>mvrozanti's PGP key</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/components.css">
+  <link rel="stylesheet" href="/static/gpg.css">
+  <script src="/static/theme.js" data-endpoint="/api/theme" data-poll="0"></script>
+</head>
+<body>
+<div class="shell">
+  <header class="bar">
+    <a class="bar__name" href="/">gpg.mvr.ac</a>
+    <a class="bar__link" href="/messages">Owner inbox</a>
+  </header>
+
+  <main class="split">
+    <section class="key" aria-labelledby="key-title">
+      <h1 id="key-title">mvrozanti's PGP key</h1>
+      <p class="fingerprint" id="fingerprint" aria-label="Fingerprint">{{FINGERPRINT}}</p>
+      <p class="soft">This is the fingerprint. If you already have my key, compare all ten groups.</p>
+      <div class="actions">
+        <button class="mv-btn" type="button" data-copy="pubkey">Copy key</button>
+        <a class="mv-btn" href="/pubkey.asc" download="mvrozanti.asc">Download key</a>
+      </div>
+    </section>
+
+    <section class="desk">
+      <nav class="mv-tabs" aria-label="What do you want to do?">
+        <a class="mv-tabs__tab" href="#write" aria-current="page">Write to me</a>
+        <a class="mv-tabs__tab" href="#check">Check my signature</a>
+      </nav>
+
+      <form class="panel" id="write-form" data-tab="write">
+        <label class="letter">
+          <span class="sr">Your message</span>
+          <textarea class="mv-input" id="message" required placeholder="Write your message. It is encrypted here, in your browser, before it is sent."></textarea>
+        </label>
+        <div class="pair">
+          <label class="mv-field">Your name, if you like
+            <input class="mv-input" id="name" maxlength="100" autocomplete="name">
+          </label>
+          <label class="mv-field">Where I can reply
+            <input class="mv-input" id="reply" maxlength="300" placeholder="email or phone">
+          </label>
+        </div>
+        <div class="finish">
+          <p class="soft" id="hint" role="status">Your name and contact are encrypted too. The server keeps only the encrypted text, its size and the time.</p>
+          <button class="mv-btn is-primary" id="send">Encrypt and send</button>
+        </div>
+      </form>
+
+      <div class="panel sent" id="sent" hidden>
+        <h2 id="sent-title" tabindex="-1">Sent</h2>
+        <p class="soft">This is all the server received. Only my private key can turn it back into your message.</p>
+        <pre id="sealed"></pre>
+        <div class="actions"><button class="mv-btn" type="button" id="again">Write another</button></div>
+      </div>
+
+      <form class="panel" id="check-form" data-tab="check" hidden>
+        <label class="letter">
+          <span class="sr">Signed message</span>
+          <textarea class="mv-input mv-mono" id="signed" required placeholder="Paste the whole signed message, from -----BEGIN PGP SIGNED MESSAGE----- to the last line."></textarea>
+        </label>
+        <div class="finish">
+          <p class="soft">Checked here, in your browser, against the key on this page.</p>
+          <button class="mv-btn is-primary">Check signature</button>
+        </div>
+        <div class="verdict" id="verdict" role="status" hidden>
+          <h2 id="verdict-title"></h2>
+          <p class="soft" id="verdict-why"></p>
+          <pre id="signed-text" hidden></pre>
+        </div>
+      </form>
+      <noscript><p class="caution">Encrypting in the browser needs JavaScript. The terminal commands on this page work without it.</p></noscript>
+    </section>
+
+    <section class="more" aria-label="More about this key">
+      <details>
+        <summary>Use it from a terminal</summary>
+        <div class="stack">
+          <p class="soft">Import the key:</p>
+          <div class="command"><code id="cmd-import">curl -s https://gpg.mvr.ac | gpg --import</code><button type="button" data-copy="cmd-import">Copy</button></div>
+          <p class="soft">Encrypt a file and leave it in my inbox:</p>
+          <div class="command"><code id="cmd-send">gpg --trust-model always -ear {{KEY_ID}} &lt; note.txt | curl --data-binary @- https://gpg.mvr.ac/inbox</code><button type="button" data-copy="cmd-send">Copy</button></div>
+        </div>
+      </details>
+      <details>
+        <summary>Show the key</summary>
+        <pre id="pubkey">{{PUBKEY}}</pre>
+      </details>
+      <p class="caution">My 2018 key, ending in <span class="mv-mono">A7F3 57E6</span>, still turns up on GitHub and key servers. Don't use it: its private half is lost, so nobody can read what is encrypted to it.</p>
+    </section>
+  </main>
+</div>
+<script src="/static/openpgp.min.js"></script>
+<script src="/static/copy.js"></script>
+<script src="/static/pgp-page.js"></script>
+<script src="/static/index.js"></script>
+</body>
+</html>

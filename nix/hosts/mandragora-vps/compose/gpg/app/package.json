@@ -1,0 +1,7 @@
+{
+  "name": "gpg-page",
+  "private": true,
+  "dependencies": {
+    "openpgp": "6.3.3"
+  }
+}

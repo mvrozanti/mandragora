@@ -81,7 +81,7 @@ Several stacks are thin **reverse-proxy shims**: an `alpine` container that only
 | `cv` | `cv.mvr.ac` | Public static CV download page | none | local (static) |
 | `status` | `status.mvr.ac` | Public read-only status page: the desktop writes `status.json` every 60 s, `status-puller` fetches it and the palette over the tailnet into `data/`, `/api/status-probes` + `/api/vps` go to `host-stats` | none | desktop `:6684` (pulled, never proxied) |
 | `jade` | `jade.mvr.ac` | Self-hosted Jade QR PIN oracle frontend (replaces `blkstrm.com/pn`); `/api/pin/*` → `pinserver` | none | uses `pinserver` |
-| `gpg` | `gpg.mvr.ac` | PGP public key (content-negotiated) + encrypted mail drop | partial (gated inbox) | local |
+| `gpg` | `gpg.mvr.ac` | PGP public key + encrypted messages; read with `gpg-inbox` | partial (`/messages` gated) | local |
 | `mvr-api` | `api.mvr.ac` | GitHub-contributions API backing the `mvr.ac` landing page | none | local |
 | `radicale` | `cal.mvr.ac` | CalDAV / CardDAV server | htpasswd | local |
 | `microbin` | `clip.mvr.ac`, `paste.mvr.ac`, `p.mvr.ac` | Paste / clipboard service | Authelia | local |

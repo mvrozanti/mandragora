@@ -1,70 +1,110 @@
-import hashlib
+import asyncio
+import html
+import http.client
+import json
 import os
-import re
-import sqlite3
+import random
 import time
+import urllib.request
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-DATA_DIR = Path(os.environ.get("GPG_DATA_DIR", "/data"))
-DB_PATH = DATA_DIR / "inbox.db"
-STATIC_DIR = Path(__file__).parent / "static"
-PUBKEY_PATH = STATIC_DIR / "pubkey.asc"
-INDEX_PATH = STATIC_DIR / "index.html"
+import pgp
+import store
+
+HERE = Path(__file__).parent
+STATIC_DIR = HERE / "static"
+OPENPGP_JS = Path(os.environ.get("GPG_OPENPGP_JS", HERE / "node_modules" / "openpgp" / "dist" / "openpgp.min.js"))
 
 MAX_MSG_BYTES = int(os.environ.get("GPG_MAX_MSG_BYTES", str(64 * 1024)))
-MAX_MESSAGES = int(os.environ.get("GPG_MAX_MESSAGES", "5000"))
-MAX_TOTAL_BYTES = int(os.environ.get("GPG_MAX_TOTAL_BYTES", str(256 * 1024 * 1024)))
 RATE_PER_MIN = int(os.environ.get("GPG_RATE_PER_MIN", "3"))
 RATE_PER_DAY = int(os.environ.get("GPG_RATE_PER_DAY", "50"))
-IP_SALT = os.environ.get("GPG_IP_SALT", "mandragora-gpg")
 
-PUBKEY = PUBKEY_PATH.read_text(encoding="utf-8")
+NOTIFY_URL = os.environ.get("GPG_NOTIFY_URL", "")
+NOTIFY_LINK = os.environ.get("GPG_NOTIFY_LINK", "https://gpg.mvr.ac/messages")
+NOTIFY_GAP = float(os.environ.get("GPG_NOTIFY_GAP", "60"))
+NOTIFY_RETRY_MAX = 3600.0
 
-ARMOR_RE = re.compile(r"-----BEGIN PGP MESSAGE-----[\s\S]+?-----END PGP MESSAGE-----")
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+    "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
 
 _hits: dict[str, deque] = defaultdict(deque)
+_arrived = asyncio.Event()
 
 
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
-def conn() -> sqlite3.Connection:
-    c = sqlite3.connect(DB_PATH, isolation_level=None)
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA journal_mode=WAL")
-    return c
-
-
-def init_db() -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    c = conn()
-    c.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS messages (
-          id INTEGER PRIMARY KEY,
-          received_at TEXT NOT NULL,
-          from_name TEXT,
-          size INTEGER NOT NULL,
-          ip_hash TEXT,
-          armored TEXT NOT NULL,
-          read_at TEXT
-        );
-        """
+def page(name: str) -> str:
+    return (
+        (HERE / "pages" / name)
+        .read_text(encoding="utf-8")
+        .replace("{{FINGERPRINT}}", pgp.spaced(store.KEY.fingerprint))
+        .replace("{{KEY_ID}}", store.KEY.fingerprint)
+        .replace("{{PUBKEY}}", html.escape(store.KEY.armored.strip()))
     )
-    c.close()
+
+
+INDEX = page("index.html")
+MESSAGES = page("messages.html")
+
+
+def post_notice(count: int) -> None:
+    body = {
+        "source": "gpg",
+        "title": "New encrypted message" if count == 1 else f"{count} new encrypted messages",
+        "text": "Run gpg-inbox on the desktop to read it." if count == 1 else "Run gpg-inbox on the desktop to read them.",
+        "level": "info",
+        "link": NOTIFY_LINK,
+    }
+    request = urllib.request.Request(NOTIFY_URL, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    urllib.request.urlopen(request, timeout=10).close()
+
+
+async def announce() -> None:
+    wait = NOTIFY_GAP
+    while True:
+        await _arrived.wait()
+        _arrived.clear()
+        while new := store.unannounced():
+            try:
+                await asyncio.to_thread(post_notice, len(new))
+            except (OSError, http.client.HTTPException):
+                wait = min(wait * 2, NOTIFY_RETRY_MAX)
+            else:
+                store.mark_announced(new)
+                wait = NOTIFY_GAP
+            await asyncio.sleep(wait * random.uniform(0.75, 1.25))
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    store.init()
+    _arrived.set()
+    task = asyncio.create_task(announce()) if NOTIFY_URL else None
+    yield
+    if task:
+        task.cancel()
+
+
+class Revalidated(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 def client_ip(request: Request) -> str:
-    xff = request.headers.get("x-forwarded-for", "")
-    if xff:
-        return xff.split(",")[0].strip()
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[-1].strip()
     return request.client.host if request.client else "0.0.0.0"
 
 
@@ -83,154 +123,113 @@ def rate_ok(ip: str) -> bool:
     return True
 
 
-def stored_totals(c: sqlite3.Connection) -> tuple[int, int]:
-    row = c.execute("SELECT COUNT(*) n, COALESCE(SUM(size), 0) b FROM messages").fetchone()
-    return row["n"], row["b"]
-
-
-def prune(c: sqlite3.Connection) -> None:
-    n, b = stored_totals(c)
-    while n > MAX_MESSAGES or b > MAX_TOTAL_BYTES:
-        old = c.execute("SELECT id, size FROM messages ORDER BY id ASC LIMIT 1").fetchone()
-        if not old:
-            break
-        c.execute("DELETE FROM messages WHERE id = ?", (old["id"],))
-        n -= 1
-        b -= old["size"]
-
-
-def require_auth(request: Request) -> str:
-    user = request.headers.get("remote-user") or request.headers.get("remote-email")
-    if not user:
+def owner(request: Request) -> None:
+    if not request.headers.get("remote-user"):
         raise HTTPException(status_code=401, detail="authelia session required")
-    return user
 
 
-app = FastAPI(title="gpg.mvr.ac", docs_url=None, redoc_url=None, openapi_url=None)
-init_db()
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-
-_SECURITY_HEADERS = {
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "strict-origin-when-cross-origin",
-}
+def html_page(body: str) -> HTMLResponse:
+    return HTMLResponse(
+        body, headers={"Content-Security-Policy": CSP, "Cache-Control": "no-cache", "Vary": "Accept"}
+    )
 
 
-@app.get("/health", include_in_schema=False)
-@app.get("/healthz", include_in_schema=False)
+def key_text() -> PlainTextResponse:
+    return PlainTextResponse(store.KEY.armored, headers={"Vary": "Accept"})
+
+
+async def read_capped(request: Request) -> bytes:
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_MSG_BYTES:
+            raise HTTPException(status_code=413, detail=f"message too large (max {MAX_MSG_BYTES} bytes encrypted)")
+    return bytes(body)
+
+
+@app.get("/health")
+@app.get("/healthz")
 def health() -> PlainTextResponse:
     return PlainTextResponse("ok\n")
 
 
-@app.get("/pubkey.asc", include_in_schema=False)
+@app.api_route("/pubkey.asc", methods=["GET", "HEAD"])
 def pubkey_asc() -> PlainTextResponse:
-    return PlainTextResponse(PUBKEY, media_type="text/plain; charset=utf-8")
+    return key_text()
 
 
-@app.get("/", include_in_schema=False)
+@app.api_route("/", methods=["GET", "HEAD"])
 def root(request: Request):
-    accept = request.headers.get("accept", "")
-    if "text/html" in accept:
-        html = INDEX_PATH.read_text(encoding="utf-8")
-        return HTMLResponse(html, headers=_SECURITY_HEADERS)
-    return PlainTextResponse(PUBKEY, media_type="text/plain; charset=utf-8")
+    return html_page(INDEX) if "text/html" in request.headers.get("accept", "") else key_text()
 
 
-@app.post("/inbox", include_in_schema=False)
-async def inbox(request: Request):
-    ip = client_ip(request)
-    if not rate_ok(ip):
-        raise HTTPException(status_code=429, detail="rate limit exceeded, try later")
+@app.get("/static/openpgp.min.js")
+def openpgp_js() -> FileResponse:
+    return FileResponse(OPENPGP_JS, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
-    clen = request.headers.get("content-length")
-    if clen and clen.isdigit() and int(clen) > MAX_MSG_BYTES * 2:
-        raise HTTPException(status_code=413, detail=f"message too large (max {MAX_MSG_BYTES} bytes)")
 
-    raw = await request.body()
-    if len(raw) > MAX_MSG_BYTES:
-        raise HTTPException(status_code=413, detail=f"message too large (max {MAX_MSG_BYTES} bytes)")
+app.mount("/static", Revalidated(directory=STATIC_DIR), name="static")
 
-    ctype = request.headers.get("content-type", "")
-    from_name = ""
-    if ctype.startswith("application/json"):
-        import json
 
+@app.post("/inbox")
+async def inbox(request: Request) -> JSONResponse:
+    if not rate_ok(client_ip(request)):
+        raise HTTPException(status_code=429, detail="too many messages from this address, try again later")
+
+    text = (await read_capped(request)).decode("utf-8", "replace")
+    if request.headers.get("content-type", "").startswith("application/json"):
         try:
-            payload = json.loads(raw.decode("utf-8"))
-        except Exception:
+            payload = json.loads(text)
+        except ValueError:
             raise HTTPException(status_code=400, detail="invalid json")
-        armored = str(payload.get("ciphertext") or "")
-        from_name = str(payload.get("from") or "")[:64]
-    else:
-        armored = raw.decode("utf-8", "replace")
+        text = str(payload.get("ciphertext") or "") if isinstance(payload, dict) else ""
 
-    m = ARMOR_RE.search(armored)
-    if not m:
-        raise HTTPException(status_code=400, detail="body must contain an ASCII-armored PGP MESSAGE")
-    armored = m.group(0)
-    if len(armored) > MAX_MSG_BYTES:
-        raise HTTPException(status_code=413, detail="message too large")
+    try:
+        armored = pgp.block(text, "MESSAGE")
+        ids = pgp.recipients(armored)
+    except pgp.NotPgp as err:
+        raise HTTPException(status_code=400, detail=f"expected an ASCII-armored PGP message: {err}")
+    if not store.KEY.opens(ids):
+        raise HTTPException(
+            status_code=400,
+            detail="this is encrypted to a different key, so it could not be read here; "
+            f"encrypt it to {store.KEY.fingerprint}",
+        )
 
-    from_name = re.sub(r"[\x00-\x1f\x7f]", "", from_name).strip()
-
-    c = conn()
-    n, b = stored_totals(c)
-    if b + len(armored) > MAX_TOTAL_BYTES and n > 0:
-        prune(c)
-    ip_hash = hashlib.sha256((IP_SALT + ip).encode()).hexdigest()[:16]
-    c.execute(
-        "INSERT INTO messages (received_at, from_name, size, ip_hash, armored) VALUES (?, ?, ?, ?, ?)",
-        (now_iso(), from_name, len(armored), ip_hash, armored),
-    )
-    prune(c)
-    c.close()
-    return JSONResponse({"ok": True}, headers=_SECURITY_HEADERS)
+    try:
+        store.add(armored, ids)
+    except store.Full:
+        raise HTTPException(status_code=507, detail="the inbox is full, so this was not stored")
+    _arrived.set()
+    return JSONResponse({"ok": True})
 
 
-@app.get("/api/messages", include_in_schema=False)
-def list_messages(request: Request):
-    require_auth(request)
-    c = conn()
-    rows = c.execute(
-        "SELECT id, received_at, from_name, size, read_at FROM messages ORDER BY id DESC"
-    ).fetchall()
-    unread = c.execute("SELECT COUNT(*) n FROM messages WHERE read_at IS NULL").fetchone()["n"]
-    c.close()
-    return JSONResponse(
-        {
-            "unread": unread,
-            "messages": [dict(r) for r in rows],
-        },
-        headers=_SECURITY_HEADERS,
-    )
+@app.get("/messages", dependencies=[Depends(owner)])
+def messages_page() -> HTMLResponse:
+    return html_page(MESSAGES)
 
 
-@app.get("/api/messages/{mid}", include_in_schema=False)
-def get_message(mid: int, request: Request):
-    require_auth(request)
-    c = conn()
-    row = c.execute("SELECT * FROM messages WHERE id = ?", (mid,)).fetchone()
-    c.close()
+@app.get("/api/messages", dependencies=[Depends(owner)])
+def list_messages() -> JSONResponse:
+    return JSONResponse(store.listing())
+
+
+@app.get("/api/messages/{mid}", dependencies=[Depends(owner)])
+def get_message(mid: int) -> JSONResponse:
+    row = store.get(mid)
     if not row:
         raise HTTPException(status_code=404, detail="not found")
-    return JSONResponse(dict(row), headers=_SECURITY_HEADERS)
+    return JSONResponse(row)
 
 
-@app.post("/api/messages/{mid}/read", include_in_schema=False)
-def mark_read(mid: int, request: Request):
-    require_auth(request)
-    c = conn()
-    c.execute("UPDATE messages SET read_at = ? WHERE id = ? AND read_at IS NULL", (now_iso(), mid))
-    c.close()
-    return JSONResponse({"ok": True}, headers=_SECURITY_HEADERS)
+@app.post("/api/messages/{mid}/read", dependencies=[Depends(owner)])
+def mark_read(mid: int) -> JSONResponse:
+    store.mark_read(mid)
+    return JSONResponse({"ok": True})
 
 
-@app.delete("/api/messages/{mid}", include_in_schema=False)
-def delete_message(mid: int, request: Request):
-    require_auth(request)
-    c = conn()
-    cur = c.execute("DELETE FROM messages WHERE id = ?", (mid,))
-    c.close()
-    if not cur.rowcount:
+@app.delete("/api/messages/{mid}", dependencies=[Depends(owner)])
+def delete_message(mid: int) -> JSONResponse:
+    if not store.delete(mid):
         raise HTTPException(status_code=404, detail="not found")
-    return JSONResponse({"ok": True}, headers=_SECURITY_HEADERS)
+    return JSONResponse({"ok": True})

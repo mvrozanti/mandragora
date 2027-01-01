@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#13140d">
+  <meta name="robots" content="noindex">
+  <title>Inbox, gpg.mvr.ac</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/components.css">
+  <link rel="stylesheet" href="/static/gpg.css">
+  <script src="/static/theme.js" data-endpoint="/api/theme" data-poll="0"></script>
+</head>
+<body>
+<div class="shell shell--narrow">
+  <header class="bar">
+    <a class="bar__name" href="/">gpg.mvr.ac</a>
+    <a class="bar__link" href="/">Public page</a>
+  </header>
+  <main class="inbox">
+    <h1 id="title">Inbox</h1>
+    <div class="how">
+      <div class="command"><code id="cmd-read">gpg-inbox</code><button type="button" data-copy="cmd-read">Copy</button></div>
+      <p class="soft">Opens every unread message on the desktop. On the phone, copy a message into an OpenPGP app that holds your key.</p>
+    </div>
+    <p class="problem" id="problem" role="alert" hidden></p>
+    <ul class="letters" id="messages" aria-busy="true"></ul>
+  </main>
+</div>
+<script src="/static/copy.js"></script>
+<script src="/static/messages.js"></script>
+</body>
+</html>

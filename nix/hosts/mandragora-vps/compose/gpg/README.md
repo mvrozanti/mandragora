@@ -1,68 +1,91 @@
 # gpg.mvr.ac
 
-Public PGP key **and** a client-side-encrypted mail drop.
+The public PGP key, a form that encrypts a message to it in the sender's
+browser, and the owner's inbox.
 
 ## Surfaces
 
 | Path | Auth | Purpose |
 |---|---|---|
-| `GET /` (`Accept: */*`) | none | armored public key as `text/plain` — `curl … \| gpg --import` |
-| `GET /` (`Accept: text/html`) | none | the interactive page (copy key, leave mail, verify signatures) |
-| `GET /pubkey.asc` | none | always the raw key as `text/plain` |
-| `POST /inbox` | none — public, rate-limited | accept one ASCII-armored `PGP MESSAGE` |
-| `GET /api/messages` | Authelia | list stored ciphertext (metadata + unread count) |
-| `GET /api/messages/{id}` | Authelia | fetch one ciphertext blob to decrypt locally |
-| `POST /api/messages/{id}/read`, `DELETE /api/messages/{id}` | Authelia | mark read / delete |
+| `GET /` (`Accept: */*`) | none | armored public key, so `curl -s https://gpg.mvr.ac \| gpg --import` works |
+| `GET /` (`Accept: text/html`) | none | the page: key and fingerprint, "Write to me", "Check my signature" (`/#check`) |
+| `GET /pubkey.asc` | none | always the key |
+| `POST /inbox` | none, rate-limited | accept one armored `PGP MESSAGE`, as the body or as JSON `{"ciphertext": …}` |
+| `GET /api/theme` | none | desktop palette, `?colors=1`, routed by Caddy |
+| `GET /messages` | Authelia | the inbox page |
+| `/api/messages…` | Authelia | list, fetch, mark read, delete |
 
-Content negotiation is by `Accept`: browsers send `text/html` and get the
-page; `curl`/`wget` send `*/*` and get the key, so the documented
-`curl -s https://gpg.mvr.ac | gpg --import` still works unchanged.
+The owner paths need `gpg.mvr.ac` in Authelia's rules
+(`compose/authelia/config/configuration.yml`). Without a rule Authelia
+answers 403 to everyone, the owner included; audit check `29-login-rules`
+compares the two. Caddy drops `Remote-User` on every public path and the app
+asks for it on every owner path.
 
-## The page (browser)
+## Reading messages
 
-1. **Public key** — rendered inline with copy-to-clipboard and download-`.asc`.
-2. **Leave an encrypted message** — encrypted **in the browser** against the
-   served key (OpenPGP.js, vendored at `app/static/openpgp.min.js`) *before*
-   the POST. The server only ever stores ciphertext; it cannot read plaintext.
-3. **Verify a message signed by me** — paste a clear-signed / armored signed
-   message; verified against the served key, all client-side.
-4. **Inbox** (only rendered when the `/api/*` calls pass Authelia) — lists
-   stored ciphertext with an unread badge. Decryption happens **locally**:
-   paste your private key once per session (held in memory, never sent) and
-   the browser decrypts each blob on demand.
+`gpg-inbox` on the desktop opens every unread message with the key in the
+local keyring and marks it read. `gpg-inbox list`, `show <id>` and `rm <id>`
+do the rest. It talks to `admin.py` over ssh, so the private key never leaves
+the desktop and no extra HTTP route exists for it. On the phone, `/messages`
+copies a message for an OpenPGP app that holds the key.
 
-## Safety (public inbox faces the internet)
+A new message posts one notice to the desktop phone-bridge inbox
+(`GPG_NOTIFY_URL`), as `share` does. Messages that arrive close together share
+a notice, and a sleeping desktop is retried with a growing delay, up to an
+hour apart. The notice carries no content.
 
-- Per-IP rate limit: `GPG_RATE_PER_MIN` (default 3/min) and
-  `GPG_RATE_PER_DAY` (default 50/day), keyed on `X-Forwarded-For`.
-- Per-message cap `GPG_MAX_MSG_BYTES` (default 64 KiB); bodies must match the
-  armored `PGP MESSAGE` envelope or are rejected `400`.
-- Storage is bounded and self-pruning (oldest-first) by `GPG_MAX_MESSAGES`
-  (default 5000) and `GPG_MAX_TOTAL_BYTES` (default 256 MiB) — well under half
-  the VPS free space. Raise only after checking `df` on the box.
-- Reader endpoints (`/api/*`) are gated by Authelia at Caddy **and**
-  re-checked in-app via the `Remote-User` header.
+## What is kept
 
-## Storage
+SQLite at `./data/inbox.db`: the encrypted text, its size, when it arrived,
+which key it is for, and whether it was read. The sender's name and contact
+travel inside the encrypted text. No address is stored, and uvicorn runs
+without an access log, because the page says so to senders.
 
-SQLite at `./data/inbox.db` (volume-mounted at `/data`). Ciphertext only.
+- A message that is not encrypted to the served key is refused with the right
+  fingerprint, so nothing unreadable is ever accepted again.
+- `GPG_RATE_PER_MIN` (3) and `GPG_RATE_PER_DAY` (50) per address, in memory.
+- `GPG_MAX_MSG_BYTES` (64 KiB) of encrypted text, cut off while it is read.
+- `GPG_MAX_MESSAGES` (5000) and `GPG_MAX_TOTAL_BYTES` (256 MiB). When full, the
+  oldest *read* messages go first; with none left, new ones are refused.
+
+## Files
+
+| File | Role |
+|---|---|
+| `app/main.py` | routes, rate limit, notices |
+| `app/store.py` | the database and its limits |
+| `app/pgp.py` | reads fingerprints and recipients out of PGP packets |
+| `app/admin.py` | the database as JSON, for `gpg-inbox` |
+| `app/static/pgp-page.js` | the page's crypto, also run by the tests |
+| `app/package-lock.json` | the one place that names the OpenPGP.js version |
+
+The fingerprint and the key on the page are filled in from `pubkey.asc` at
+start; nothing repeats them by hand.
+
+## Tests
+
+`app/tests/test_gpg.py` runs the real server, the page's crypto code under
+Node, and `gpg-inbox`, against throwaway keys. It is a build input of the home
+generation (`nix/modules/user/gpg-inbox.nix`), so a switch fails when it does.
 
 ## Deploy
 
-```bash
-./deploy.sh
-```
+`mandragora-switch` deploys what it lands; by hand, `./deploy.sh` from master.
 
-Rsyncs `docker-compose.yml` + `app/` to `/home/opc/gpg/` and runs
-`docker compose up -d --build`. Compose-only — no nixos rebuild.
+## Change the key
 
-## Refresh the key
-
-Re-export and overwrite `app/static/pubkey.asc`, then `./deploy.sh`:
+Re-export it, then land the change:
 
 ```bash
 gpg --armor --export E25E6E87B72ED1BD3EA9B33B204CE57CFFFC9063 > app/static/pubkey.asc
 ```
 
-Key `E25E6E87B72ED1BD3EA9B33B204CE57CFFFC9063`. GitHub still publishes the
-lost 2018 key (`921C…`), so never refresh from `github.com/mvrozanti.gpg`.
+The key needs a signing and an encryption subkey, which the tests check. Keep
+the backup current too:
+
+```bash
+gpg --armor --export-secret-keys E25E6E87B72ED1BD3EA9B33B204CE57CFFFC9063 | sss set gpg/identity_key
+```
+
+GitHub still publishes the lost 2018 key (`921C…`), so never refresh from
+`github.com/mvrozanti.gpg`.

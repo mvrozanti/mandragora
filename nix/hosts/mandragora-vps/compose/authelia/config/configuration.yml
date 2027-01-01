@@ -106,7 +106,8 @@ access_control:
                'files.mvr.ac', 'share.mvr.ac', 'btc.mvr.ac', 'voice.mvr.ac',
                'kindle.mvr.ac', 'fly.mvr.ac', 'torrent.mvr.ac',
               'vj.mvr.ac', 'smartdca.mvr.ac', 'ocr.mvr.ac',
-              'watermark.mvr.ac', 'trade.mvr.ac', 'ca.mvr.ac']
+              'watermark.mvr.ac', 'trade.mvr.ac', 'ca.mvr.ac',
+              'gpg.mvr.ac']
       policy: 'two_factor'
 {{- range glob "/config/private-hosts/*" }}
     - domain: {{ secret . | squote }}

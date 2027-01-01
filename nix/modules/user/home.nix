@@ -70,6 +70,7 @@ in
     ./axon.nix
     ./nb-vault-sync.nix
     ./mandragora-vault.nix
+    ./gpg-inbox.nix
     ./vault-search.nix
     ./path-filter.nix
     ./autoclaude.nix
