@@ -8,7 +8,7 @@
   "embeddings": "nomic-embed-text",
   "derived": {
     "muse-glimmer-1.5:30b-iq3": {
-      "from": "hf.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF:IQ3_XXS",
+      "from": "hf.co/Kujirachan/Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-V2-GGUF:IQ3_XXS",
       "renderer": "glimmer-1.5",
       "parser": "glimmer",
       "num_ctx": 131072
