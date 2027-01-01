@@ -274,7 +274,7 @@ def cmd_signin(args) -> int:
 def cmd_prompt(args) -> int:
     proc = subprocess.run(
         [
-            "notify-send", "-a", "Mail", "-u", "critical", "-i", "mail-unread",
+            "notify-send", "-a", "Mail", "-u", "critical", "-t", "0", "-i", "mail-unread",
             "-A", "signin=Sign in",
             "Hotmail sign-in expired",
             "Mail stopped syncing. Click Sign in, or the mail icon in the bar.",

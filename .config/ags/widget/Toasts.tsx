@@ -7,7 +7,11 @@ import NotificationCard from "./NotificationCard"
 import { notifd } from "../lib/notifications"
 
 const MAX = 4
-const TIMEOUT = { [Notifd.Urgency.LOW]: 5000, [Notifd.Urgency.NORMAL]: 8000, [Notifd.Urgency.CRITICAL]: 0 }
+const TIMEOUT = { [Notifd.Urgency.LOW]: 5000, [Notifd.Urgency.NORMAL]: 8000, [Notifd.Urgency.CRITICAL]: 15000 }
+
+// Critical alone says "look", not "answer me": most of those report something already over. One that has to wait for
+// the operator says so itself with an explicit expiry of 0 (`notify-send -u critical -t 0`).
+const stays = (n: Notifd.Notification) => n.urgency === Notifd.Urgency.CRITICAL && n.expireTimeout === 0
 
 export const toastControl = { muted: false, clear: () => {} }
 
@@ -37,8 +41,8 @@ export default function Toasts() {
     if (!t) return
     if (t.timer) GLib.source_remove(t.timer)
     t.timer = 0
+    if (stays(n)) return
     const ms = n.expireTimeout > 0 ? n.expireTimeout : TIMEOUT[n.urgency]
-    if (ms <= 0) return
     t.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
       t.timer = 0
       if (t.hovered) return GLib.SOURCE_REMOVE

@@ -1,4 +1,9 @@
-{ pkgs, inputs, ... }:
+{
+  lib,
+  pkgs,
+  inputs,
+  ...
+}:
 
 let
   astal = inputs.ags.packages.${pkgs.stdenv.hostPlatform.system};
@@ -41,6 +46,23 @@ let
   shell-notif = pkgs.writeShellScriptBin "shell-notif" (
     builtins.readFile ../../../.local/bin/shell-notif.sh
   );
+
+  popupsLeave =
+    pkgs.runCommand "popups-leave-by-themselves"
+      {
+        nativeBuildInputs = [
+          pkgs.python3
+          pkgs.sway-unwrapped
+          pkgs.grim
+          pkgs.dbus
+          pkgs.libnotify
+          pkgs.curl
+          pkgs.jq
+        ];
+        DBUS_SESSION_CONF = "${pkgs.dbus}/share/dbus-1/session.conf";
+        FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+      }
+      "python3 ${../../snippets/test_popups_leave.py} ${mandragora-shell}/bin/mandragora-shell ${../../../.local/bin/mandragora-notify.sh} && touch $out";
 in
 {
   home.packages = [
@@ -48,6 +70,10 @@ in
     shell-popup
     shell-notif
   ];
+
+  # Makes the test a build input of the home generation, so a shell whose
+  # routine pop-ups wait to be closed cannot be switched to.
+  home.extraBuilderCommands = lib.optionalString pkgs.stdenv.hostPlatform.isLinux "test -e ${popupsLeave}";
 
   systemd.user.services.mandragora-shell = {
     Unit = {

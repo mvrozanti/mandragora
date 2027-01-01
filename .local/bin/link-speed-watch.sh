@@ -13,6 +13,6 @@ for dev in /sys/class/net/*; do
   name=${dev##*/}
   seen="$state/$name"
   [ "$(cat "$seen" 2>/dev/null)" = "$changes" ] && continue
-  notify-send -u critical "Ethernet below gigabit" "$name linked at $speed Mb/s: check the cable or the router port"
+  notify-send -u critical -t 0 "Ethernet below gigabit" "$name linked at $speed Mb/s: check the cable or the router port"
   echo "$changes" > "$seen"
 done

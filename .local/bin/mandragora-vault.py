@@ -877,7 +877,7 @@ def clear_held():
 
 def notify(summary, text):
     if shutil.which("notify-send"):
-        subprocess.run(["notify-send", "-a", "mandragora-vault", "-u", "critical", summary, text], capture_output=True)
+        subprocess.run(["notify-send", "-a", "mandragora-vault", "-u", "critical", "-t", "0", summary, text], capture_output=True)
 
 
 def unlinked(line):
