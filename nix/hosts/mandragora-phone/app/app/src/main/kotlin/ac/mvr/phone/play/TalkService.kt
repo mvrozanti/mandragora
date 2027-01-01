@@ -23,7 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-private const val NOTICE_ID = 7003
+private const val NOTICE_ID = 7004
 private const val CHANNEL = "talk"
 private const val ACTION_END = "ac.mvr.phone.play.END_TALK"
 private const val AWAKE_MS = 60 * 60_000L
