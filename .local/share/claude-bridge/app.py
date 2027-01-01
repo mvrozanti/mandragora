@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import math
 import mimetypes
 import random
 import re
@@ -163,6 +164,10 @@ TAIL_REACH = (65536, 1048576)
 COMMANDS_TTL = 300
 COMMAND_ELSEWHERE = re.compile(r"sessions only\)\s*$")
 tail_models: dict[Path, tuple[tuple[int, int], str | None]] = {}
+tail_answers: dict[Path, tuple[tuple[int, int], tuple[str, float] | None]] = {}
+# What Claude Code calls an answer refused because the plan, the credits or the balance ran out. A 429 without one of
+# these is a server asking to slow down, which passes by itself in seconds.
+SPENT_ERRORS = {"usage_limit_reached", "model_requires_usage_credits"}
 CLAUDE_CREDENTIALS = HOME / ".claude" / ".credentials.json"
 CLAUDE_USAGE_URL = os.environ.get("CLAUDE_BRIDGE_CLAUDE_USAGE_URL", "https://api.anthropic.com/api/oauth/usage")
 DEEPSEEK_BALANCE_URL = os.environ.get("CLAUDE_BRIDGE_DEEPSEEK_BALANCE_URL", "https://api.deepseek.com/user/balance")
@@ -385,17 +390,75 @@ def tail_model(path: Path) -> str | None:
     known = tail_models.get(path)
     if known is not None and known[0] == key:
         return known[1]
-    model = None
-    with path.open("rb") as handle:
-        for reach in TAIL_REACH:
-            handle.seek(max(0, stat.st_size - reach))
-            model = assistant_model(handle.read())
-            if model is not None or stat.st_size <= reach:
-                break
+    model = read_tail(path, stat.st_size, assistant_model)
     if model is None and known is not None:
         model = known[1]
     tail_models[path] = (key, model)
     return model
+
+
+def read_tail[T](path: Path, size: int, find: Callable[[bytes], T | None]) -> T | None:
+    with path.open("rb") as handle:
+        for reach in TAIL_REACH:
+            handle.seek(max(0, size - reach))
+            found = find(handle.read())
+            if found is not None or size <= reach:
+                return found
+    return None
+
+
+def spent_until(record: dict) -> float:
+    """When the tokens that ran out come back, in seconds: infinity if nobody says when, 0 if this answer was not refused for that."""
+    if not record.get("isApiErrorMessage"):
+        return 0.0
+    quota = record.get("quotaLimits")
+    quota = quota if isinstance(quota, dict) else {}
+    if quota.get("status") != "rejected" and record.get("apiError") not in SPENT_ERRORS and record.get("error") != "billing_error" and record.get("apiErrorStatus") != 402:
+        return 0.0
+    resets = quota.get("resetsAt")
+    return float(resets) if isinstance(resets, (int, float)) else math.inf
+
+
+def last_answer(data: bytes) -> tuple[str, float] | None:
+    for raw in reversed(data.split(b"\n")):
+        if b'"assistant"' not in raw:
+            continue
+        try:
+            record = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(record, dict) and record.get("type") == "assistant" and not record.get("isSidechain") and not record.get("teamName"):
+            return str(record.get("uuid")), spent_until(record)
+    return None
+
+
+def tail_answer(path: Path) -> tuple[str, float] | None:
+    try:
+        stat = path.stat()
+        key = (stat.st_size, stat.st_mtime_ns)
+        known = tail_answers.get(path)
+        if known is not None and known[0] == key:
+            return known[1]
+        answer = read_tail(path, stat.st_size, last_answer)
+    except OSError:
+        return None
+    if answer is None and known is not None:
+        answer = known[1]
+    tail_answers[path] = (key, answer)
+    return answer
+
+
+def out_of_tokens(live: dict[str, dict], now: float) -> dict[str, str]:
+    """The open sessions whose last answer was refused by a limit that still holds, each with the id of that refusal."""
+    found = {}
+    for sid, info in live.items():
+        if info.get("status") == "busy":
+            continue
+        path = next(TRANSCRIPTS.glob(f"*/{sid}.jsonl"), None)
+        answer = tail_answer(path) if path is not None else None
+        if answer is not None and answer[1] > now:
+            found[sid] = answer[0]
+    return found
 
 
 def transcript_models(sids: list[str]) -> dict[str, str]:
@@ -778,6 +841,7 @@ class Bridge:
         self.asks: dict[str, Ask] = {}
         self.screens: dict[str, dict] = {}
         self.background: dict[str, list[str]] = {}
+        self.spent: dict[str, str] = {}
         self.misses: dict[str, int] = {}
         self.choices: dict[str, dict] = read_state(CHOICES_FILE)
         self.rewound: dict[str, dict] = read_state(REWOUND_FILE)
@@ -946,8 +1010,9 @@ class Bridge:
             if ask.payload.get("sessionID") in result:
                 result[ask.payload["sessionID"]] = {"type": "busy", "message": "waiting"}
         for sid, live in self.live_sessions().items():
-            if live.get("status") in ("busy", "waiting"):
-                result[sid] = {"type": "busy", "message": live.get("status")}
+            state = live_status(live, sid in self.spent)
+            if state != {"type": "idle"}:
+                result[sid] = state
         return result
 
     def env_for(self, provider: str, model: str) -> dict[str, str]:
@@ -3559,9 +3624,10 @@ def hot_transcripts(now: float) -> dict[str, Path]:
     return found
 
 
-def live_status(live: dict) -> dict:
+def live_status(live: dict, spent: bool = False) -> dict:
     status = live.get("status")
-    return {"type": "busy", "message": status} if status in ("busy", "waiting") else {"type": "idle"}
+    state: dict = {"type": "busy", "message": status} if status in ("busy", "waiting") else {"type": "idle"}
+    return state | {"limited": True} if spent and status != "busy" else state
 
 
 def rescan_due(now: float, scanned: float, live: dict[str, dict], paths: dict[str, Path]) -> bool:
@@ -3607,9 +3673,12 @@ async def watch_outside(bridge) -> None:
                 await bridge.sync_background(live)
                 looked = now
             await bridge.tend_turns(live)
+            bridge.spent = await asyncio.to_thread(out_of_tokens, live, now)
             for sid, info in live.items():
-                state = live_status(info)
-                mark = f"{state['type']}:{state.get('message') or ''}"
+                state = live_status(info, sid in bridge.spent)
+                # The refusal's id is in the mark because a second refusal can come and go between two looks, and the
+                # phone, which was told "busy" when it sent the prompt, has to hear that the session stopped again.
+                mark = f"{state['type']}:{state.get('message') or ''}{bridge.spent.get(sid, '') if 'limited' in state else ''}"
                 if statuses.get(sid) != mark:
                     statuses[sid] = mark
                     bridge.bus.emit("session.status", {"sessionID": sid, "status": state})

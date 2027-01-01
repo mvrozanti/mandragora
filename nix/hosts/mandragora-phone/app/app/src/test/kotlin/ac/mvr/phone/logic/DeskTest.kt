@@ -78,6 +78,17 @@ class DeskTest {
     }
 
     @Test
+    fun theLightIsYellowWhileTheTokensAreOut() {
+        val closed = CodeSession(id = "s")
+        val open = closed.copy(live = LiveInfo(status = "idle"))
+        assertEquals(Light.LIMITED, light(open, CodeStatus(limited = true)))
+        assertEquals(Light.LIMITED, light(open, CodeStatus(type = "busy", message = "waiting", limited = true)))
+        assertEquals(Light.BUSY, light(open, CodeStatus(type = "busy")))
+        assertEquals(Light.OPEN, light(open, null))
+        assertEquals(Light.OFF, light(closed, null))
+    }
+
+    @Test
     fun backgroundTasksReadAsOneLineOnlyWhenSomethingRuns() {
         val open = CodeSession(id = "s", live = LiveInfo(status = "idle", background = listOf("2 shells", "1 monitor")))
         assertEquals("2 shells, 1 monitor", inBackground(open))

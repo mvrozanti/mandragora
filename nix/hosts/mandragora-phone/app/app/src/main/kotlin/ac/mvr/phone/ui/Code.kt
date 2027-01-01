@@ -1,6 +1,7 @@
 package ac.mvr.phone.ui
 
 import ac.mvr.phone.logic.BoxButton
+import ac.mvr.phone.logic.Light
 import ac.mvr.phone.logic.DictationPhase
 import ac.mvr.phone.logic.boxButton
 import ac.mvr.phone.logic.ABORTED
@@ -18,6 +19,7 @@ import ac.mvr.phone.logic.ShownEntry
 import ac.mvr.phone.logic.Stops
 import ac.mvr.phone.logic.active
 import ac.mvr.phone.logic.inBackground
+import ac.mvr.phone.logic.light
 import ac.mvr.phone.logic.said
 import ac.mvr.phone.logic.Said
 import ac.mvr.phone.logic.heldActions
@@ -237,7 +239,7 @@ internal fun Chip(text: String, tone: Color, onTone: Color, enabled: Boolean = t
 private fun CodeModel.maker(): Maker? = makerOf(backend, providerID, modelID)
 
 @Composable
-private fun SessionDot(open: Boolean, busy: Boolean) {
+private fun SessionDot(light: Light) {
     val scheme = MaterialTheme.colorScheme
     val pulse by rememberInfiniteTransition(label = "dot").animateFloat(
         initialValue = 1f,
@@ -245,17 +247,18 @@ private fun SessionDot(open: Boolean, busy: Boolean) {
         animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
         label = "dot",
     )
-    val color = when {
-        busy -> scheme.primary.copy(alpha = pulse)
-        open -> Color(0xFF4EC17D)
-        else -> Color.Transparent
+    val color = when (light) {
+        Light.LIMITED -> Color(0xFFF2C94C)
+        Light.BUSY -> scheme.primary.copy(alpha = pulse)
+        Light.OPEN -> Color(0xFF4EC17D)
+        Light.OFF -> Color.Transparent
     }
     Box(
         modifier = Modifier
             .size(8.dp)
             .clip(CircleShape)
             .background(color)
-            .border(1.dp, if (busy || open) Color.Transparent else scheme.outlineVariant, CircleShape),
+            .border(1.dp, if (light == Light.OFF) scheme.outlineVariant else Color.Transparent, CircleShape),
     )
 }
 
@@ -332,7 +335,6 @@ private fun SessionRow(
 @Composable
 private fun SessionLine(session: CodeSession, status: CodeStatus?, selected: Boolean, onTap: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val busy = status?.type == "busy"
     val waiting = status?.message == "waiting"
     Row(
         modifier = Modifier
@@ -344,7 +346,7 @@ private fun SessionLine(session: CodeSession, status: CodeStatus?, selected: Boo
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SessionDot(open = session.live != null, busy = busy)
+        SessionDot(light(session, status))
         MakerMark(makerOf(session.backend, session.providerID, session.modelID))
         Column(modifier = Modifier.weight(1f)) {
             Text(

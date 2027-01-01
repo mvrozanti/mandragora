@@ -2,6 +2,7 @@ package ac.mvr.phone.lockout
 
 import android.app.Application
 import androidx.compose.ui.test.junit4.createComposeRule
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -40,6 +41,23 @@ class OpenSessionsTest {
         desk.answers["/project"] = folders.mapIndexed { n, dir -> """{"id": "$dir", "worktree": "$dir", "time": {"updated": ${100 - n}}}""" }.joinToString(",", "[", "]")
         desk.answers["/session?limit=1"] = folders.joinToString(",", "[", "]") { session(it.substringAfterLast('/'), it) }
         assertEquals((1..9).map { "p$it" }.toSet(), listed(emptySet()))
+    }
+
+    @Test
+    fun aSessionOutOfTokensSaysSoOnTheListAndInTheStream() {
+        val dir = "/home/m/Projects/x"
+        desk.answers["/project"] = """[{"id": "$dir", "worktree": "$dir"}]"""
+        desk.answers["/session"] = "[${session("polled", dir)}, ${session("told", dir)}, ${session("back", dir)}]"
+        desk.answers["/session/status"] = """{"polled": {"type": "idle", "limited": true}, "back": {"type": "idle", "limited": true}}"""
+        desk.answers["/event"] = listOf("told" to """{"type": "idle", "limited": true}""", "back" to """{"type": "idle"}""").joinToString("") { (id, status) ->
+            """data: {"type": "session.status", "properties": {"sessionID": "$id", "status": $status}}""" + "\n\n"
+        }
+        val phone = Phone(rule, desk)
+        runBlocking { phone.store.code.refresh() }
+        val watching = phone.store.scope.launch { phone.store.code.watchList() }
+        phone.within(5, "both were heard") { phone.store.code.statuses.value.keys == setOf("polled", "told") }
+        watching.cancel()
+        assertEquals(setOf(true), phone.store.code.statuses.value.values.map { it.limited }.toSet())
     }
 
     @Test

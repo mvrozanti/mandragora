@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -523,6 +524,103 @@ def test_transcript_models_read_tails_and_remember_them(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "TAIL_REACH", (64,))
     assert app.transcript_models(["s1"]) == {"s1": "cc-gptoss"}
     assert app.tail_model(folder / "gone.jsonl") is None
+
+
+def refusal(uid: str, resets: float | None, **other) -> str:
+    """A limit refusal as Claude Code 2.1.358 writes it."""
+    line = {
+        "type": "assistant", "uuid": uid, "isSidechain": False, "isApiErrorMessage": True, "error": "rate_limit", "apiErrorStatus": 429, "apiError": "usage_limit_reached",
+        "quotaLimits": {"status": "rejected", "resetsAt": resets, "rateLimitType": "five_hour"},
+        "message": {"role": "assistant", "model": "<synthetic>", "content": [{"type": "text", "text": "You've hit your 5-hour limit · resets 2:40pm (America/Sao_Paulo)"}]},
+    }
+    return json.dumps(line | other)
+
+
+@pytest.mark.parametrize(("other", "until"), [
+    ({}, 2000.0),
+    ({"apiError": None}, 2000.0),
+    ({"apiError": "model_requires_usage_credits", "quotaLimits": None}, math.inf),
+    ({"apiError": None, "quotaLimits": None, "error": "unknown", "apiErrorStatus": 402}, math.inf),
+    ({"apiError": None, "quotaLimits": None, "error": "billing_error", "apiErrorStatus": 400}, math.inf),
+    ({"apiError": None, "quotaLimits": None}, 0.0),
+    ({"apiError": None, "quotaLimits": None, "error": "server_error", "apiErrorStatus": None}, 0.0),
+    ({"isApiErrorMessage": False}, 0.0),
+])
+def test_only_running_out_of_tokens_counts_as_a_limit(other, until):
+    assert app.spent_until(json.loads(refusal("r", 2000, **other))) == until
+
+
+def test_a_session_is_out_of_tokens_until_the_reset_or_its_next_answer(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "TRANSCRIPTS", tmp_path)
+    monkeypatch.setattr(app, "tail_answers", {})
+    folder = tmp_path / "-home-m"
+    folder.mkdir()
+    said = folder / "s.jsonl"
+    live = {"s": {"status": "idle"}, "unsaid": {"status": "idle"}}
+
+    def write(*lines):
+        with said.open("a", encoding="utf-8") as handle:
+            handle.write("".join(line + "\n" for line in lines))
+
+    write(transcript_line("assistant", "claude-opus-5-6"))
+    assert app.out_of_tokens(live, 1000) == {}
+    write(refusal("r1", 2000), transcript_line("user"), transcript_line("assistant", "claude-haiku-5-5", sidechain=True))
+    assert app.out_of_tokens(live, 1000) == {"s": "r1"}
+    assert app.out_of_tokens({"s": {"status": "waiting"}}, 1000) == {"s": "r1"}
+    assert app.out_of_tokens({"s": {"status": "busy"}}, 1000) == {}
+    assert app.out_of_tokens(live, 2000) == {}
+    write(refusal("r2", 2000))
+    assert app.out_of_tokens(live, 1000) == {"s": "r2"}
+    write(transcript_line("assistant", "claude-opus-5-6"))
+    assert app.out_of_tokens(live, 1000) == {}
+
+
+def test_the_phone_hears_when_a_session_runs_out_of_tokens_and_when_it_is_back(monkeypatch):
+    live = {"s": {"status": "idle", "pid": 1}}
+    spent: dict[str, str] = {}
+    monkeypatch.setattr(app, "WATCH_SECONDS", 0.01)
+    monkeypatch.setattr(app, "hot_transcripts", lambda now: {})
+    monkeypatch.setattr(app, "out_of_tokens", lambda live, now: dict(spent))
+
+    async def nothing(*args):
+        return None
+
+    async def scenario():
+        bridge = app.Bridge()
+        monkeypatch.setattr(bridge, "live_sessions", lambda: live)
+        for name in ("sync_background", "tend_turns", "sync_screen"):
+            monkeypatch.setattr(bridge, name, nothing)
+        heard = bridge.bus.subscribe()
+        watcher = asyncio.create_task(app.watch_outside(bridge))
+
+        async def told():
+            async with asyncio.timeout(2):
+                return (await heard.get())["properties"]["status"]
+
+        try:
+            assert await told() == {"type": "idle"}
+            assert bridge.statuses() == {}
+            spent["s"] = "r1"
+            assert await told() == {"type": "idle", "limited": True}
+            assert bridge.statuses() == {"s": {"type": "idle", "limited": True}}
+            spent["s"] = "r2"
+            assert await told() == {"type": "idle", "limited": True}
+            live["s"]["status"] = "waiting"
+            assert await told() == {"type": "busy", "message": "waiting", "limited": True}
+            live["s"]["status"] = "busy"
+            assert await told() == {"type": "busy", "message": "busy"}
+            spent.clear()
+            live["s"]["status"] = "idle"
+            assert await told() == {"type": "idle"}
+            spent["s"] = "r3"
+            assert await told() == {"type": "idle", "limited": True}
+            live.clear()
+            assert await told() == {"type": "idle"}
+            assert heard.empty()
+        finally:
+            watcher.cancel()
+
+    asyncio.run(scenario())
 
 
 def record(uid: str, parent: str | None, kind: str, content, source: str | None = None) -> str:

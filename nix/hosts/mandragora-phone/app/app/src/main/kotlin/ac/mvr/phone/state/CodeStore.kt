@@ -119,7 +119,7 @@ class CodeStore(private val store: Store) {
 
     private fun tell(sessionID: String, status: CodeStatus?) {
         statusTold[sessionID] = ++statusTurn
-        statusFlow.value = if (status == null || status.type == "idle") statusFlow.value - sessionID else statusFlow.value + (sessionID to status)
+        statusFlow.value = if (status == null || (status.type == "idle" && !status.limited)) statusFlow.value - sessionID else statusFlow.value + (sessionID to status)
     }
 
     private val projectsFlow = MutableStateFlow<List<CodeProject>>(emptyList())

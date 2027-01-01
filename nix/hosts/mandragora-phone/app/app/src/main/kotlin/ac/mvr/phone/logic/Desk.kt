@@ -7,6 +7,15 @@ import ac.mvr.phone.net.DesktopMedia
 fun active(session: CodeSession, status: CodeStatus?): Boolean =
     session.live != null || status?.type == "busy" || status?.message == "waiting"
 
+enum class Light { LIMITED, BUSY, OPEN, OFF }
+
+fun light(session: CodeSession, status: CodeStatus?): Light = when {
+    status?.limited == true -> Light.LIMITED
+    status?.type == "busy" -> Light.BUSY
+    session.live != null -> Light.OPEN
+    else -> Light.OFF
+}
+
 fun inBackground(session: CodeSession?): String? =
     session?.live?.background?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }?.joinToString(", ")
 

@@ -61,7 +61,7 @@ data class CodeProject(val id: String, val worktree: String, val name: String? =
 }
 
 @Serializable
-data class CodeStatus(val type: String = "idle", val message: String? = null)
+data class CodeStatus(val type: String = "idle", val message: String? = null, val limited: Boolean = false)
 
 @Serializable
 data class ToolState(
