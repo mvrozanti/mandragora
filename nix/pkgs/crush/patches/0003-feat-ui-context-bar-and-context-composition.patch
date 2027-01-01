@@ -1,0 +1,629 @@
+From 88b4af71324f88d36189b58c65cddb106f15fa8b Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Fri, 1 Jan 2027 17:50:27 -0300
+Subject: [PATCH] feat(ui): context bar and /context composition view
+
+The sidebar gains a progress bar under the model line, toggled by
+tui.context_bar (off by default), colored by usage and clamped at
+100%. /context renders a stacked bar and per-bucket rows for what
+fills the window, estimated from the session transcript, beside the
+measured last-request figure.
+
+Co-Authored-By: Crush
+---
+ internal/config/config.go                     |   8 +
+ internal/ui/chat/context_report.go            | 149 ++++++++++++++++++
+ internal/ui/chat/context_report_test.go       |  34 ++++
+ internal/ui/common/elements.go                |  66 ++++++--
+ .../ui/common/elements_context_bar_test.go    |  37 +++++
+ internal/ui/model/context.go                  | 112 +++++++++++++
+ internal/ui/model/context_test.go             |  48 ++++++
+ internal/ui/model/sidebar.go                  |   1 +
+ internal/ui/model/ui.go                       |   8 +
+ internal/ui/styles/quickstyle.go              |   4 +
+ internal/ui/styles/styles.go                  |   4 +
+ 11 files changed, 459 insertions(+), 12 deletions(-)
+ create mode 100644 internal/ui/chat/context_report.go
+ create mode 100644 internal/ui/chat/context_report_test.go
+ create mode 100644 internal/ui/common/elements_context_bar_test.go
+ create mode 100644 internal/ui/model/context.go
+ create mode 100644 internal/ui/model/context_test.go
+
+diff --git a/internal/config/config.go b/internal/config/config.go
+index b17dbacf8..16affd7d3 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -420,6 +420,14 @@ type TUIOptions struct {
+ 	ExitBanner  ExitBanner      `json:"exit_banner,omitempty" jsonschema:"description=Exit banner style after quitting Crush,enum=default,enum=compact,enum=none,default=default"`
+ 	Timestamps  TimestampFormat `json:"timestamps,omitempty" jsonschema:"description=Completion timestamp format. Off hides the timestamp.,enum=12h,enum=24h,enum=off,default=24h"`
+ 	Images      *bool           `json:"images,omitempty" jsonschema:"description=Show pictures the agent views in the TUI. Terminals without graphics support get colored half blocks,default=true"`
++	ContextBar  *bool           `json:"context_bar,omitempty" jsonschema:"description=Show a progress bar under the model line in the sidebar, showing how full the context window is,default=false"`
++}
++
++// ContextBarEnabled reports whether the sidebar draws the context bar. The
++// nil receiver and the unset pointer both mean off, so the bar stays hidden
++// until explicitly switched on.
++func (t *TUIOptions) ContextBarEnabled() bool {
++	return t != nil && t.ContextBar != nil && *t.ContextBar
+ }
+ 
+ // IsTransparent reports whether the TUI draws a transparent background. The
+diff --git a/internal/ui/chat/context_report.go b/internal/ui/chat/context_report.go
+new file mode 100644
+index 000000000..4b8e8f396
+--- /dev/null
++++ b/internal/ui/chat/context_report.go
+@@ -0,0 +1,149 @@
++package chat
++
++import (
++	"fmt"
++	"strings"
++
++	"charm.land/lipgloss/v2"
++	"github.com/charmbracelet/crush/internal/ui/common"
++	"github.com/charmbracelet/x/ansi"
++	"github.com/charmbracelet/crush/internal/ui/list"
++	"github.com/charmbracelet/crush/internal/ui/styles"
++)
++
++// ContextReport is the data behind the /context view: what fills the
++// window, split by kind of content, plus the measured last-request
++// figure beside the estimate.
++type ContextReport struct {
++	Model          string
++	Window         int64
++	Measured       int64
++	Estimated      int64
++	EstimatedUsage bool
++	Buckets        []Bucket
++}
++
++// Bucket is one kind of content in the context breakdown.
++type Bucket struct {
++	Name   string
++	Tokens int64
++}
++
++// ContextReportItem renders a stacked bar of the buckets followed by
++// one row per bucket, so the shape of the context reads before the
++// numbers do.
++type ContextReportItem struct {
++	*list.Versioned
++	*cachedMessageItem
++
++	sty    *styles.Styles
++	report ContextReport
++	id     string
++}
++
++func NewContextReportItem(sty *styles.Styles, report ContextReport) MessageItem {
++	return &ContextReportItem{
++		Versioned:         list.NewVersioned(),
++		cachedMessageItem: &cachedMessageItem{},
++		sty:              sty,
++		report:           report,
++		id:              fmt.Sprintf("context:%d", report.Estimated),
++	}
++}
++
++func (c *ContextReportItem) ID() string { return c.id }
++
++func (c *ContextReportItem) RawRender(width int) string {
++	innerWidth := max(0, width-MessageLeftPaddingTotal)
++	content, _, ok := c.getCachedRender(innerWidth)
++	if !ok {
++		content = c.renderContent(innerWidth)
++		height := lipgloss.Height(content)
++		c.setCachedRender(content, innerWidth, height)
++	}
++	return content
++}
++
++func (c *ContextReportItem) Render(width int) string {
++	if cached, ok := c.getCachedPrefixedRender(width, 0); ok {
++		return cached
++	}
++	prefix := c.sty.Messages.SectionHeader.Render()
++	out := prefixLines(c.RawRender(width), prefix)
++	c.setCachedPrefixedRender(out, width, 0)
++	return out
++}
++
++var bucketGlyphs = []string{"▓", "▒", "░", "█", "▮", "▯"}
++
++func (c *ContextReportItem) renderContent(width int) string {
++	barWidth := min(60, max(8, width-4))
++	var b strings.Builder
++	title := "Context"
++	if c.report.Model != "" {
++		title += " · " + c.report.Model
++	}
++	b.WriteString(c.sty.Messages.AssistantInfoModel.Render(title))
++	b.WriteString("\n")
++
++	// Stacked bar: one glyph per bucket, sized by its share of the
++	// estimated total, with the free remainder in the empty style.
++	bar := ""
++	for i, bucket := range c.report.Buckets {
++		if c.report.Estimated <= 0 || bucket.Tokens <= 0 {
++			continue
++		}
++		cells := int(float64(barWidth) * float64(bucket.Tokens) / float64(c.report.Estimated))
++		if cells == 0 {
++			cells = 1
++		}
++		bar += bucketStyle(c.sty, i).Render(strings.Repeat(bucketGlyphs[i%len(bucketGlyphs)], cells))
++	}
++	if bar == "" {
++		bar = c.sty.ModelInfo.ContextBarEmpty.Render(strings.Repeat("░", barWidth))
++	}
++	if lipgloss.Width(bar) > barWidth {
++		bar = ansi.Truncate(bar, barWidth, "…")
++	}
++	b.WriteString(bar)
++	b.WriteString("\n")
++
++	for i, bucket := range c.report.Buckets {
++		if bucket.Tokens == 0 {
++			continue
++		}
++		share := ""
++		if c.report.Estimated > 0 {
++			share = fmt.Sprintf("%d%%", int(float64(bucket.Tokens)*100/float64(c.report.Estimated)))
++		}
++		row := fmt.Sprintf("%s %s %s %s", bucketStyle(c.sty, i).Render(bucketGlyphs[i%len(bucketGlyphs)]),
++			bucket.Name, c.sty.ModelInfo.TokenCount.Render(common.FormatTokens(bucket.Tokens)), share)
++		b.WriteString(row)
++		b.WriteString("\n")
++	}
++
++	summary := ""
++	if c.report.Window > 0 {
++		summary = fmt.Sprintf("%s of %s window", common.FormatTokens(c.report.Estimated), common.FormatTokens(c.report.Window))
++	}
++	if c.report.Measured > 0 {
++		summary += fmt.Sprintf(" · last request %s", common.FormatTokens(c.report.Measured))
++	}
++	if summary != "" {
++		b.WriteString(c.sty.ModelInfo.TokenPercentage.Render(summary))
++	}
++	return strings.TrimRight(b.String(), "\n")
++}
++
++func bucketStyle(sty *styles.Styles, i int) lipgloss.Style {
++	switch i % 6 {
++	case 0:
++		return sty.ModelInfo.ContextBarFill
++	case 1:
++		return sty.ModelInfo.ContextBarWarn
++	case 2:
++		return sty.ModelInfo.HypercreditIcon
++	default:
++		return sty.ModelInfo.TokenPercentage
++	}
++}
+diff --git a/internal/ui/chat/context_report_test.go b/internal/ui/chat/context_report_test.go
+new file mode 100644
+index 000000000..62eacd55c
+--- /dev/null
++++ b/internal/ui/chat/context_report_test.go
+@@ -0,0 +1,34 @@
++package chat
++
++import (
++	"testing"
++
++	"github.com/charmbracelet/crush/internal/ui/styles"
++	"github.com/charmbracelet/x/ansi"
++	"github.com/stretchr/testify/require"
++)
++
++func TestContextReportRendersBuckets(t *testing.T) {
++	t.Parallel()
++
++	sty := styles.CharmtonePantera()
++	item := NewContextReportItem(&sty, ContextReport{
++		Model:    "test-model",
++		Window:   200_000,
++		Measured: 12_000,
++		Estimated: 10_000,
++		Buckets: []Bucket{
++			{Name: "user prompts", Tokens: 4_000},
++			{Name: "tool results", Tokens: 5_000},
++			{Name: "reasoning", Tokens: 1_000},
++		},
++	})
++
++	plain := ansi.Strip(item.RawRender(80))
++	require.Contains(t, plain, "Context · test-model")
++	require.Contains(t, plain, "user prompts")
++	require.Contains(t, plain, "tool results")
++	require.Contains(t, plain, "reasoning")
++	require.Contains(t, plain, "10K of 200K window")
++	require.Contains(t, plain, "last request 12K")
++}
+diff --git a/internal/ui/common/elements.go b/internal/ui/common/elements.go
+index fac7d2e0b..7d54b3bf8 100644
+--- a/internal/ui/common/elements.go
++++ b/internal/ui/common/elements.go
+@@ -62,6 +62,7 @@ type ModelContextInfo struct {
+ 	ModelContext   int64
+ 	Cost           float64
+ 	EstimatedUsage bool
++	ShowBar        bool
+ }
+ 
+ // ModelInfo renders model information including name, provider, reasoning
+@@ -102,6 +103,9 @@ func ModelInfo(t *styles.Styles, modelName, providerName, reasoningInfo string,
+ 	if context != nil {
+ 		formattedInfo := formatTokensAndCost(t, context.ContextUsed, context.ModelContext, context.Cost, context.EstimatedUsage)
+ 		parts = append(parts, lipgloss.NewStyle().PaddingLeft(2).Render(formattedInfo))
++		if context.ShowBar && context.ModelContext > 0 {
++			parts = append(parts, lipgloss.NewStyle().PaddingLeft(2).Render(ContextBar(t, context.ContextUsed, context.ModelContext, context.EstimatedUsage, width-2)))
++		}
+ 	}
+ 
+ 	if providerName == hyper.DisplayName && hyperCredits != nil {
+@@ -125,25 +129,63 @@ func ModelInfo(t *styles.Styles, modelName, providerName, reasoningInfo string,
+ 	)
+ }
+ 
+-// formatTokensAndCost formats token usage and cost with appropriate units
+-// (K/M) and percentage of context window.
+-func formatTokensAndCost(t *styles.Styles, tokens, contextWindow int64, cost float64, estimated bool) string {
+-	var formattedTokens string
++// ContextBar renders a half-block progress bar for how full the context
++// window is, with its percentage label. The fill turns warning once the
++// window is 80% full, matching the warning flag formatTokensAndCost adds.
++func ContextBar(t *styles.Styles, used, window int64, estimated bool, width int) string {
++	if window <= 0 || width <= 0 {
++		return ""
++	}
++	barWidth := width - 8
++	if barWidth < 4 {
++		barWidth = 4
++	}
++	percentage := float64(used) / float64(window) * 100
++	if percentage > 100 {
++		percentage = 100
++	}
++	filled := int(float64(barWidth) * percentage / 100)
++	if used > 0 && filled == 0 {
++		filled = 1
++	}
++	label := fmt.Sprintf("%d%%", int(percentage))
++	if estimated {
++		label = "~" + label
++	}
++	fillStyle := t.ModelInfo.ContextBarFill
++	if percentage >= 80 {
++		fillStyle = t.ModelInfo.ContextBarWarn
++	}
++	bar := fillStyle.Render(strings.Repeat("█", filled)) + t.ModelInfo.ContextBarEmpty.Render(strings.Repeat("░", barWidth-filled))
++	return fmt.Sprintf("%s %s", bar, t.ModelInfo.ContextBarLabel.Render(label))
++}
++
++// FormatTokens formats a token count with K/M units, matching
++// formatTokensAndCost's rendering.
++func FormatTokens(tokens int64) string {
++	formatted := ""
+ 	switch {
+ 	case tokens >= 1_000_000:
+-		formattedTokens = fmt.Sprintf("%.1fM", float64(tokens)/1_000_000)
++		formatted = fmt.Sprintf("%.1fM", float64(tokens)/1_000_000)
+ 	case tokens >= 1_000:
+-		formattedTokens = fmt.Sprintf("%.1fK", float64(tokens)/1_000)
++		formatted = fmt.Sprintf("%.1fK", float64(tokens)/1_000)
+ 	default:
+-		formattedTokens = fmt.Sprintf("%d", tokens)
++		formatted = fmt.Sprintf("%d", tokens)
+ 	}
+-
+-	if strings.HasSuffix(formattedTokens, ".0K") {
+-		formattedTokens = strings.Replace(formattedTokens, ".0K", "K", 1)
++	if strings.HasSuffix(formatted, ".0K") {
++		formatted = strings.Replace(formatted, ".0K", "K", 1)
+ 	}
+-	if strings.HasSuffix(formattedTokens, ".0M") {
+-		formattedTokens = strings.Replace(formattedTokens, ".0M", "M", 1)
++	if strings.HasSuffix(formatted, ".0M") {
++		formatted = strings.Replace(formatted, ".0M", "M", 1)
+ 	}
++	return formatted
++}
++
++// formatTokensAndCost formats token usage and cost with appropriate units
++// (K/M) and percentage of context window.
++func formatTokensAndCost(t *styles.Styles, tokens, contextWindow int64, cost float64, estimated bool) string {
++	var formattedTokens string
++	formattedTokens = FormatTokens(tokens)
+ 
+ 	var percentage float64
+ 	if contextWindow > 0 {
+diff --git a/internal/ui/common/elements_context_bar_test.go b/internal/ui/common/elements_context_bar_test.go
+new file mode 100644
+index 000000000..d2c1743cf
+--- /dev/null
++++ b/internal/ui/common/elements_context_bar_test.go
+@@ -0,0 +1,37 @@
++package common
++
++import (
++	"strings"
++	"testing"
++
++	"github.com/charmbracelet/crush/internal/ui/styles"
++	"github.com/charmbracelet/x/ansi"
++	"github.com/stretchr/testify/require"
++)
++
++func TestContextBarClampsAndWarns(t *testing.T) {
++	t.Parallel()
++
++	sty := styles.CharmtonePantera()
++
++	low := ansi.Strip(ContextBar(&sty, 420, 1000, false, 40))
++	require.Contains(t, low, "42%")
++	require.Equal(t, 13, countGlyph(low, "█"))
++	require.Equal(t, 19, countGlyph(low, "░"))
++
++	high := ansi.Strip(ContextBar(&sty, 850, 1000, false, 40))
++	require.Contains(t, high, "85%")
++	require.Equal(t, 27, countGlyph(high, "█"))
++
++	over := ansi.Strip(ContextBar(&sty, 1200, 1000, false, 40))
++	require.Contains(t, over, "100%")
++	require.Equal(t, 32, countGlyph(over, "█"))
++	require.Equal(t, 0, countGlyph(over, "░"))
++
++	est := ansi.Strip(ContextBar(&sty, 420, 1000, true, 40))
++	require.Contains(t, est, "~42%")
++}
++
++func countGlyph(s, glyph string) int {
++	return strings.Count(s, glyph)
++}
+diff --git a/internal/ui/model/context.go b/internal/ui/model/context.go
+new file mode 100644
+index 000000000..f50a1bcff
+--- /dev/null
++++ b/internal/ui/model/context.go
+@@ -0,0 +1,112 @@
++package model
++
++import (
++	"context"
++	"fmt"
++
++	tea "charm.land/bubbletea/v2"
++	"github.com/charmbracelet/crush/internal/compaction"
++	"github.com/charmbracelet/crush/internal/message"
++	"github.com/charmbracelet/crush/internal/ui/chat"
++	"github.com/charmbracelet/crush/internal/ui/util"
++)
++
++// contextReportMsg carries the rendered /context report to the chat.
++type contextReportMsg struct {
++	report chat.MessageItem
++}
++
++// contextBreakdown buckets the session's messages by what kind of content
++// they hold, estimating each bucket with compaction.Estimate. Roles are
++// counted by the kind of part they carry: an assistant message with tool
++// calls counts as tool calls, a tool message counts as tool results, and
++// reasoning counts separately so thinking shows up on its own.
++func contextBreakdown(msgs []message.Message) []chat.Bucket {
++	buckets := []chat.Bucket{
++		{Name: "user prompts", Tokens: 0},
++		{Name: "assistant replies", Tokens: 0},
++		{Name: "tool calls", Tokens: 0},
++		{Name: "tool results", Tokens: 0},
++		{Name: "reasoning", Tokens: 0},
++		{Name: "other", Tokens: 0},
++	}
++	byName := func(name string) *chat.Bucket {
++		for i := range buckets {
++			if buckets[i].Name == name {
++				return &buckets[i]
++			}
++		}
++		return nil
++	}
++	for _, m := range msgs {
++		if len(m.Parts) == 0 {
++			continue
++		}
++		if m.Role == message.Tool {
++			for _, p := range m.Parts {
++				if _, ok := p.(message.ToolResult); ok {
++					byName("tool results").Tokens += compaction.Estimate(m)
++					break
++				}
++			}
++			continue
++		}
++		if m.Role == message.Assistant && len(m.ToolCalls()) > 0 {
++			byName("tool calls").Tokens += compaction.Estimate(m)
++			continue
++		}
++		var thinking int64
++		var rest int64
++		for _, p := range m.Parts {
++			if rc, ok := p.(message.ReasoningContent); ok && rc.Thinking != "" {
++				thinking += compaction.Tokens(rc.Thinking)
++			} else {
++				rest += compaction.Estimate(message.Message{Parts: []message.ContentPart{p}})
++			}
++		}
++		if m.Role == message.User {
++			byName("user prompts").Tokens += rest
++		} else if m.Role == message.Assistant {
++			byName("assistant replies").Tokens += rest
++		} else {
++			byName("other").Tokens += rest
++		}
++		byName("reasoning").Tokens += thinking
++	}
++	return buckets
++}
++
++// contextReport builds the /context view for the current session: the
++// breakdown of what fills the window, a stacked bar showing each bucket's
++// share, and the measured last-request figure beside the estimate.
++func (m *UI) contextReport() tea.Cmd {
++	if !m.hasSession() {
++		return util.ReportInfo("No session yet — send a message first, then ask for the context.")
++	}
++	model := m.selectedLargeModel()
++	window := int64(0)
++	modelName := ""
++	if model != nil {
++		window = model.CatwalkCfg.ContextWindow
++		modelName = model.CatwalkCfg.Name
++	}
++	msgs, err := m.com.Workspace.ListMessages(context.Background(), m.session.ID)
++	if err != nil {
++		return util.ReportError(fmt.Errorf("reading session messages: %w", err))
++	}
++	buckets := contextBreakdown(msgs)
++	estimated := int64(0)
++	for _, b := range buckets {
++		estimated += b.Tokens
++	}
++	measured := m.session.PromptTokens + m.session.CompletionTokens
++	item := chat.NewContextReportItem(m.com.Styles, chat.ContextReport{
++		Model:      modelName,
++		Window:     window,
++		Measured:   measured,
++		Estimated:  estimated,
++		EstimatedUsage: m.session.EstimatedUsage,
++		Buckets:    buckets,
++	})
++	return func() tea.Msg { return contextReportMsg{report: item} }
++}
+diff --git a/internal/ui/model/context_test.go b/internal/ui/model/context_test.go
+new file mode 100644
+index 000000000..0a1d50e72
+--- /dev/null
++++ b/internal/ui/model/context_test.go
+@@ -0,0 +1,48 @@
++package model
++
++import (
++	"testing"
++
++	"github.com/charmbracelet/crush/internal/message"
++	"github.com/stretchr/testify/require"
++)
++
++func TestContextBreakdownBucketsByKind(t *testing.T) {
++	t.Parallel()
++
++	msgs := []message.Message{
++		{Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: "hello world"}}},
++		{Role: message.Assistant, Parts: []message.ContentPart{
++			message.TextContent{Text: "a reply"},
++			message.ReasoningContent{Thinking: "thinking hard"},
++		}},
++		{Role: message.Assistant, Parts: []message.ContentPart{
++			message.ToolCall{ID: "1", Name: "bash", Input: "ls"},
++		}},
++		{Role: message.Tool, Parts: []message.ContentPart{
++			message.ToolResult{ToolCallID: "1", Name: "bash", Content: "file listing"},
++		}},
++	}
++
++	buckets := contextBreakdown(msgs)
++	byName := map[string]int64{}
++	for _, b := range buckets {
++		byName[b.Name] = b.Tokens
++	}
++
++	require.Positive(t, byName["user prompts"])
++	require.Positive(t, byName["assistant replies"])
++	require.Positive(t, byName["tool calls"])
++	require.Positive(t, byName["tool results"])
++	require.Positive(t, byName["reasoning"])
++	require.Zero(t, byName["other"])
++}
++
++func TestContextBreakdownEmpty(t *testing.T) {
++	t.Parallel()
++
++	buckets := contextBreakdown(nil)
++	for _, b := range buckets {
++		require.Zero(t, b.Tokens)
++	}
++}
+diff --git a/internal/ui/model/sidebar.go b/internal/ui/model/sidebar.go
+index 32c848ed8..da85d17f9 100644
+--- a/internal/ui/model/sidebar.go
++++ b/internal/ui/model/sidebar.go
+@@ -56,6 +56,7 @@ func (m *UI) modelInfo(width int) string {
+ 			Cost:           m.session.Cost,
+ 			ModelContext:   model.CatwalkCfg.ContextWindow,
+ 			EstimatedUsage: m.session.EstimatedUsage,
++			ShowBar:       m.com.Config().Options.TUI.ContextBarEnabled(),
+ 		}
+ 	}
+ 	var modelName string
+diff --git a/internal/ui/model/ui.go b/internal/ui/model/ui.go
+index 9da899989..aaac89405 100644
+--- a/internal/ui/model/ui.go
++++ b/internal/ui/model/ui.go
+@@ -1184,6 +1184,8 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+ 		}
+ 	case busyStateMsg:
+ 		cmds = append(cmds, m.applyBusyState(msg)...)
++	case contextReportMsg:
++		m.chat.AppendMessages(msg.report)
+ 	case promptQueueMsg:
+ 		cmds = append(cmds, m.applyPromptQueue(msg)...)
+ 	case lspStatesMsg:
+@@ -4016,6 +4018,12 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
+ 					return m.openQuitDialog()
+ 				}
+ 
++				if strings.EqualFold(value, "/context") {
++					m.randomizePlaceholders()
++					m.historyReset()
++					return tea.Batch(m.contextReport(), m.restoreStash())
++				}
++
+ 				if m.bangMode {
+ 					interactive, private := m.interactiveBang, m.privateBang
+ 					m.bangMode = false
+diff --git a/internal/ui/styles/quickstyle.go b/internal/ui/styles/quickstyle.go
+index 4f92b7c98..091e1699c 100644
+--- a/internal/ui/styles/quickstyle.go
++++ b/internal/ui/styles/quickstyle.go
+@@ -1078,6 +1078,10 @@ func quickStyle(o quickStyleOpts) Styles {
+ 	s.ModelInfo.Cost = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
+ 	s.ModelInfo.HypercreditIcon = lipgloss.NewStyle().Foreground(o.secondary)
+ 	s.ModelInfo.HypercreditText = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
++	s.ModelInfo.ContextBarFill = lipgloss.NewStyle().Foreground(o.success)
++	s.ModelInfo.ContextBarEmpty = lipgloss.NewStyle().Foreground(o.separator)
++	s.ModelInfo.ContextBarLabel = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
++	s.ModelInfo.ContextBarWarn = lipgloss.NewStyle().Foreground(o.warning)
+ 
+ 	// ResourceGroup
+ 	s.Resource.DefaultTitleFg = o.fgMoreSubtle
+diff --git a/internal/ui/styles/styles.go b/internal/ui/styles/styles.go
+index 375d3b3ee..caae0c06b 100644
+--- a/internal/ui/styles/styles.go
++++ b/internal/ui/styles/styles.go
+@@ -305,6 +305,10 @@ type Styles struct {
+ 		Cost                 lipgloss.Style // "$0.42" cost readout
+ 		HypercreditIcon      lipgloss.Style // Hypercredit icon (◆)
+ 		HypercreditText      lipgloss.Style // Remaining Hypercredits text
++		ContextBarFill       lipgloss.Style // filled cells of the context bar
++		ContextBarEmpty      lipgloss.Style // empty cells of the context bar
++		ContextBarLabel      lipgloss.Style // the bar's percentage label
++		ContextBarWarn       lipgloss.Style // bar fill once the window is mostly full
+ 	}
+ 
+ 	// Resource styles the LSP/MCP/skills sidebar lists: their heading,
+-- 
+2.56.1
+

@@ -14,7 +14,8 @@
       cc-pocket-bridge = prev.callPackage ./cc-pocket-bridge/default.nix { };
       claude-code = prev.callPackage ./claude-code/default.nix { };
       # Patches come from the fork in ~/Projects/crush (github.com/mvrozanti/crush,
-      # branch mandragora): ctrl+s stashes the prompt, and "/" is plain text.
+      # branch mandragora): ctrl+s stashes the prompt, "/" is plain text, and a
+      # toggable context bar plus /context show what fills the window.
       # nixpkgs is behind on Crush, so 1.2.1 is pinned until it catches up.
       crush = prev.crush.overrideAttrs (
         old:
@@ -22,6 +23,7 @@
           patches = (old.patches or [ ]) ++ [
             ./crush/patches/0001-feat-ui-stash-the-prompt-with-ctrl-s.patch
             ./crush/patches/0002-feat-ui-let-a-prompt-start-with-a-slash.patch
+            ./crush/patches/0003-feat-ui-context-bar-and-context-composition.patch
           ];
         }
         // prev.lib.optionalAttrs (prev.lib.versionOlder old.version "1.2.1") rec {
