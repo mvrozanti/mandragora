@@ -24,6 +24,7 @@ DEPLOY = os.path.expanduser(os.environ.get("MANDRAGORA_VAULT_DEPLOY", os.path.jo
 PRIVATE_TERMS = os.path.expanduser(os.environ.get("MANDRAGORA_PRIVATE_TERMS") or os.path.join(os.environ.get("XDG_CONFIG_HOME") or "~/.config", "mandragora/private-terms"))
 STATE = os.path.join(os.path.expanduser(os.environ.get("XDG_STATE_HOME") or "~/.local/state"), "mandragora-vault")
 REVIEW_MODEL = os.environ.get("MANDRAGORA_VAULT_REVIEW_MODEL", "claude-haiku-4-5")
+JUDGE_MODEL = os.environ.get("MANDRAGORA_VAULT_JUDGE_MODEL", "opus")
 SITE_PROBE = os.environ.get("MANDRAGORA_VAULT_PROBE", "https://demo.mvr.ac/vault/atlas/_Home.md")
 PUBLISHED = "refs/heads/published"
 LEDGER = ".sync-ledger"
@@ -76,6 +77,7 @@ MIN_BODY_LINES = 3
 NOTE_RECENT_DAYS = 14
 CHUNK_CHARS = 60000
 REVIEW_TIMEOUT = 240
+MASS_LOSS = 10
 MENTION_MIN_CHARS = 3
 AUTOLINK_OFF = {"off", "false", "no", "never"}
 UNMENTIONED_CATEGORIES = {"atlas"}
@@ -87,18 +89,29 @@ ALIASES = re.compile(r"^aliases:[ \t]*(.*)$((?:\n[ \t]+-[^\n]*)*)", re.M)
 REVIEW_PROMPT = """You review text that is about to be published on a public website indexed by search engines: additions to a personal engineering knowledge vault. The owner is the person behind the public handle "mvrozanti" and the domain mvr.ac; that handle, that domain and its subdomains may appear freely.
 
 Hold any added text that contains:
-- a credential or any fragment of one: password, token, API key, private key, cookie, session id, connection string, bot id, a value from a .env file - even partial, even if described as revoked
+- the characters of a credential or of any fragment of one: password, token, API key, private key, cookie, session id, connection string, bot id, a value from a .env file - even partial, even if described as revoked
 - personal data about anyone: a real person's name other than the owner, an email address, a phone number, a street address, a precise location, a Wi-Fi network name (SSID), a device serial number, a MAC address
 - specifics of the owner's employer, clients or day job: company names, internal system names, colleagues, contract or business details
 - the owner's home network: the public IP address of the home connection, router or ISP account details
 - identifiers of the owner's devices and network: phone, laptop or other device model numbers, hostnames of personal devices (any hostname that contains a person's name or names a phone, tablet or laptop), and the address of any specific machine on the tailnet (100.64.0.0/10) or the LAN (10.x, 172.16-31.x, 192.168.x) - say "the VPS's tailnet address" or "the phone" instead
 - financial identifiers: bank or card details, seed phrases, exchange account ids, wallet addresses tied to the owner
 
-Do not hold: mechanisms, architecture, configuration shapes, incident timelines, file paths, the project's own machine names (mandragora-desktop, mandragora-vps, mandragora-kindle, mandragora-wsl, mandragora-macos), public service domains under mvr.ac, network ranges written as CIDR, well-known addresses (public DNS resolvers, link-local, cloud metadata, a Docker bridge gateway), commit hashes, package and product names.
+Do not hold: a statement about a credential that does not show its characters (that a key exists, was lost, leaked, revoked or rotated, or where it is kept), a public key, its fingerprint or its key id, mechanisms, architecture, configuration shapes, incident timelines, file paths, the project's own machine names (mandragora-desktop, mandragora-vps, mandragora-kindle, mandragora-wsl, mandragora-macos), public service domains under mvr.ac, network ranges written as CIDR, well-known addresses (public DNS resolvers, link-local, cloud metadata, a Docker bridge gateway), commit hashes, package and product names.
 
 Reply with exactly one JSON object and nothing else:
 {"hold": [{"file": "<path>", "excerpt": "<at most 80 chars around the problem, with the sensitive part replaced by ***>", "reason": "<which rule>"}]}
 Reply {"hold": []} when nothing qualifies."""
+
+JUDGE_PROMPT = """A first reviewer, who is often wrong, says some text must not go on a public website. You decide each claim. This is the policy the first reviewer was given:
+
+<policy>
+""" + REVIEW_PROMPT.split("Reply with exactly one JSON object")[0].strip() + """
+</policy>
+
+A claim stands only if the text itself shows the private thing, so that a stranger reading it learns the secret, the identity, the address or the identifier. Talking about such a thing without showing it is not a leak, and neither is anything the policy says not to hold. When the text does show it, the claim stands, however harmless it looks.
+
+Reply with exactly one JSON object and nothing else, with one entry for every claim:
+{"claims": [{"claim": <number>, "shown": "<the exact characters that give the private thing away, or an empty string if the text does not show it>"}]}"""
 
 NOTE_STEPS = """How to give a commit its vault verdict:
   If the change carries a non-obvious why (a decision, a constraint, an incident lesson):
@@ -606,8 +619,6 @@ def run_checks(changes, content, profile):
         if c.status == "D":
             if profile == "agent":
                 problems.add(c.path, "agents do not delete notes", f"restore it: git -C {quoted(VAULT)} checkout HEAD -- {quoted(c.path)}")
-            elif profile == "publish":
-                problems.add(c.path, "deleted since the last publish", "a human approves with: mandragora-vault publish --approve")
             continue
         if c.status == "R" and profile == "agent":
             check_rename(c, stems, problems)
@@ -622,14 +633,17 @@ def run_checks(changes, content, profile):
         if profile == "agent":
             check_agent(c, old, new, stems, names, problems)
         elif profile == "publish":
-            added = substantive(new)
-            if old is not None:
-                removed, added, total = line_delta(old, new)
-                if removed > max(SHRINK_FLOOR, SHRINK_RATIO * total):
-                    problems.add(c.path, f"lost {removed} of {total} lines since the last publish",
-                                 "a human approves with: mandragora-vault publish --approve")
-            check_addresses(c.path, added, problems, old)
+            check_addresses(c.path, substantive(new) if old is None else line_delta(old, new)[1], problems, old)
     return problems
+
+
+def mass_loss(changes, content):
+    """A note or two deleted is the owner tidying up; many at once is a wiped or half-synced folder."""
+    lost = [c.path for c in changes if c.path.lower().endswith(".md") and (c.status == "D" or not (content(c)[1] or "").strip())]
+    if len(lost) <= MASS_LOSS:
+        return []
+    return [{"file": f"{len(lost)} notes", "problem": "deleted or emptied since the last publish; restore them if that was an accident, otherwise ask the owner to run: mandragora-vault publish --approve",
+             "excerpt": ", ".join(lost[:3]) + ", ..."}]
 
 
 def parse_porcelain(out):
@@ -932,33 +946,43 @@ def review_chunks(blocks):
     return chunks
 
 
+def ask_model(model, system, text, key):
+    cmd = ["claude", "-p", "--model", model, "--no-session-persistence", "--tools", "", "--strict-mcp-config",
+           "--system-prompt", system, "Review the text on standard input. Reply with the JSON object only."]
+    try:
+        r = subprocess.run(cmd, input=text, capture_output=True, text=True, timeout=REVIEW_TIMEOUT, cwd=STATE)
+    except subprocess.TimeoutExpired:
+        raise Unavailable(f"review timed out after {REVIEW_TIMEOUT}s")
+    if r.returncode != 0:
+        raise Unavailable(f"claude exited {r.returncode}: {(r.stderr or r.stdout).strip()[:200]}")
+    try:
+        reply = json.loads(r.stdout[r.stdout.find("{"):r.stdout.rfind("}") + 1])
+    except ValueError:
+        raise Unavailable(f"the reply of {model} was not JSON")
+    if not isinstance(reply, dict) or not isinstance(reply.get(key), list):
+        raise Unavailable(f"the reply of {model} had no '{key}' list")
+    return [item for item in reply[key] if isinstance(item, dict)]
+
+
+def confirmed(holds, chunk):
+    """The first reviewer is cheap and flags mere mentions, so a second one decides. A claim it does not answer stands."""
+    if not holds:
+        return []
+    claims = "\n".join(f"Claim {n}: {h['file']}: {h['problem']} [{h['excerpt']}]" for n, h in enumerate(holds, 1))
+    answers = ask_model(JUDGE_MODEL, JUDGE_PROMPT, f"{claims}\n\nThe text:\n\n{chunk}", "claims")
+    cleared = {str(a.get("claim")) for a in answers if a.get("shown") == ""}
+    return [h for n, h in enumerate(holds, 1) if str(n) not in cleared]
+
+
 def model_review(base, head):
     if not shutil.which("claude"):
         raise Unavailable("claude CLI not on PATH")
     holds = []
     os.makedirs(STATE, exist_ok=True)
     for chunk in review_chunks(review_blocks(base, head)):
-        cmd = ["claude", "-p", "--model", REVIEW_MODEL, "--no-session-persistence", "--tools", "", "--strict-mcp-config",
-               "--system-prompt", REVIEW_PROMPT, "Review the added lines on standard input. Reply with the JSON object only."]
-        try:
-            r = subprocess.run(cmd, input=chunk, capture_output=True, text=True, timeout=REVIEW_TIMEOUT, cwd=STATE)
-        except subprocess.TimeoutExpired:
-            raise Unavailable(f"review timed out after {REVIEW_TIMEOUT}s")
-        if r.returncode != 0:
-            raise Unavailable(f"claude exited {r.returncode}: {(r.stderr or r.stdout).strip()[:200]}")
-        text = r.stdout
-        start, end = text.find("{"), text.rfind("}")
-        try:
-            verdict = json.loads(text[start:end + 1])
-        except ValueError:
-            raise Unavailable(f"review reply was not JSON: {text.strip()[:200]}")
-        items = verdict.get("hold") if isinstance(verdict, dict) else None
-        if not isinstance(items, list):
-            raise Unavailable(f"review reply had no hold list: {text.strip()[:200]}")
-        for item in items:
-            if isinstance(item, dict):
-                holds.append({"file": str(item.get("file", "?")), "problem": str(item.get("reason", "private material")),
-                              "excerpt": str(item.get("excerpt", ""))[:120]})
+        flagged = [{"file": str(item.get("file", "?")), "problem": str(item.get("reason", "private material")),
+                    "excerpt": str(item.get("excerpt", ""))[:120]} for item in ask_model(REVIEW_MODEL, REVIEW_PROMPT, chunk, "hold")]
+        holds += confirmed(flagged, chunk)
     return holds
 
 
@@ -1345,7 +1369,7 @@ def publish(a):
     moved = renamed_in_range(pub, head)
     changes = [c for c in changes if not (c.status == "D" and c.path in moved)]
     problems = run_checks(changes, range_content(pub, head), "publish")
-    holds = [{"file": p, "problem": prob, "excerpt": ""} for p, prob, _ in problems.items]
+    holds = [{"file": p, "problem": prob, "excerpt": ""} for p, prob, _ in problems.items] + mass_loss(changes, range_content(pub, head))
     try:
         holds += model_review(pub, head)
     except Unavailable as e:
@@ -1353,17 +1377,13 @@ def publish(a):
             print(f"vault publish skipped: no review model ({e}); nothing published, the next agent switch retries", file=sys.stderr)
             return 3
     if holds and not a.approve:
-        prior = load_held()
-        unchanged = prior is not None and sorted(
-            (h.get("file"), h.get("problem")) for h in prior.get("items", [])
-        ) == sorted((h.get("file"), h.get("problem")) for h in holds)
-        if not unchanged:
-            save_held(head, holds)
-            notify("demo.mvr.ac publish held", f"{len(holds)} item(s) need a look: mandragora-vault status")
+        # No desktop notice: an agent ran this, reads the lines below and can fix the note; the owner can't do more than it can.
+        save_held(head, holds)
         print("vault publish held; nothing published:", file=sys.stderr)
         for h in holds:
             print(f"  ✗ {h['file']}: {h['problem']}" + (f"  [{h['excerpt']}]" if h["excerpt"] else ""), file=sys.stderr)
-        print("fix the note and commit it (mandragora-vault commit), or a human approves: mandragora-vault publish --approve", file=sys.stderr)
+        print("Fix this yourself now, don't pass it on: reword the line so that it no longer shows the private thing, run"
+              " mandragora-vault commit -m \"<what changed>\" \"<note path>\", then mandragora-vault publish.", file=sys.stderr)
         return 4
     count = git("rev-list", "--count", f"{pub}..{head}").strip()
     if not deploy(head):

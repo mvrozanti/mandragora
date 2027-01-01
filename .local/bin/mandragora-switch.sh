@@ -117,6 +117,7 @@ AUDIT_STAMP=""
 PEER_PID=""
 PEER_LOG=""
 PUBLISH_PID=""
+PUBLISH_RC=0
 PUBLISH_LOG=""
 cleanup() {
   rm -f "${LOCKFILE}.pid"
@@ -661,7 +662,9 @@ fi
 
 if [ -n "$PUBLISH_PID" ]; then
   echo "==> Vault publish (ran during the build):"
-  wait "$PUBLISH_PID" || echo "==> WARNING: vault publish did not complete (below); the system switch itself is fine." >&2
+  PUBLISH_RC=0
+  wait "$PUBLISH_PID" || PUBLISH_RC=$?
+  [ "$PUBLISH_RC" -eq 0 ] || echo "==> WARNING: vault publish did not complete (below); the system switch itself is fine." >&2
   sed 's/^/    /' "$PUBLISH_LOG"
   phase "vault publish"
 fi
@@ -733,4 +736,9 @@ if [ "$RC" -eq 0 ] || [ "$ACTIVATED" -eq 1 ]; then
 fi
 
 phase "done"
+if [ "$PUBLISH_RC" -eq 4 ]; then
+  echo ""
+  echo "==> NOT FINISHED: the vault publish above is held, and nobody but you is told." >&2
+  sed 's/^/    /' "$PUBLISH_LOG" >&2
+fi
 exit "$RC"

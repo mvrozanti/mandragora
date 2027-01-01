@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 
 let
   secretPatterns = ../../../.local/share/mandragora-audit/lib/secret-patterns.txt;
@@ -19,9 +19,18 @@ let
       );
 
   vaultHooks = pkgs.writeShellScriptBin "pre-commit" "exec ${mandragoraVault}/bin/mandragora-vault check --staged";
+
+  publishBothersNobody = pkgs.runCommand "vault-publish-bothers-nobody" {
+    nativeBuildInputs = [
+      pkgs.git
+      pkgs.python3
+    ];
+  } "python3 ${../../snippets/test_vault_publish.py} ${lib.getExe mandragoraVault} && touch $out";
 in
 {
   home.packages = [ mandragoraVault ];
+
+  home.extraBuilderCommands = "test -e ${publishBothersNobody}";
 
   programs.git.includes = [
     {

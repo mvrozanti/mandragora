@@ -125,24 +125,32 @@ An agent-run `mandragora-switch` ends with `mandragora-vault publish`:
 
 1. It links unlinked mentions in committed notes (above), then takes
    the vault commits since `refs/heads/published` (what is live).
-2. Deterministic checks: secrets, deletions, and notes that lost over a
-   quarter of their lines since the last publish.
+2. Deterministic checks: secrets, private terms, machine addresses, and
+   more than ten notes deleted or emptied at once (a wiped or half-synced
+   folder). A note or two deleted or cut down goes out: only the owner can
+   commit that, and git keeps the old text.
 3. Haiku reads every added line for private material (a line whose
    only change is new `[[links]]` around existing words is skipped): credentials,
    other people's personal data, SSIDs, addresses, employer
    specifics, the home connection, device models, personal hostnames,
-   tailnet and LAN host addresses, financial identifiers.
+   tailnet and LAN host addresses, financial identifiers. What it flags
+   goes to a stronger model, which drops a claim unless the text itself
+   shows the private thing: "the 2018 key is lost" is not a leaked key.
 4. Clean: the committed tree (never the working tree, never the
    ledger) is deployed with `compose/demo/publish-vault.sh`, which
    writes only `vault/` and `graph.json` (the page belongs to
    `compose/demo/deploy.sh`), and
    `published` moves forward.
-5. Doubtful: nothing is deployed, `mandragora-vault status` lists
-   the items with the sensitive part masked, and a desktop notification
-   fires. Fix the note and commit it; the next agent switch retries.
-   A human can override at a terminal with `mandragora-vault publish
-   --approve`.
+5. Held: nothing is deployed, and the switch ends with the items, the
+   sensitive part masked. **The agent that ran the switch fixes it**:
+   reword the line, `mandragora-vault commit`, `mandragora-vault publish`.
+   The owner gets no notice and is not asked; `mandragora-vault status`
+   shows the hold until it is gone. `mandragora-vault publish --approve`
+   at a terminal overrides it.
 6. No model reachable: nothing is published, and the next switch retries.
+
+`nix/snippets/test_vault_publish.py` is a build input of the home
+generation and keeps it that way.
 
 Human-run switches neither require verdicts nor publish. Agents are
 recognised by `MANDRAGORA_AGENT`, `AI_AGENT`, `CLAUDECODE` or
