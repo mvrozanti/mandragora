@@ -117,6 +117,38 @@ let
       };
       grep.timeout = 30;
     };
+    hooks = {
+      TurnStart = [
+        {
+          command = "crush-state run";
+          timeout = 5;
+        }
+      ];
+      TurnEnd = [
+        {
+          command = "crush-state idle";
+          timeout = 5;
+        }
+      ];
+      SessionStart = [
+        {
+          command = "crush-state idle";
+          timeout = 5;
+        }
+      ];
+      SessionEnd = [
+        {
+          command = "crush-state off";
+          timeout = 5;
+        }
+      ];
+      StopFailure = [
+        {
+          command = "crush-state fail";
+          timeout = 5;
+        }
+      ];
+    };
   };
 in
 {

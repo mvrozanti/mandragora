@@ -50,6 +50,10 @@
       (pkgs.writeShellScriptBin "claude-spin-daemon" (
         builtins.readFile ../../../.local/bin/claude-spin-daemon.sh
       ))
+      (pkgs.writeShellScriptBin "crush-state" (builtins.readFile ../../../.local/bin/crush-state.sh))
+      (pkgs.writeShellScriptBin "crush-spin-daemon" (
+        builtins.readFile ../../../.local/bin/crush-spin-daemon.sh
+      ))
 
       cargo
       rustc
