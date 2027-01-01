@@ -93,5 +93,7 @@ the backup current too:
 gpg --armor --export-secret-keys E25E6E87B72ED1BD3EA9B33B204CE57CFFFC9063 | sss set gpg/identity_key
 ```
 
-GitHub still publishes the lost 2018 key (`921C…`), so never refresh from
-`github.com/mvrozanti.gpg`.
+Then replace the copies other people find, on GitHub (Settings, SSH and GPG
+keys) and at <https://keys.openpgp.org/upload>. Both serve this key since
+2027-01-01; before that GitHub handed out the lost 2018 key (`921C…`) for
+months, and someone could have encrypted to it.
