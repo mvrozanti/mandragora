@@ -59,11 +59,26 @@ for spec in specs:
     # Claude's SVG fill (#D97757) is dropped by importOutlines, so the
     # glyph renders black. Give it a single-palette COLR/CPAL layer
     # (palette 0, color #D97757) so renderers that support COLR paint
-    # the starburst orange instead of black.
+    # the starburst orange instead of black. COLR/CPAL v0, per the
+    # OpenType spec: the COLR base/layer records hold *glyph IDs*, not
+    # codepoints. FontForge assigns IDs in encoding order (.notdef=0,
+    # .null=1, then glyphs by ascending unicode), so compute the ID
+    # from the font's current glyph set.
     if name == "claude":
         import struct
+        # CPAL v0: header (version, numPaletteEntries, numPalettes,
+        # numColorRecords, goffsetFirstColorRecord) then one H offset
+        # (startIndex) then one BGRA color record.
         cpal = struct.pack(">HHHHL", 0, 1, 1, 1, 14) + struct.pack(">H", 0) + bytes([0x57, 0x77, 0xD9, 0xFF])
-        colr = struct.pack(">HHIIH", 0, 1, 14, 20, 1) + struct.pack(">HHH", int(codepoint, 16), 0, 1) + struct.pack(">HH", int(codepoint, 16), 0)
+        # COLR v0: header (version, BaseGlyphRecordCount,
+        # BaseGlyphRecordArray offset, LayerRecordArray offset,
+        # LayerRecordCount) then one BaseGlyphRecord
+        # (BaseGlyph, FirstLayerIndex, NumLayers) then one
+        # LayerRecord (LayerGlyph, PaletteIndex).
+        gid = 2 + sum(1 for x in font.glyphs()
+                       if getattr(x, "unicode", -1) not in (-1, None)
+                       and x.unicode < int(codepoint, 16))
+        colr = struct.pack(">HHIIH", 0, 1, 14, 20, 1) + struct.pack(">HHH", gid, 0, 1) + struct.pack(">HH", gid, 0)
         font.setTableData("CPAL", cpal)
         font.setTableData("COLR", colr)
         glyph.color = 0
