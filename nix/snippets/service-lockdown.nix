@@ -152,6 +152,7 @@ let
         (p ".config/notmuch")
         (p ".local/share/mandragora-phone")
         (p ".local/state/claude-bridge")
+        (p ".local/state/crush-phone")
         (p ".local/state/money-menu")
         (p ".local/state/opencode")
         "${runtime}/office-pdf"
@@ -277,6 +278,7 @@ let
         ".gnupg"
         ".local/share/keyrings"
         ".local/state/claude-bridge"
+        ".local/state/crush-phone"
         ".local/state/opencode"
         ".mozilla"
         ".oci"
