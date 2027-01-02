@@ -174,6 +174,19 @@ let
       grep.timeout = 30;
     };
     hooks = {
+      # Route bash through RTK (AGENTS.md rule 13): `rtk hook claude` reads
+      # the PreToolUse stdin payload, rewrites git/ls/grep/cat/... to
+      # their `rtk` equivalents, and emits Claude's hookSpecificOutput,
+      # which Crush's hook engine maps onto decision/updated_input.
+      # Mirrors Claude Code's ~/.claude/hooks/rtk-rewrite.sh and Gemini's
+      # ~/.gemini/hooks/rtk-hook-gemini.sh; non-bash tools are no-ops.
+      PreToolUse = [
+        {
+          matcher = "^bash$";
+          command = "rtk hook claude";
+          timeout = 10;
+        }
+      ];
       TurnStart = [
         {
           command = "crush-state run";
