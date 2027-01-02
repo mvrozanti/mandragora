@@ -101,7 +101,7 @@
       sddm-mandragora = prev.callPackage ./sddm-mandragora/default.nix { };
       yt-cast-mpv = final.callPackage ./yt-cast-mpv/default.nix { };
       nerd-fonts = prev.nerd-fonts // {
-        iosevka = prev.callPackage ./iosevka-nerd-font-nvidia/default.nix {
+        iosevka = prev.callPackage ./iosevka-nerd-font-patched/default.nix {
           iosevkaNerd = prev.nerd-fonts.iosevka;
         };
       };
