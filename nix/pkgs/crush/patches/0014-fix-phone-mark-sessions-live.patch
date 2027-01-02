@@ -1,0 +1,60 @@
+From da1caf85bf68196ac836290ff11bc116fb7df54e Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Fri, 1 Jan 2027 22:56:44 -0300
+Subject: [PATCH] fix(phone): mark crush sessions live so they list by default
+
+The phone hides sessions without a live field behind the 'closed' toggle,
+so crush sessions never showed. Report each as open and idle.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ internal/phone/sessions.go | 26 ++++++++++++++++++--------
+ 1 file changed, 18 insertions(+), 8 deletions(-)
+
+diff --git a/internal/phone/sessions.go b/internal/phone/sessions.go
+index 98db120c7..1deb5470c 100644
+--- a/internal/phone/sessions.go
++++ b/internal/phone/sessions.go
+@@ -15,14 +15,23 @@ type timeJSON struct {
+ 
+ // sessionJSON mirrors the phone's CodeSession model.
+ type sessionJSON struct {
+-	ID         string   `json:"id"`
+-	Title      string   `json:"title"`
+-	Directory  string   `json:"directory"`
+-	ParentID   any      `json:"parentID"`
+-	Time       timeJSON `json:"time"`
+-	Snippet    *string  `json:"snippet,omitempty"`
+-	ProviderID *string  `json:"providerID,omitempty"`
+-	ModelID    *string  `json:"modelID,omitempty"`
++	ID         string    `json:"id"`
++	Title      string    `json:"title"`
++	Directory  string    `json:"directory"`
++	ParentID   any       `json:"parentID"`
++	Time       timeJSON  `json:"time"`
++	Live       *liveJSON `json:"live,omitempty"`
++	Snippet    *string   `json:"snippet,omitempty"`
++	ProviderID *string   `json:"providerID,omitempty"`
++	ModelID    *string   `json:"modelID,omitempty"`
++}
++
++// liveJSON mirrors the phone's LiveInfo model. A non-nil live marks the
++// session "open" so the phone lists it by default instead of burying it
++// behind the "closed" toggle.
++type liveJSON struct {
++	Name   string `json:"name,omitempty"`
++	Status string `json:"status,omitempty"`
+ }
+ 
+ // handleSessions serves GET /session: the sessions, newest first.
+@@ -56,6 +65,7 @@ func toSessionJSON(sess session.Session, directory string) sessionJSON {
+ 			Created: toMillis(sess.CreatedAt),
+ 			Updated: toMillis(sess.UpdatedAt),
+ 		},
++		Live: &liveJSON{Name: sess.Title, Status: "idle"},
+ 	}
+ }
+ 
+-- 
+2.56.1
+
