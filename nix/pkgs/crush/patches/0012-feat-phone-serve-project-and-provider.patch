@@ -1,0 +1,112 @@
+From fc8ce9b6c81be3152c55c32c7e4b6c112cc0a3fc Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Fri, 1 Jan 2027 22:18:21 -0300
+Subject: [PATCH] feat(phone): serve /project and /provider
+
+The phone's Code screen lists a backend's sessions through /project first,
+so without it the crush backend never appears. /provider gives the model
+picker the session's provider and model.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ internal/phone/projects.go | 74 ++++++++++++++++++++++++++++++++++++++
+ internal/phone/server.go   |  2 ++
+ 2 files changed, 76 insertions(+)
+ create mode 100644 internal/phone/projects.go
+
+diff --git a/internal/phone/projects.go b/internal/phone/projects.go
+new file mode 100644
+index 000000000..b6ca02024
+--- /dev/null
++++ b/internal/phone/projects.go
+@@ -0,0 +1,74 @@
++package phone
++
++import (
++	"net/http"
++	"path/filepath"
++
++	"github.com/charmbracelet/crush/internal/projects"
++)
++
++// handleProjects serves GET /project: the directories crush has been used in,
++// newest first, always including the server's own directory so its sessions
++// show even when projects.json is empty.
++func (s *Server) handleProjects(w http.ResponseWriter, _ *http.Request) {
++	list, err := projects.List()
++	if err != nil {
++		list = nil
++	}
++	seen := make(map[string]bool)
++	out := make([]map[string]any, 0, len(list)+1)
++	for _, p := range list {
++		if seen[p.Path] {
++			continue
++		}
++		seen[p.Path] = true
++		ms := toMillis(p.LastAccessed.UnixMilli())
++		out = append(out, map[string]any{
++			"id":       p.Path,
++			"worktree": p.Path,
++			"name":     filepath.Base(p.Path),
++			"time":     map[string]int64{"created": ms, "updated": ms},
++		})
++	}
++	if !seen[s.directory] {
++		out = append(out, map[string]any{
++			"id":       s.directory,
++			"worktree": s.directory,
++			"name":     filepath.Base(s.directory),
++			"time":     map[string]int64{"created": 0, "updated": 0},
++		})
++	}
++	writeJSON(w, http.StatusOK, out)
++}
++
++// handleProviders serves GET /provider: the one provider the session model
++// runs on, so the phone's model picker has something to show.
++func (s *Server) handleProviders(w http.ResponseWriter, _ *http.Request) {
++	if s.agent == nil {
++		writeJSON(w, http.StatusOK, map[string]any{
++			"all":       []any{},
++			"connected": []string{},
++			"default":   map[string]string{},
++		})
++		return
++	}
++	m := s.agent.Model()
++	providerID, modelID := m.ModelCfg.Provider, m.ModelCfg.Model
++	if providerID == "" || modelID == "" {
++		writeJSON(w, http.StatusOK, map[string]any{
++			"all":       []any{},
++			"connected": []string{},
++			"default":   map[string]string{},
++		})
++		return
++	}
++	writeJSON(w, http.StatusOK, map[string]any{
++		"all": []map[string]any{{
++			"id":     providerID,
++			"name":   providerID,
++			"models": map[string]any{modelID: map[string]any{}},
++		}},
++		"connected": []string{providerID},
++		"default":   map[string]string{providerID: modelID},
++	})
++}
+diff --git a/internal/phone/server.go b/internal/phone/server.go
+index 106f142ec..1181b1efb 100644
+--- a/internal/phone/server.go
++++ b/internal/phone/server.go
+@@ -51,6 +51,8 @@ func New(sessions session.Service, messages message.Service, permissions permiss
+ 	mux.HandleFunc("GET /session", s.handleSessions)
+ 	mux.HandleFunc("POST /session", s.handleCreateSession)
+ 	mux.HandleFunc("GET /session/status", s.handleSessionStatus)
++	mux.HandleFunc("GET /project", s.handleProjects)
++	mux.HandleFunc("GET /provider", s.handleProviders)
+ 	mux.HandleFunc("GET /session/{sid}/message", s.handleMessages)
+ 	mux.HandleFunc("POST /session/{sid}/prompt_async", s.handlePromptAsync)
+ 	mux.HandleFunc("POST /session/{sid}/abort", s.handleAbort)
+-- 
+2.56.1
+
