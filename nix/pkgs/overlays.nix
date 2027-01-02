@@ -37,7 +37,16 @@
             ./crush/patches/0013-feat-phone-log-requests.patch
             ./crush/patches/0014-fix-phone-mark-sessions-live.patch
             ./crush/patches/0015-fix-phone-mark-only-current-live.patch
+            ./crush/patches/0016-test-phone-pin-live-contract.patch
           ];
+          # Run the phone contract tests at build time so a regression in the
+          # /session shape trips the switch instead of the phone.
+          doCheck = true;
+          checkPhase = ''
+            runHook preCheck
+            go test ./internal/phone/...
+            runHook postCheck
+          '';
         }
         // prev.lib.optionalAttrs (prev.lib.versionOlder old.version "1.2.1") rec {
           version = "1.2.1";
