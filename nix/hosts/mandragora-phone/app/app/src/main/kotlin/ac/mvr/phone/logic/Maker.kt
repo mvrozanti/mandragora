@@ -1,6 +1,6 @@
 package ac.mvr.phone.logic
 
-enum class Maker { CLAUDE, DEEPSEEK, QWEN, OPENAI, OLLAMA, OPENCODE }
+enum class Maker { CLAUDE, DEEPSEEK, QWEN, OPENAI, OLLAMA, OPENCODE, CRUSH }
 
 private val BY_MODEL = listOf(
     "deepseek" to Maker.DEEPSEEK,
@@ -27,4 +27,5 @@ fun makerOf(backend: String, providerID: String?, modelID: String?): Maker? {
     return BY_MODEL.firstOrNull { model.contains(it.first) }?.second
         ?: providerID?.lowercase()?.let { BY_PROVIDER[it] }
         ?: Maker.OPENCODE.takeIf { backend == "opencode" }
+        ?: Maker.CRUSH.takeIf { backend == "crush" }
 }

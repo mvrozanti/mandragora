@@ -22,6 +22,7 @@ private val MARKS = mapOf(
     Maker.OPENAI to Mark(R.drawable.mark_openai, null),
     Maker.OLLAMA to Mark(R.drawable.mark_ollama, null),
     Maker.OPENCODE to Mark(R.drawable.mark_opencode, null),
+    Maker.CRUSH to Mark(R.drawable.mark_crush, Color(0xFFA855F7)),
 )
 
 fun brandOf(maker: Maker?): Color? = maker?.let { MARKS[it]?.brand }
