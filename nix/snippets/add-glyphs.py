@@ -56,5 +56,17 @@ for spec in specs:
     glyph.addExtrema()
     glyph.round()
 
+    # Claude's SVG fill (#D97757) is dropped by importOutlines, so the
+    # glyph renders black. Give it a single-palette COLR/CPAL layer
+    # (palette 0, color #D97757) so renderers that support COLR paint
+    # the starburst orange instead of black.
+    if name == "claude":
+        import struct
+        cpal = struct.pack(">HHHHL", 0, 1, 1, 1, 14) + struct.pack(">H", 0) + bytes([0x57, 0x77, 0xD9, 0xFF])
+        colr = struct.pack(">HHIIH", 0, 1, 14, 20, 1) + struct.pack(">HHH", int(codepoint, 16), 0, 1) + struct.pack(">HH", int(codepoint, 16), 0)
+        font.setTableData("CPAL", cpal)
+        font.setTableData("COLR", colr)
+        glyph.color = 0
+
 font.generate(outfile)
 font.close()
