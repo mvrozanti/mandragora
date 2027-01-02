@@ -1,7 +1,7 @@
 #ifdef INCLUDE_WINDOW_CONFIG
 
-static const int WIN_WIDTH  = 800;
-static const int WIN_HEIGHT = 600;
+static const int WIN_WIDTH  = 1600;
+static const int WIN_HEIGHT = 1200;
 
 static const char *WIN_BG[]   = { "Nsxiv.window.background",   "#0E0E0E" };
 static const char *WIN_FG[]   = { "Nsxiv.window.foreground",   "#EEEEEE" };
@@ -9,7 +9,7 @@ static const char *MARK_FG[]  = { "Nsxiv.mark.foreground",      NULL };
 #if HAVE_LIBFONTS
 static const char *BAR_BG[]   = { "Nsxiv.bar.background",       "#111111" };
 static const char *BAR_FG[]   = { "Nsxiv.bar.foreground",       "#EEEEEE" };
-static const char *BAR_FONT[] = { "Nsxiv.bar.font",            "DejaVu Sans Mono:size=8" };
+static const char *BAR_FONT[] = { "Nsxiv.bar.font",            "DejaVu Sans Mono:size=14" };
 
 static const bool TOP_STATUSBAR = false;
 #endif
@@ -46,7 +46,7 @@ static const bool TNS_FILTERS_IS_BLACKLIST = false;
 #endif
 #ifdef INCLUDE_THUMBS_CONFIG
 
-static const int thumb_sizes[] = { 32, 64, 96, 128, 160 };
+static const int thumb_sizes[] = { 64, 128, 256, 384, 512 };
 static const int THUMB_SIZE = 3;
 
 #endif
