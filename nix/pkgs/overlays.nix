@@ -36,6 +36,7 @@
             ./crush/patches/0012-feat-phone-serve-project-and-provider.patch
             ./crush/patches/0013-feat-phone-log-requests.patch
             ./crush/patches/0014-fix-phone-mark-sessions-live.patch
+            ./crush/patches/0015-fix-phone-mark-only-current-live.patch
           ];
         }
         // prev.lib.optionalAttrs (prev.lib.versionOlder old.version "1.2.1") rec {

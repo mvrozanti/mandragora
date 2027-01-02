@@ -1,0 +1,106 @@
+From 8fda0bccc74ca45b257dc0a47c7b9ba9a478852b Mon Sep 17 00:00:00 2001
+From: mvrozanti <mvrozanti@hotmail.com>
+Date: Fri, 1 Jan 2027 23:38:31 -0300
+Subject: [PATCH] fix(phone): mark only the current crush session as live
+
+Report the most recently active session as open and the rest closed, so
+the phone lists exactly as many open sessions as there are running crush
+instances instead of marking every stored session open.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ internal/phone/events.go   |  2 +-
+ internal/phone/misc.go     |  2 +-
+ internal/phone/sessions.go | 26 ++++++++++++++++++++------
+ 3 files changed, 22 insertions(+), 8 deletions(-)
+
+diff --git a/internal/phone/events.go b/internal/phone/events.go
+index 87d51d677..c28d2155b 100644
+--- a/internal/phone/events.go
++++ b/internal/phone/events.go
+@@ -139,7 +139,7 @@ func sessionEvents(ev pubsub.Event[session.Session], directory string) []phoneEv
+ 	return []phoneEvent{
+ 		{
+ 			Type:       "session.updated",
+-			Properties: map[string]any{"sessionID": sess.ID, "info": toSessionJSON(sess, directory)},
++			Properties: map[string]any{"sessionID": sess.ID, "info": toSessionJSON(sess, directory, false)},
+ 		},
+ 		{
+ 			Type:       "transcript.changed",
+diff --git a/internal/phone/misc.go b/internal/phone/misc.go
+index c87d4a5f7..d73b9f3e0 100644
+--- a/internal/phone/misc.go
++++ b/internal/phone/misc.go
+@@ -24,7 +24,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
+ 		jsonError(w, http.StatusInternalServerError, "failed to create session")
+ 		return
+ 	}
+-	writeJSON(w, http.StatusOK, toSessionJSON(sess, s.directory))
++	writeJSON(w, http.StatusOK, toSessionJSON(sess, s.directory, false))
+ }
+ 
+ // handleCloseSession serves POST /session/{sid}/close: cancel a running turn.
+diff --git a/internal/phone/sessions.go b/internal/phone/sessions.go
+index 1deb5470c..bdae1564a 100644
+--- a/internal/phone/sessions.go
++++ b/internal/phone/sessions.go
+@@ -34,7 +34,9 @@ type liveJSON struct {
+ 	Status string `json:"status,omitempty"`
+ }
+ 
+-// handleSessions serves GET /session: the sessions, newest first.
++// handleSessions serves GET /session: the sessions, newest first. Only the
++// most recently active top-level session is reported as live (open); the rest
++// are closed, matching how many crush instances are actually running.
+ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
+ 	list, err := s.sessions.List(r.Context())
+ 	if err != nil {
+@@ -44,9 +46,17 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
+ 	sort.Slice(list, func(i, j int) bool {
+ 		return list[i].UpdatedAt > list[j].UpdatedAt
+ 	})
++	// The newest top-level session is the one a running crush TUI is on.
++	current := ""
++	for _, sess := range list {
++		if sess.ParentSessionID == "" && sess.UpdatedAt > 0 {
++			current = sess.ID
++			break
++		}
++	}
+ 	out := make([]sessionJSON, 0, len(list))
+ 	for _, sess := range list {
+-		out = append(out, toSessionJSON(sess, s.directory))
++		out = append(out, toSessionJSON(sess, s.directory, sess.ID == current))
+ 	}
+ 	writeJSON(w, http.StatusOK, out)
+ }
+@@ -54,9 +64,10 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
+ // toSessionJSON converts a crush session to the phone's shape. Times are
+ // normalized to Unix milliseconds: crush stores created_at in milliseconds
+ // but its updated_at trigger writes seconds, so a value below 1e12 (any real
+-// millis timestamp) is treated as seconds and scaled.
+-func toSessionJSON(sess session.Session, directory string) sessionJSON {
+-	return sessionJSON{
++// millis timestamp) is treated as seconds and scaled. live is set only for the
++// current session, so the phone lists it open and the rest closed.
++func toSessionJSON(sess session.Session, directory string, live bool) sessionJSON {
++	out := sessionJSON{
+ 		ID:        sess.ID,
+ 		Title:     sess.Title,
+ 		Directory: directory,
+@@ -65,8 +76,11 @@ func toSessionJSON(sess session.Session, directory string) sessionJSON {
+ 			Created: toMillis(sess.CreatedAt),
+ 			Updated: toMillis(sess.UpdatedAt),
+ 		},
+-		Live: &liveJSON{Name: sess.Title, Status: "idle"},
+ 	}
++	if live {
++		out.Live = &liveJSON{Name: sess.Title, Status: "idle"}
++	}
++	return out
+ }
+ 
+ // toMillis returns v as Unix milliseconds, scaling second-resolution values.
+-- 
+2.56.1
+
