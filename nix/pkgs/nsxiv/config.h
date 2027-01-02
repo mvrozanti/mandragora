@@ -9,7 +9,7 @@ static const char *MARK_FG[]  = { "Nsxiv.mark.foreground",      NULL };
 #if HAVE_LIBFONTS
 static const char *BAR_BG[]   = { "Nsxiv.bar.background",       "#111111" };
 static const char *BAR_FG[]   = { "Nsxiv.bar.foreground",       "#EEEEEE" };
-static const char *BAR_FONT[] = { "Nsxiv.bar.font",            "monospace:size=8" };
+static const char *BAR_FONT[] = { "Nsxiv.bar.font",            "DejaVu Sans Mono:size=8" };
 
 static const bool TOP_STATUSBAR = false;
 #endif
