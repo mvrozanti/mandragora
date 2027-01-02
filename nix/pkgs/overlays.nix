@@ -34,6 +34,7 @@
             ./crush/patches/0010-feat-phone-create-close-status-settings-and-file-bro.patch
             ./crush/patches/0011-feat-phone-generate-a-password-file-like-claude-brid.patch
             ./crush/patches/0012-feat-phone-serve-project-and-provider.patch
+            ./crush/patches/0013-feat-phone-log-requests.patch
           ];
         }
         // prev.lib.optionalAttrs (prev.lib.versionOlder old.version "1.2.1") rec {
