@@ -24,6 +24,14 @@ bearing = int(font.em * 0.08)
 
 for spec in specs:
     codepoint, name, svgfile = spec.split(":", 2)
+    # Claude starburst is square-ish; fitting it to the ref icon's 500-unit
+    # height renders as a blob at 11.5pt. Use capHeight instead so the
+    # radiating strokes stay distinct.
+    if name == "claude":
+        box_h = float(font.capHeight)
+        target_cy = float(font.capHeight) / 2.0
+    else:
+        target_cy = ref_cy
     glyph = font.createChar(int(codepoint, 16), name)
     glyph.clear()
     glyph.importOutlines(svgfile, ("correctdir",))
@@ -38,7 +46,7 @@ for spec in specs:
         bx0, by0, bx1, by1 = glyph.boundingBox()
 
     cur_cy = (by0 + by1) / 2.0
-    glyph.transform(psMat.translate(0.0, ref_cy - cur_cy))
+    glyph.transform(psMat.translate(0.0, target_cy - cur_cy))
 
     bx0, _, bx1, _ = glyph.boundingBox()
     glyph.transform(psMat.translate(bearing - bx0, 0.0))
